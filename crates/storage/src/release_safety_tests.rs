@@ -655,3 +655,31 @@ async fn late_untracked_discovery_is_not_pruned_by_an_older_traversal() {
         .folder_ids
         .is_empty());
 }
+
+#[tokio::test]
+async fn recent_reader_bodies_survive_a_smaller_older_mail_budget() {
+    let (_dir, store, _, a, _) = fixture().await;
+    let raw = b"From: synthetic@example.invalid\r\n\r\nBody";
+    for (id, age) in [("recent", 89), ("old-first", 100), ("old-second", 101)] {
+        let mut m = message(&a, id);
+        m.received_at =
+            (Utc::now() - chrono::Duration::days(age)).to_rfc3339_opts(SecondsFormat::Millis, true);
+        let m = store.upsert_message(&a, m).await.unwrap();
+        let content: MessageContent = serde_json::from_value(serde_json::json!({"message":m,"text":"body","html":"","attachments":[],"message_id":null,"references":[],"cc":[],"reply_to":[]})).unwrap();
+        let budget = if id == "recent" {
+            1
+        } else {
+            (serde_json::to_vec(&content).unwrap().len() + 130) as u64
+        };
+        store
+            .cache_reader_content(&a, &content, raw, budget)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        store.cached_raw(&a, "recent").await.unwrap().as_deref(),
+        Some(raw.as_slice())
+    );
+    assert!(store.cached_raw(&a, "old-first").await.unwrap().is_none());
+    assert!(store.cached_raw(&a, "old-second").await.unwrap().is_some());
+}

@@ -1,5 +1,15 @@
 use super::*;
 
+pub fn recent_body_cutoff(at: DateTime<Utc>) -> String {
+    (at - chrono::Duration::days(90)).to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+pub struct RecentBodyCandidate {
+    pub message: Message,
+    pub reference: Option<String>,
+    pub size: Option<u64>,
+}
+
 pub(crate) const STARRED_PREDICATE: &str = "json_extract(document,'$.starred')=1 AND json_array_length(document,'$.folder_ids')>0
              AND CASE WHEN json_valid(json_extract(document,'$.provider_id')) THEN NOT EXISTS(SELECT 1 FROM provider_documents v WHERE v.key='thread:epoch:'||json_extract(json_extract(m.document,'$.provider_id'),'$.folder') AND CAST(v.document AS INTEGER)<>json_extract(json_extract(m.document,'$.provider_id'),'$.uidvalidity')) ELSE 1 END";
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -64,6 +74,17 @@ impl Store {
             .starred_cache_rows(after)
             .await
     }
+    pub async fn recent_cache_rows(
+        &self,
+        a: &AuthorizedAccount,
+        cutoff: &str,
+        before: Option<(&str, &str)>,
+    ) -> Result<Vec<RecentBodyCandidate>> {
+        self.account_repository(a)
+            .await?
+            .recent_cache_rows(cutoff, before)
+            .await
+    }
     pub async fn message_id(&self, a: &AuthorizedAccount, provider_id: &str) -> Result<String> {
         Ok(self
             .message_ids(a, &[provider_id.to_owned()])
@@ -98,6 +119,31 @@ impl Store {
         raw: Option<&[u8]>,
         budget: u64,
     ) -> Result<()> {
+        self.write_received_cache(a, content, raw, budget, None)
+            .await
+    }
+
+    /// Retain the latest 90 days independently of the older-mail cache budget.
+    pub async fn cache_reader_content(
+        &self,
+        a: &AuthorizedAccount,
+        content: &MessageContent,
+        raw: &[u8],
+        older_budget: u64,
+    ) -> Result<()> {
+        let cutoff = recent_body_cutoff(Utc::now());
+        self.write_received_cache(a, content, Some(raw), older_budget, Some(&cutoff))
+            .await
+    }
+
+    async fn write_received_cache(
+        &self,
+        a: &AuthorizedAccount,
+        content: &MessageContent,
+        raw: Option<&[u8]>,
+        budget: u64,
+        cutoff: Option<&str>,
+    ) -> Result<()> {
         let _guard = self.gate.read().await;
         if content.message.account_id != a.id {
             return Err(Error::Invalid);
@@ -110,7 +156,9 @@ impl Store {
             value["raw_mime"] = serde_json::Value::String(STANDARD.encode(raw));
         }
         let bytes = serde_json::to_vec(&value)?;
-        if bytes.len() as u64 > budget {
+        if bytes.len() as u64 > budget
+            && !cutoff.is_some_and(|date| content.message.received_at.as_str() >= date)
+        {
             return Ok(());
         } // An oversized body remains provider-fetchable, not truncated.
         let blob_id = Uuid::new_v4().to_string();
@@ -118,7 +166,13 @@ impl Store {
         let mut uncommitted = UncommittedCacheFile(Some(path.clone()));
         tokio::fs::write(&path, &bytes).await?;
         let evicted = repository
-            .put_cache(&content.message.id, &blob_id, bytes.len() as u64, budget)
+            .put_received_cache(
+                &content.message.id,
+                &blob_id,
+                bytes.len() as u64,
+                budget,
+                cutoff,
+            )
             .await?;
         uncommitted.0 = None;
         for id in evicted {

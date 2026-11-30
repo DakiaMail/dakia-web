@@ -3,6 +3,7 @@
 mod attachments;
 mod backup;
 mod cache;
+pub use cache::{recent_body_cutoff, RecentBodyCandidate};
 mod classification;
 mod graph;
 mod inbox;

@@ -579,7 +579,7 @@ test("mailbox settings map discovered folders and require explicit Gmail exposur
     const exposure = page.getByRole("checkbox");
     await expect(exposure).not.toBeChecked();
     await exposure.check();
-    await page.getByLabel("Received content cache (MiB)", { exact: true }).fill("512");
+    await page.getByLabel("Older message cache (MiB)", { exact: true }).fill("512");
     await expect(page.getByRole("dialog")).toHaveCSS("opacity", "1");
     await page.screenshot({ path: `artifacts/mailbox-settings-${theme}.png`, fullPage: true, animations: "disabled" });
     const saved = page.waitForRequest((request) => request.url().endsWith("/accounts/personal/settings") && request.method() === "PUT");

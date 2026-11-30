@@ -48,8 +48,9 @@ impl MailboxTransaction<'_> {
         blob: &str,
         size: u64,
         budget: u64,
+        retain_since: Option<&str>,
     ) -> Result<Vec<String>> {
-        if size > budget {
+        if retain_since.is_none() && size > budget {
             return Err(Error::Invalid);
         }
         let size = i64::try_from(size).map_err(|_| Error::Invalid)?;
@@ -64,15 +65,22 @@ impl MailboxTransaction<'_> {
             fetch_all
         );
         write!(self,"INSERT INTO received_cache(message_id,blob_id,size_bytes,last_access) VALUES(?,?,?,?) ON CONFLICT(message_id) DO UPDATE SET blob_id=excluded.blob_id,size_bytes=excluded.size_bytes,last_access=excluded.last_access",[message,blob,size,&at],"INSERT INTO received_cache(account_id,message_id,blob_id,size_bytes,last_access) VALUES($1,$2,$3,$4,$5) ON CONFLICT(account_id,message_id) DO UPDATE SET blob_id=excluded.blob_id,size_bytes=excluded.size_bytes,last_access=excluded.last_access",[&self.account,message,blob,size,&at]);
+        // Recent bodies are a rolling offline window, not part of the
+        // best-effort budget for older mail. A locked account transaction
+        // serializes cache publication and eviction across readers and sync.
+        let cutoff = retain_since.unwrap_or("9999");
         let mut total: i64 = value!(
             self,
-            "SELECT COALESCE(SUM(size_bytes),0) FROM received_cache",
-            [],
-            "SELECT COALESCE(SUM(size_bytes),0)::BIGINT FROM received_cache WHERE account_id=$1",
-            [&self.account],
+            "SELECT COALESCE(SUM(c.size_bytes),0) FROM received_cache c JOIN messages m ON m.id=c.message_id WHERE json_extract(m.document,'$.received_at')<?",
+            [cutoff],
+            "SELECT COALESCE(SUM(c.size_bytes),0)::BIGINT FROM received_cache c JOIN messages m ON m.account_id=c.account_id AND m.id=c.message_id WHERE c.account_id=$1 AND m.received_at<$2",
+            [&self.account, cutoff],
             fetch_one
         );
-        let rows:Vec<(String,String,i64)>=tuples!(self,"SELECT c.message_id,c.blob_id,c.size_bytes FROM received_cache c JOIN messages m ON m.id=c.message_id ORDER BY json_extract(m.document,'$.starred'),c.last_access,c.message_id",[],"SELECT c.message_id,c.blob_id,c.size_bytes FROM received_cache c JOIN messages m ON m.account_id=c.account_id AND m.id=c.message_id WHERE c.account_id=$1 ORDER BY m.starred,c.last_access,c.message_id COLLATE \"C\"",[&self.account],fetch_all);
+        if total as u64 <= budget {
+            return Ok(evicted);
+        }
+        let rows:Vec<(String,String,i64)>=tuples!(self,"SELECT c.message_id,c.blob_id,c.size_bytes FROM received_cache c JOIN messages m ON m.id=c.message_id WHERE json_extract(m.document,'$.received_at')<? ORDER BY json_extract(m.document,'$.starred'),c.last_access,c.message_id",[cutoff],"SELECT c.message_id,c.blob_id,c.size_bytes FROM received_cache c JOIN messages m ON m.account_id=c.account_id AND m.id=c.message_id WHERE c.account_id=$1 AND m.received_at<$2 ORDER BY m.starred,c.last_access,c.message_id COLLATE \"C\"",[&self.account,cutoff],fetch_all);
         for (message, blob, size) in rows {
             if total as u64 <= budget {
                 break;
@@ -152,6 +160,50 @@ impl AccountRepository {
                 .collect()
         })
     }
+    pub(crate) async fn recent_cache_rows(
+        &self,
+        cutoff: &str,
+        before: Option<(&str, &str)>,
+    ) -> Result<Vec<RecentBodyCandidate>> {
+        let (date, id) = before.unwrap_or(("9999", ""));
+        scoped!(self, scope, false, {
+            let rows: Vec<(String, Option<String>, Option<String>)> = tuples!(scope,
+                "SELECT m.document,r.document,h.document FROM messages m
+                 LEFT JOIN received_cache c ON c.message_id=m.id
+                 LEFT JOIN provider_documents r ON r.key='reference:'||m.id
+                 LEFT JOIN provider_documents h ON h.key='thread-headers:'||m.id
+                 WHERE json_extract(m.document,'$.received_at')>=? AND (json_extract(m.document,'$.received_at'),m.id)<(?,?)
+                 AND c.message_id IS NULL AND json_array_length(m.document,'$.folder_ids')>0
+                 ORDER BY json_extract(m.document,'$.received_at') DESC,m.id DESC LIMIT 24",
+                [cutoff,date,id],
+                "SELECT m.document,r.document,h.document FROM messages m
+                 LEFT JOIN received_cache c ON c.account_id=m.account_id AND c.message_id=m.id
+                 LEFT JOIN provider_documents r ON r.account_id=m.account_id AND r.key='reference:'||m.id
+                 LEFT JOIN provider_documents h ON h.account_id=m.account_id AND h.key='thread-headers:'||m.id
+                 WHERE m.account_id=$1 AND m.received_at>=$2 AND (m.received_at,m.id)<($3,$4)
+                 AND c.message_id IS NULL AND cardinality(m.folder_ids)>0
+                 ORDER BY m.received_at DESC,m.id DESC LIMIT 24",
+                [&scope.account,cutoff,date,id],
+                fetch_all
+            );
+            rows.into_iter()
+                .map(|(raw, reference, headers)| {
+                    let size = headers
+                        .as_deref()
+                        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+                        .and_then(|headers| {
+                            headers.get("size").and_then(serde_json::Value::as_u64)
+                        });
+                    Ok(RecentBodyCandidate {
+                        message: serde_json::from_str(&raw)?,
+                        reference,
+                        size,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()
+        })
+    }
+    #[cfg(test)]
     pub(crate) async fn put_cache(
         &self,
         message: &str,
@@ -159,8 +211,21 @@ impl AccountRepository {
         size: u64,
         budget: u64,
     ) -> Result<Vec<String>> {
+        self.put_received_cache(message, blob, size, budget, None)
+            .await
+    }
+    pub(crate) async fn put_received_cache(
+        &self,
+        message: &str,
+        blob: &str,
+        size: u64,
+        budget: u64,
+        retain_since: Option<&str>,
+    ) -> Result<Vec<String>> {
         scoped!(self, scope, true, {
-            scope.put_cache(message, blob, size, budget).await
+            scope
+                .put_cache(message, blob, size, budget, retain_since)
+                .await
         })
     }
     pub(crate) async fn cache_blob(&self, message: &str) -> Result<Option<String>> {

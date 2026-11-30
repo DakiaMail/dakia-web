@@ -214,6 +214,40 @@ async fn deliver(
     store.transition(a, &s.id, current.state, next).await?;
     Ok(())
 }
+async fn wake_sent_heads(
+    store: &Store,
+    a: &AuthorizedAccount,
+) -> dakia_storage::Result<()> {
+    let settings: MailboxSettings = store
+        .provider_document(a, "mailbox-settings")
+        .await?
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let state: Option<crate::sync::State> = store
+        .provider_document(a, "sync:folders")
+        .await?
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    let probe: Option<p::Probe> = store
+        .provider_document(a, "probe")
+        .await?
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    let discovered = state
+        .as_ref()
+        .filter(|s| !s.folders.is_empty())
+        .map(|s| s.folders.as_slice())
+        .or_else(|| probe.as_ref().map(|p| p.folders.as_slice()));
+    let folders = match (settings.sent_folder, discovered) {
+        (Some(folder), _) => vec![folder],
+        (None, Some(folders)) => p::imap::sent_candidates(folders, None).unwrap_or_default(),
+        (None, None) => vec![],
+    };
+    for folder in folders {
+        store
+            .put_provider_document(a, &format!("sync:head-at:{folder}"), "0")
+            .await?;
+    }
+    Ok(())
+}
 async fn file(
     store: &Store,
     a: &AuthorizedAccount,
@@ -224,8 +258,17 @@ async fn file(
             continue;
         };
         let status = match provider.reconcile_sent(&mime.message_id, &mime.raw).await {
-            Ok(p::SentOutcome::ProviderManaged) => FilingStatus::NotRequired,
-            Ok(p::SentOutcome::AlreadyPresent | p::SentOutcome::Appended) => FilingStatus::Filed,
+            Ok(p::SentOutcome::ProviderManaged) => {
+                wake_sent_heads(store, a).await?;
+                FilingStatus::NotRequired
+            }
+            Ok(p::SentOutcome::AlreadyPresent(folder) | p::SentOutcome::Appended(folder)) => {
+                // Wake the next metadata turn even if Sent was just checked.
+                store
+                    .put_provider_document(a, &format!("sync:head-at:{folder}"), "0")
+                    .await?;
+                FilingStatus::Filed
+            }
             // A lost APPEND acknowledgment must be reconciled by Message-ID, never resubmitted.
             Ok(p::SentOutcome::FilingUnknown) | Err(_) => FilingStatus::Failed,
         };

@@ -209,6 +209,8 @@ struct Cursor {
     #[serde(default)]
     local_inbox: bool,
     #[serde(default)]
+    local_sent: bool,
+    #[serde(default)]
     local_starred: bool,
     #[serde(default)]
     local_snoozed: bool,
@@ -363,6 +365,21 @@ pub(super) async fn search(
         && (r.continuation.is_none() || cursor.local_inbox)
     {
         cursor.local_inbox = true;
+        return inbox(app, user, r, scopes, cursor).await;
+    }
+    let pure_sent = wanted
+        .as_deref()
+        .is_some_and(|f| f.eq_ignore_ascii_case("Sent"))
+        && query == Search::default()
+        && !has_attachment
+        && !wants_snoozed(&r.q);
+    if pure_sent
+        && !r.exclude_trash
+        && r.category.is_none()
+        && r.classification() == ClassificationFilter::default()
+        && (r.continuation.is_none() || cursor.local_sent)
+    {
+        cursor.local_sent = true;
         return inbox(app, user, r, scopes, cursor).await;
     }
     if r.q.trim().eq_ignore_ascii_case("is:starred")
@@ -637,6 +654,69 @@ pub(super) async fn search(
     }))
 }
 
+async fn sent_coverage(
+    app: &App,
+    a: &dakia_storage::AuthorizedAccount,
+    refresh: bool,
+) -> Result<AccountCoverage> {
+    let settings = app.mail.settings(&app.store, a).await?;
+    let state: Option<crate::sync::State> = app
+        .store
+        .provider_document(a, "sync:folders")
+        .await?
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    let probe: Option<dakia_mail_provider::Probe> = app
+        .store
+        .provider_document(a, "probe")
+        .await?
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    let discovered = state
+        .as_ref()
+        .filter(|s| !s.folders.is_empty())
+        .map(|s| s.folders.as_slice())
+        .or_else(|| probe.as_ref().map(|p| p.folders.as_slice()));
+    let mapping_missing = settings.sent_folder.as_ref().is_some_and(|name| {
+        discovered.is_some_and(|folders| !folders.iter().any(|f| f.selectable && f.name == *name))
+    });
+    let folder_ids = match (settings.sent_folder, discovered) {
+        (Some(folder), _) => vec![folder],
+        (None, Some(folders)) => {
+            dakia_mail_provider::imap::sent_candidates(folders, None).unwrap_or_default()
+        }
+        (None, None) => vec![],
+    };
+    if refresh {
+        for folder in &folder_ids {
+            app.store
+                .put_provider_document(a, &format!("sync:head-at:{folder}"), "0")
+                .await?;
+        }
+        app.mail.wake_graph(a.id()).await;
+    }
+    let terminal: BTreeMap<_, _> = app
+        .store
+        .terminal_scan_coverage(a)
+        .await?
+        .into_iter()
+        .collect();
+    let (state, error) = if mapping_missing || folder_ids.is_empty() && discovered.is_some() {
+        (CoverageState::Error, Some("folder_mapping_required".into()))
+    } else if folder_ids.is_empty() || folder_ids.iter().any(|f| !terminal.contains_key(f)) {
+        (CoverageState::Pending, None)
+    } else if folder_ids.iter().any(|f| terminal[f]) {
+        (CoverageState::Partial, None)
+    } else {
+        (CoverageState::Complete, None)
+    };
+    Ok(AccountCoverage {
+        account_id: a.id().into(),
+        folder_ids,
+        state,
+        error,
+        inbox: None,
+    })
+}
+
 async fn inbox(
     app: App,
     user: Identity,
@@ -647,7 +727,13 @@ async fn inbox(
     let mut rows = vec![];
     let mut coverage = vec![];
     let mut more = false;
-    for a in scopes {
+    let mut sent_fetched = BTreeMap::new();
+    for a in &scopes {
+        let sent = if cursor.local_sent {
+            Some(sent_coverage(&app, a, r.refresh && r.continuation.is_none()).await?)
+        } else {
+            None
+        };
         if !cursor.positions.contains_key(a.id()) {
             let before: Option<(String, String)> = cursor
                 .pages
@@ -657,20 +743,26 @@ async fn inbox(
             let before = before
                 .as_ref()
                 .map(|(date, id)| (date.as_str(), id.as_str()));
-            let mut page = if cursor.local_starred {
+            let mut page = if let Some(sent) = &sent {
+                app.store.folder_rows(a, &sent.folder_ids, before).await?
+            } else if cursor.local_starred {
                 app.store
-                    .starred_rows_filtered(&a, before, r.category.as_deref(), &r.classification())
+                    .starred_rows_filtered(a, before, r.category.as_deref(), &r.classification())
                     .await?
             } else if cursor.local_snoozed {
                 app.store
-                    .snoozed_rows_filtered(&a, before, r.category.as_deref(), &r.classification())
+                    .snoozed_rows_filtered(a, before, r.category.as_deref(), &r.classification())
                     .await?
             } else {
                 app.store
-                    .inbox_rows_filtered(&a, before, r.category.as_deref(), &r.classification())
+                    .inbox_rows_filtered(a, before, r.category.as_deref(), &r.classification())
                     .await?
             };
-            if page.len() > 50 {
+            if cursor.local_sent {
+                // Keep every candidate until the global reverse-chronological
+                // merge across accounts selects the next 50-row prefix.
+                sent_fetched.insert(a.id().to_owned(), page.len());
+            } else if page.len() > 50 {
                 page.truncate(50);
                 if let Some(last) = page.last() {
                     cursor.pages.insert(
@@ -685,8 +777,10 @@ async fn inbox(
             }
             rows.extend(page);
         }
-        if cursor.local_starred {
-            coverage.push(crate::sync::starred::coverage(&app, &a).await?);
+        if let Some(sent) = sent {
+            coverage.push(sent);
+        } else if cursor.local_starred {
+            coverage.push(crate::sync::starred::coverage(&app, a).await?);
         } else if cursor.local_snoozed {
             coverage.push(AccountCoverage {
                 account_id: a.id().into(),
@@ -696,9 +790,9 @@ async fn inbox(
                 inbox: None,
             });
         } else {
-            coverage.push(app.store.inbox_coverage(&a).await?);
+            coverage.push(app.store.inbox_coverage(a).await?);
             app.mail
-                .refresh_inbox(&app.store, &a, r.refresh && r.continuation.is_none())
+                .refresh_inbox(&app.store, a, r.refresh && r.continuation.is_none())
                 .await;
         }
     }
@@ -708,6 +802,31 @@ async fn inbox(
             .then_with(|| a.account_id.cmp(&b.account_id))
             .then_with(|| b.id.cmp(&a.id))
     });
+    if cursor.local_sent {
+        more = rows.len() > 50;
+        rows.truncate(50);
+        let mut emitted = BTreeMap::<String, usize>::new();
+        let mut last_emitted = BTreeMap::<String, (String, String)>::new();
+        for row in &rows {
+            *emitted.entry(row.account_id.clone()).or_default() += 1;
+            last_emitted.insert(
+                row.account_id.clone(),
+                (row.received_at.clone(), row.id.clone()),
+            );
+        }
+        for (account_id, fetched) in sent_fetched {
+            if let Some((date, id)) = last_emitted.get(&account_id) {
+                cursor.pages.insert(
+                    account_id.clone(),
+                    serde_json::to_string(&(date, id)).map_err(StorageError::from)?,
+                );
+            }
+            let count = emitted.get(&account_id).copied().unwrap_or(0);
+            if fetched <= 50 && count == fetched {
+                cursor.positions.insert(account_id, 1);
+            }
+        }
+    }
     let total = rows.len() as u32;
     let classified = rows
         .iter()

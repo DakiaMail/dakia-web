@@ -227,7 +227,9 @@ async fn corrections_sender_precedence_types_attention_and_restart() {
 #[tokio::test]
 async fn attention_expiry_and_manual_dismissal_are_independent_of_kind_and_read_state() {
     let (_d, s, _u, a, _) = fixture().await;
-    s.upsert_message(&a, message(&a, "code")).await.unwrap();
+    let mut m = message(&a, "code");
+    m.received_at = now();
+    s.upsert_message(&a, m).await.unwrap();
     let mut c = automated(vec![DetectedType::VerificationCode]);
     c.attention.push(AttentionReason {
         label: "Code".into(),
@@ -662,6 +664,144 @@ async fn sparse_views_use_indexes_instead_of_scanning_mailbox_json() {
         assert!(details.iter().any(|detail| detail.contains(index)), "{details:?}");
         assert!(!details.iter().any(|detail| detail == "SCAN m"), "{details:?}");
     }
+}
+
+#[tokio::test]
+async fn folder_rows_uses_ordered_index_and_tracks_membership_and_trash_changes() {
+    let (_d, s, _u, a, _) = fixture().await;
+    let db = s.db(&a).await.unwrap();
+    for query in [
+        "SELECT m.document FROM message_folders f CROSS JOIN messages m ON m.id=f.message_id WHERE f.folder='Sent' AND CASE WHEN json_valid(json_extract(m.document,'$.provider_id')) THEN NOT EXISTS(SELECT 1 FROM provider_documents v WHERE v.key='thread:epoch:'||json_extract(json_extract(m.document,'$.provider_id'),'$.folder') AND CAST(v.document AS INTEGER)<>json_extract(json_extract(m.document,'$.provider_id'),'$.uidvalidity')) ELSE 1 END AND NOT EXISTS(SELECT 1 FROM operations o WHERE json_extract(o.document,'$.target_id')=+m.id AND json_extract(o.document,'$.status')='pending' AND json_extract(o.document,'$.change.kind')='trash') ORDER BY f.received_at DESC, f.message_id DESC LIMIT 51",
+        "SELECT m.document FROM message_folders f CROSS JOIN messages m ON m.id=f.message_id WHERE f.folder='Sent' AND (f.received_at, f.message_id)<('2026-11-27T00:00:00.000Z','m50') AND CASE WHEN json_valid(json_extract(m.document,'$.provider_id')) THEN NOT EXISTS(SELECT 1 FROM provider_documents v WHERE v.key='thread:epoch:'||json_extract(json_extract(m.document,'$.provider_id'),'$.folder') AND CAST(v.document AS INTEGER)<>json_extract(json_extract(m.document,'$.provider_id'),'$.uidvalidity')) ELSE 1 END AND NOT EXISTS(SELECT 1 FROM operations o WHERE json_extract(o.document,'$.target_id')=+m.id AND json_extract(o.document,'$.status')='pending' AND json_extract(o.document,'$.change.kind')='trash') ORDER BY f.received_at DESC, f.message_id DESC LIMIT 51",
+    ] {
+        let plan = sqlx::query(&format!("EXPLAIN QUERY PLAN {query}"))
+            .fetch_all(&db)
+            .await
+            .unwrap();
+        let details: Vec<String> = plan.iter().map(|row| row.get("detail")).collect();
+        assert!(
+            details
+                .iter()
+                .any(|detail| detail.contains("SEARCH f USING COVERING INDEX message_folders_order")),
+            "{details:?}"
+        );
+        assert!(
+            details
+                .iter()
+                .any(|detail| detail.contains("SEARCH o USING COVERING INDEX operations_pending_target_kind")),
+            "{details:?}"
+        );
+        assert!(!details.iter().any(|detail| detail.contains("TEMP B-TREE")), "{details:?}");
+        assert!(!details.iter().any(|detail| detail.starts_with("SCAN m")), "{details:?}");
+    }
+
+    // Seed non-Sent noise so sparse folder scans must not walk unrelated mail.
+    for i in 0..120 {
+        let mut m = message(&a, &format!("inbox-{i:03}"));
+        m.received_at = format!("2026-11-27T12:{:02}:{:02}.000Z", i / 60, i % 60);
+        s.upsert_message(&a, m).await.unwrap();
+    }
+    // Insert Sent messages out of chronological order, including tied timestamps
+    // and membership across two Sent candidate folders.
+    let order = [12, 3, 55, 0, 29, 41, 18, 59, 7, 44];
+    for idx in 0..60 {
+        let rank = if idx < order.len() { order[idx] } else { idx };
+        let mut m = message(&a, &format!("sent-{idx:03}"));
+        m.folder_ids = if idx % 15 == 0 {
+            vec!["Sent".into(), "Sent Messages".into()]
+        } else if idx % 10 == 0 {
+            vec!["Sent Messages".into()]
+        } else {
+            vec!["Sent".into()]
+        };
+        // Give idx 1 and idx 2 identical timestamps to verify deterministic tie-breaking.
+        let minute = if idx == 1 || idx == 2 { 59 } else { rank % 60 };
+        let day = 1 + (rank % 27);
+        m.received_at = format!("2026-10-{day:02}T10:{minute:02}:00.000Z");
+        s.upsert_message(&a, m).await.unwrap();
+    }
+    // Stale IMAP UIDVALIDITY message in Sent must be filtered out.
+    s.put_provider_document(&a, "thread:epoch:Sent", "2")
+        .await
+        .unwrap();
+    let mut stale = message(&a, "sent-stale");
+    stale.folder_ids = vec!["Sent".into()];
+    stale.provider_id = r#"{"account_id":"a","folder":"Sent","uidvalidity":1,"uid":9}"#.into();
+    stale.received_at = "2026-11-28T00:00:00.000Z".into();
+    s.upsert_message(&a, stale).await.unwrap();
+    // Pending trash operation hides the message from Sent immediately.
+    let mut trashed = message(&a, "sent-trashed");
+    trashed.folder_ids = vec!["Sent".into()];
+    trashed.received_at = "2026-11-28T01:00:00.000Z".into();
+    let trashed = s.upsert_message(&a, trashed).await.unwrap();
+    s.operation(
+        &a,
+        Operation {
+            id: "op-trash-sent".into(),
+            account_id: a.id().into(),
+            target_id: trashed.id.clone(),
+            expected_revision: trashed.revision,
+            change: Change::Trash,
+            status: OperationStatus::Pending,
+            revision: 0,
+        },
+    )
+    .await
+    .unwrap();
+
+    let folders = vec!["Sent".to_owned(), "Sent Messages".to_owned()];
+    let mut collected = Vec::new();
+    let mut before: Option<(String, String)> = None;
+    loop {
+        let mut page = s
+            .folder_rows(
+                &a,
+                &folders,
+                before.as_ref().map(|(d, i)| (d.as_str(), i.as_str())),
+            )
+            .await
+            .unwrap();
+        let has_more = page.len() > 50;
+        page.truncate(50);
+        before = page.last().map(|m| (m.received_at.clone(), m.id.clone()));
+        collected.extend(page);
+        if !has_more {
+            break;
+        }
+    }
+    assert_eq!(collected.len(), 60);
+    assert!(!collected.iter().any(|m| m.id == "sent-stale" || m.id == "sent-trashed"));
+    for pair in collected.windows(2) {
+        assert!(
+            (pair[0].received_at.as_str(), pair[0].id.as_str())
+                > (pair[1].received_at.as_str(), pair[1].id.as_str()),
+            "out of order: {:?} before {:?}",
+            (&pair[0].received_at, &pair[0].id),
+            (&pair[1].received_at, &pair[1].id)
+        );
+    }
+
+    // Triggers keep message_folders synchronized on folder updates, date updates, and deletes.
+    let mut moved = collected[0].clone();
+    moved.folder_ids = vec!["Archive".into()];
+    s.upsert_message(&a, moved.clone()).await.unwrap();
+    let after_move = s.folder_rows(&a, &folders, None).await.unwrap();
+    assert!(!after_move.iter().any(|m| m.id == moved.id));
+    let mut retimed = collected[1].clone();
+    retimed.received_at = "2026-12-01T00:00:00.000Z".into();
+    s.upsert_message(&a, retimed.clone()).await.unwrap();
+    assert_eq!(s.folder_rows(&a, &folders, None).await.unwrap()[0].id, retimed.id);
+    sqlx::query("DELETE FROM messages WHERE id=?")
+        .bind(&retimed.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM message_folders WHERE message_id=?")
+        .bind(&retimed.id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(remaining, 0);
 }
 
 #[tokio::test]

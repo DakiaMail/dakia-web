@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@dakia/api-types";
-import { mailRows } from "./mailRows";
+import { mailRows, mailSearchSections } from "./mailRows";
 import { matchesClassification } from "./classification";
 
 const message = (id: string, received_at: string, values: Partial<Message> = {}): Message => ({
@@ -77,5 +77,46 @@ describe("search relevance",()=>{
     const updated={...old,unread:true,revision:2};
     expect(mailRows([page],{"work/attachment":updated})[0]).toEqual(updated);
     expect(keys(mailRows([{rows:[old,recent]}],{}))).toEqual(["work/recent","work/attachment"]);
+  });
+
+  it("splits ranked searches into top matches by relevance and remaining results in reverse chronological order", () => {
+    const oldBest = message("old-best", "2024-12-30T10:00:00Z");
+    const lastYearStrong = message("last-year-strong", "2025-12-13T10:00:00Z");
+    const recentStrong = message("recent-strong", "2026-11-26T10:00:00Z");
+    const todayLow = message("today-low", "2026-11-27T15:00:00Z");
+    const midLow = message("mid-low", "2026-11-20T10:00:00Z");
+    const oldLow = message("old-low", "2025-11-19T10:00:00Z");
+    const page = {
+      rows: [oldBest, lastYearStrong, recentStrong, oldLow, midLow, todayLow],
+      coverage: [{ state: "complete" }],
+      search: {
+        ranked: true,
+        matches: [
+          { account_id: "work", message_id: "old-best", score: 0.032, excerpt: null, attachment: null },
+          { account_id: "work", message_id: "last-year-strong", score: 0.025, excerpt: null, attachment: null },
+          { account_id: "work", message_id: "recent-strong", score: 0.025, excerpt: null, attachment: null },
+          { account_id: "work", message_id: "old-low", score: 0.016, excerpt: null, attachment: null },
+          { account_id: "work", message_id: "mid-low", score: 0.015, excerpt: null, attachment: null },
+          { account_id: "work", message_id: "today-low", score: 0.011, excerpt: null, attachment: null },
+        ],
+        degradation: [],
+      },
+    };
+    const merged = mailRows([page], {});
+    const sections = mailSearchSections(merged, [page]);
+    // Equal top scores break ties by newest first; older high-relevance hit still leads.
+    expect(keys(sections.topMatches)).toEqual(["work/old-best", "work/recent-strong", "work/last-year-strong"]);
+    // Remaining rows are strictly reverse chronological with no duplicates.
+    expect(keys(sections.recent)).toEqual(["work/today-low", "work/mid-low", "work/old-low"]);
+
+    // Unranked pages and small result sets stay a single chronological stream.
+    expect(mailSearchSections(merged, [{ search: null }])).toEqual({
+      topMatches: [],
+      recent: [todayLow, recentStrong, midLow, lastYearStrong, oldLow, oldBest],
+    });
+    expect(mailSearchSections([oldBest, todayLow], [page])).toEqual({
+      topMatches: [],
+      recent: [todayLow, oldBest],
+    });
   });
 });

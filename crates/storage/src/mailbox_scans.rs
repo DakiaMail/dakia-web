@@ -218,7 +218,122 @@ impl MailboxTransaction<'_> {
     }
 }
 
+const SQLITE_FOLDER_ROWS: &str = "SELECT m.document FROM message_folders f
+ CROSS JOIN messages m ON m.id=f.message_id
+ WHERE f.folder=?
+ AND CASE WHEN json_valid(json_extract(m.document,'$.provider_id')) THEN NOT EXISTS(
+     SELECT 1 FROM provider_documents v WHERE v.key='thread:epoch:'||json_extract(json_extract(m.document,'$.provider_id'),'$.folder')
+     AND CAST(v.document AS INTEGER)<>json_extract(json_extract(m.document,'$.provider_id'),'$.uidvalidity')) ELSE 1 END
+ AND NOT EXISTS(
+     SELECT 1 FROM operations o WHERE json_extract(o.document,'$.target_id')=+m.id
+     AND json_extract(o.document,'$.status')='pending'
+     AND json_extract(o.document,'$.change.kind')='trash')
+ ORDER BY f.received_at DESC, f.message_id DESC LIMIT 51";
+
+const SQLITE_FOLDER_ROWS_BEFORE: &str = "SELECT m.document FROM message_folders f
+ CROSS JOIN messages m ON m.id=f.message_id
+ WHERE f.folder=?
+ AND (f.received_at, f.message_id)<(?,?)
+ AND CASE WHEN json_valid(json_extract(m.document,'$.provider_id')) THEN NOT EXISTS(
+     SELECT 1 FROM provider_documents v WHERE v.key='thread:epoch:'||json_extract(json_extract(m.document,'$.provider_id'),'$.folder')
+     AND CAST(v.document AS INTEGER)<>json_extract(json_extract(m.document,'$.provider_id'),'$.uidvalidity')) ELSE 1 END
+ AND NOT EXISTS(
+     SELECT 1 FROM operations o WHERE json_extract(o.document,'$.target_id')=+m.id
+     AND json_extract(o.document,'$.status')='pending'
+     AND json_extract(o.document,'$.change.kind')='trash')
+ ORDER BY f.received_at DESC, f.message_id DESC LIMIT 51";
+
+const POSTGRES_FOLDER_ROWS: &str = "SELECT m.document FROM message_folders f
+ JOIN messages m ON m.account_id=f.account_id AND m.id=f.message_id
+ WHERE f.account_id=$1 AND f.folder=$2
+ AND NOT EXISTS (SELECT 1 FROM provider_documents v WHERE v.account_id=m.account_id
+     AND v.key='thread:epoch:'||m.provider_folder AND v.document::BIGINT<>m.provider_epoch)
+ AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.account_id=m.account_id
+     AND o.target_id=m.id AND o.status='pending' AND o.change_kind='trash')
+ ORDER BY f.received_at DESC, f.message_id COLLATE \"C\" DESC LIMIT 51";
+
+const POSTGRES_FOLDER_ROWS_BEFORE: &str = "SELECT m.document FROM message_folders f
+ JOIN messages m ON m.account_id=f.account_id AND m.id=f.message_id
+ WHERE f.account_id=$1 AND f.folder=$2
+ AND (f.received_at, f.message_id COLLATE \"C\")<($3,$4)
+ AND NOT EXISTS (SELECT 1 FROM provider_documents v WHERE v.account_id=m.account_id
+     AND v.key='thread:epoch:'||m.provider_folder AND v.document::BIGINT<>m.provider_epoch)
+ AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.account_id=m.account_id
+     AND o.target_id=m.id AND o.status='pending' AND o.change_kind='trash')
+ ORDER BY f.received_at DESC, f.message_id COLLATE \"C\" DESC LIMIT 51";
+
 impl AccountRepository {
+    pub(crate) async fn folder_rows(
+        &self,
+        folders: &[String],
+        before: Option<(&str, &str)>,
+    ) -> Result<Vec<Message>> {
+        let mut unique_folders = Vec::new();
+        for folder in folders {
+            if !unique_folders.contains(folder) {
+                unique_folders.push(folder.clone());
+            }
+        }
+        if unique_folders.is_empty() {
+            return Ok(vec![]);
+        }
+        transaction!(self, tx, local, false, {
+            let mut by_id = std::collections::HashMap::<String, Message>::new();
+            for folder in &unique_folders {
+                let rows: Vec<String> = match (local, before) {
+                    (true, None) => {
+                        sqlx::query_scalar(SQLITE_FOLDER_ROWS)
+                            .bind(folder)
+                            .fetch_all(&mut *tx)
+                            .await?
+                    }
+                    (true, Some((date, id))) => {
+                        sqlx::query_scalar(SQLITE_FOLDER_ROWS_BEFORE)
+                            .bind(folder)
+                            .bind(date)
+                            .bind(id)
+                            .fetch_all(&mut *tx)
+                            .await?
+                    }
+                    (false, None) => {
+                        sqlx::query_scalar(POSTGRES_FOLDER_ROWS)
+                            .bind(&self.account)
+                            .bind(folder)
+                            .fetch_all(&mut *tx)
+                            .await?
+                    }
+                    (false, Some((date, id))) => {
+                        sqlx::query_scalar(POSTGRES_FOLDER_ROWS_BEFORE)
+                            .bind(&self.account)
+                            .bind(folder)
+                            .bind(date)
+                            .bind(id)
+                            .fetch_all(&mut *tx)
+                            .await?
+                    }
+                };
+                if unique_folders.len() == 1 {
+                    return rows
+                        .into_iter()
+                        .map(|raw| Ok(serde_json::from_str(&raw)?))
+                        .collect();
+                }
+                for raw in rows {
+                    let message: Message = serde_json::from_str(&raw)?;
+                    by_id.entry(message.id.clone()).or_insert(message);
+                }
+            }
+            let mut ordered: Vec<Message> = by_id.into_values().collect();
+            ordered.sort_by(|a, b| {
+                b.received_at
+                    .cmp(&a.received_at)
+                    .then_with(|| b.id.cmp(&a.id))
+            });
+            ordered.truncate(51);
+            Ok(ordered)
+        })
+    }
+
     pub(crate) async fn inbox_rows(
         &self,
         before: Option<(&str, &str)>,
@@ -477,8 +592,23 @@ impl AccountRepository {
         })
     }
     pub(crate) async fn terminal_scan_folders(&self) -> Result<Vec<String>> {
+        Ok(self
+            .terminal_scan_coverage()
+            .await?
+            .into_iter()
+            .map(|(folder, _)| folder)
+            .collect())
+    }
+    pub(crate) async fn terminal_scan_coverage(&self) -> Result<Vec<(String, bool)>> {
         transaction!(self, tx, local, false, {
-            Ok(scalar!(local,tx,"SELECT f.folder FROM folder_scans f LEFT JOIN provider_documents e ON e.key='thread:epoch:'||f.folder WHERE f.continuation IS NULL AND (f.completed_at IS NOT NULL OR f.coverage_limited=1) AND f.uidvalidity IS CAST(e.document AS INTEGER)",[],"SELECT f.folder FROM folder_scans f LEFT JOIN provider_documents e ON e.account_id=f.account_id AND e.key='thread:epoch:'||f.folder WHERE f.account_id=$1 AND f.continuation IS NULL AND (f.completed_at IS NOT NULL OR f.coverage_limited) AND f.uidvalidity IS NOT DISTINCT FROM e.document::BIGINT",[&self.account],fetch_all))
+            let rows = if local {
+                sqlx::query_as("SELECT f.folder,f.coverage_limited FROM folder_scans f LEFT JOIN provider_documents e ON e.key='thread:epoch:'||f.folder WHERE f.continuation IS NULL AND (f.completed_at IS NOT NULL OR f.coverage_limited=1) AND f.uidvalidity IS CAST(e.document AS INTEGER)")
+                    .fetch_all(&mut *tx).await?
+            } else {
+                sqlx::query_as("SELECT f.folder,f.coverage_limited FROM folder_scans f LEFT JOIN provider_documents e ON e.account_id=f.account_id AND e.key='thread:epoch:'||f.folder WHERE f.account_id=$1 AND f.continuation IS NULL AND (f.completed_at IS NOT NULL OR f.coverage_limited) AND f.uidvalidity IS NOT DISTINCT FROM e.document::BIGINT")
+                    .bind(&self.account).fetch_all(&mut *tx).await?
+            };
+            Ok(rows)
         })
     }
     pub(crate) async fn verified_snapshot_current(&self, folder: &str) -> Result<bool> {

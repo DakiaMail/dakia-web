@@ -594,7 +594,7 @@ impl MailProvider for GraphProvider {
             }
             path
         } else {
-            format!("me/mailFolders/{}/messages?$top={limit}&$select=id,isRead,flag,receivedDateTime,internetMessageHeaders",segment(&remote.id))
+            format!("me/mailFolders/{}/messages?$top={limit}&$select=id,isRead,flag,receivedDateTime,internetMessageHeaders&$orderby=receivedDateTime%20desc",segment(&remote.id))
         };
         let page: Collection<RemoteMessage> = self.json(&path).await?;
         let mut rows = Vec::new();

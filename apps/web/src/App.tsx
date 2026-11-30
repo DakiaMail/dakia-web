@@ -95,7 +95,8 @@ import { emptySelection, reconcileSelection, selectMail } from "./selection";
 import { classification, matchesClassification, type InboxTab, type MailFilter } from "./classification";
 import { MailDetails } from "./MailDetails";
 import { AttentionStrip } from "./AttentionStrip";
-import { mailRows } from "./mailRows";
+import { mailRows, mailSearchSections } from "./mailRows";
+import { formatMailDate } from "./mailDate";
 import { useMailInfiniteLoading } from "./useMailInfiniteLoading";
 import { composeLink, mailtoDraft, rememberComposeLink } from "./mailto";
 import { notificationLink, rememberNotificationLink } from "./notificationLink";
@@ -139,10 +140,7 @@ const identity = (m: Message) => `${m.account_id}/${m.id}`;
 const failureSummary = (failures: string[]) => failures.length > 1
   ? `${failures[0]} ${failures.length - 1} other messages also need checking.` : failures[0];
 
-const time = (t: string) =>
-  new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
-    new Date(t),
-  );
+const time = (t: string) => formatMailDate(t);
 const operations = new OperationQueue();
 export function App() {
   const client = useQueryClient();
@@ -410,11 +408,12 @@ export function App() {
   const primaryHasNext=mail.hasNextPage && !(providerRoots.length && !mail.data?.pages.at(-1)?.index_page);
   const hasNext=primaryHasNext || supplements.hasNextPage;
   const fetchingMore=mail.isFetchingNextPage || supplements.isFetching;
-  const rows = useMemo(() => {
+  const { rows, searchGroups } = useMemo(() => {
     // A pending server projection may already have removed the cached row.
     // Keep failed originals in their source query until a fresh read reconciles.
     const restored = Object.values(restoredRows).filter(row => row.scope === JSON.stringify(listKey)).map(row => row.message);
-    let all = mailRows([...(mail.data?.pages || []), ...supplements.pages, { rows: restored }], overrides).filter(m => !removed[identity(m)]);
+    const loadedPages = [...(mail.data?.pages || []), ...supplements.pages];
+    let all = mailRows([...loadedPages, { rows: restored }], overrides).filter(m => !removed[identity(m)]);
     // Frozen cleanup targets use the same account/message identity and Trash
     // projection as ordinary mail actions, independent of stale cached pages.
     if (nav === "Trash" && !q) all = mailRows([{ rows: all }, { rows: Object.values(cleanupRows).filter(m => ids.includes(m.account_id)) }], cleanupRows);
@@ -425,7 +424,10 @@ export function App() {
       );
     if (!q && nav === "Snoozed" && snoozeState.isSuccess) all = all.filter(m => !!snoozedThreads[`${m.account_id}/${m.thread_id}`]);
     if (nav === "Starred") all = all.filter((m) => m.starred);
-    return all.filter(m => matchesClassification(m, inboxFilter));
+    const filtered = all.filter(m => matchesClassification(m, inboxFilter));
+    if (!q) return { rows: filtered, searchGroups: { topMatches: [] as Message[], recent: filtered } };
+    const groups = mailSearchSections(filtered, loadedPages);
+    return { rows: [...groups.topMatches, ...groups.recent], searchGroups: groups };
   }, [mail.data, supplements.pages, overrides, removed, restoredRows, nav, q, account, categoryFilter, accounts.data, cleanupRows, snoozedThreads, snoozeState.isSuccess, attentionNow]);
   const threadCounts = useThreadCounts(rows);
   const searchMatches=useMemo(()=>new Map([...mail.data?.pages||[],...supplements.pages].flatMap(page=>page.search?.matches||[]).map(match=>[`${match.account_id}/${match.message_id}`,match])),[mail.data,supplements.pages]);
@@ -464,7 +466,17 @@ export function App() {
   }, [client]);
   const pull = usePullToRefresh(listRef, !workspace && !mail.isPending && !["Drafts", "Scheduled"].includes(nav), refreshMail);
   const sectionScope = JSON.stringify([account, nav, q, categoryFilter, ids]);
-  const items = useMemo(() => rows.map(message => ({ kind: "mail" as const, message })), [rows]);
+  const items = useMemo(() => {
+    if (searchGroups.topMatches.length > 0 && searchGroups.recent.length > 0) {
+      return [
+        { kind: "heading" as const, id: "heading:top-matches", label: "Top matches" },
+        ...searchGroups.topMatches.map(message => ({ kind: "mail" as const, message })),
+        { kind: "heading" as const, id: "heading:most-recent", label: "Most recent" },
+        ...searchGroups.recent.map(message => ({ kind: "mail" as const, message })),
+      ];
+    }
+    return rows.map(message => ({ kind: "mail" as const, message }));
+  }, [rows, searchGroups]);
   function loadMore() {
     if (primaryHasNext && !mail.isFetching) void mail.fetchNextPage({ cancelRefetch: false });
     else if (!primaryHasNext && supplements.hasNextPage && !supplements.isFetching) supplements.loadMore();
@@ -472,7 +484,7 @@ export function App() {
   }
   const infiniteScroll = useMailInfiniteLoading(listRef, `${sectionScope}/${view}`, !workspace && !mail.isFetching && !mail.isError && !["Drafts", "Scheduled"].includes(nav), loadMore);
   const selectionOrder = useMemo(() => items.flatMap(item =>
-    [identity(item.message)]), [items]);
+    item.kind === "mail" ? [identity(item.message)] : []), [items]);
   const selectionScope = JSON.stringify([account, nav, q, view === "automated" ? typeFilter : "", ids, workspace]);
   const matchingScope = `${selectionScope}/${view}`;
   const allMatching = matching?.scope === matchingScope ? matching.rows : undefined;
@@ -501,12 +513,16 @@ export function App() {
   const virtual = useVirtualizer({
     count: items.length,
     getScrollElement: () => listRef.current,
-    estimateSize: () => 64,
+    estimateSize: (i) => items[i]?.kind === "heading" ? 32 : 64,
     // display:none on mobile must not collapse every measured row to zero.
     measureElement: (element, entry, instance) => measureElement(element, entry, instance)
-      || instance.measurementsCache[instance.indexFromElement(element)]?.size || 64,
+      || instance.measurementsCache[instance.indexFromElement(element)]?.size
+      || (items[instance.indexFromElement(element)]?.kind === "heading" ? 32 : 64),
     overscan: 8,
-    getItemKey: (i) => identity(items[i].message),
+    getItemKey: (i) => {
+      const item = items[i];
+      return item.kind === "heading" ? item.id : identity(item.message);
+    },
   });
   const active = selected
     ? overrides[identity(selected)] ||
@@ -909,7 +925,7 @@ export function App() {
     classify={change => void act(bulk, change)}
   /> : null;
   const selectionControls = <MatchingSelection key={`${matchingScope}/${selectionReset}`}
-          visible={virtual.getVirtualItems().filter(v => v.end > (listRef.current?.scrollTop || 0) && v.start < (listRef.current?.scrollTop || 0) + (listRef.current?.clientHeight || 0)).map(v => items[v.index].message)}
+          visible={virtual.getVirtualItems().filter(v => v.end > (listRef.current?.scrollTop || 0) && v.start < (listRef.current?.scrollTop || 0) + (listRef.current?.clientHeight || 0)).flatMap(v => { const item = items[v.index]; return item?.kind === "mail" ? [item.message] : []; })}
           actions={checked.size ? messageActions : null} clear={clearSelection} checked={checked} expanded={allMatching} accounts={ids} busy={matchingBusy} setBusy={setMatchingBusy}
           fetchPage={(token, signal) => api.search(q || (nav === "Starred" ? "is:starred" : nav === "Snoozed" ? "is:snoozed" : `folder:${folderForNav(nav)}`), ids, token, undefined, signal, false, false, false, inboxFilter)}
           select={(messages, expanded) => { setMatching(expanded ? { scope: matchingScope, rows: messages } : undefined); setSelection({ scope: selectionScope, view, checked: new Set(messages.map(identity)), anchor: null }); }} />;
@@ -1164,7 +1180,27 @@ export function App() {
             >
               {virtual.getVirtualItems().map((v) => {
                 const item = items[v.index];
-                const preview=item.kind==="mail" ? (q && searchMatches.get(identity(item.message))?.excerpt || item.message.preview) : "";
+                if (item.kind === "heading") {
+                  return (
+                    <div
+                      key={v.key}
+                      data-index={v.index}
+                      ref={virtual.measureElement}
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        width: "100%",
+                        transform: `translateY(${v.start}px)`,
+                      }}
+                    >
+                      <div className="message-section-heading" role="heading" aria-level={2}>
+                        {item.label}
+                      </div>
+                    </div>
+                  );
+                }
+                const preview = q && searchMatches.get(identity(item.message))?.excerpt || item.message.preview;
                 return (
                   <div
                     key={v.key}

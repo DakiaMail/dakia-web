@@ -75,7 +75,7 @@ impl MailProvider for Provider {
         Ok(if self.filings.fetch_add(1, Ordering::SeqCst) == 0 {
             p::SentOutcome::FilingUnknown
         } else {
-            p::SentOutcome::AlreadyPresent
+            p::SentOutcome::AlreadyPresent("Sent Items".into())
         })
     }
 }
@@ -178,6 +178,11 @@ async fn smtp_outcomes_are_durable_and_filing_never_resends() {
             2
         );
         file(&store, &a, &provider).await.unwrap();
+        assert!(store
+            .provider_document(&a, "sync:head-at:Sent Items")
+            .await
+            .unwrap()
+            .is_none());
         file(&store, &a, &provider).await.unwrap();
         assert_eq!(provider.sends.load(Ordering::SeqCst), 1);
         if expected == SubmissionState::Accepted {
@@ -186,10 +191,96 @@ async fn smtp_outcomes_are_durable_and_filing_never_resends() {
                 FilingStatus::Filed
             );
             assert_eq!(provider.filings.load(Ordering::SeqCst), 2);
+            assert_eq!(
+                store
+                    .provider_document(&a, "sync:head-at:Sent Items")
+                    .await
+                    .unwrap()
+                    .as_deref(),
+                Some("0")
+            );
         } else {
             assert_eq!(provider.filings.load(Ordering::SeqCst), 0);
         }
     }
+}
+
+struct ProviderManagedFiling {
+    account: String,
+}
+#[async_trait]
+impl MailProvider for ProviderManagedFiling {
+    fn account_id(&self) -> &str {
+        &self.account
+    }
+    async fn probe(&self) -> p::Result<p::Probe> {
+        unreachable!()
+    }
+    async fn scan(&self, _: &str, _: &p::Search, _: Option<&p::PageToken>, _: usize) -> p::Result<p::Page> {
+        unreachable!()
+    }
+    async fn search(&self, _: &str, _: &p::Search, _: Option<&p::PageToken>, _: usize) -> p::Result<p::Page> {
+        unreachable!()
+    }
+    async fn fetch(&self, _: &p::MessageRef, _: u32) -> p::Result<Vec<u8>> {
+        unreachable!()
+    }
+    async fn mutate(&self, _: &p::MessageRef, _: p::Mutation) -> p::Result<p::MutationResult> {
+        unreachable!()
+    }
+    async fn wait_for_change(&self, _: &str, _: Duration) -> p::Result<bool> {
+        unreachable!()
+    }
+    async fn submit(
+        &self,
+        _: &PreparedMessage,
+        gate: &dyn SubmissionGate,
+    ) -> p::SubmissionOutcome {
+        gate.begin_data().await.unwrap();
+        p::SubmissionOutcome::Accepted { response: "ok".into() }
+    }
+    async fn reconcile_sent(&self, _: &str, _: &[u8]) -> p::Result<p::SentOutcome> {
+        Ok(p::SentOutcome::ProviderManaged)
+    }
+}
+
+#[tokio::test]
+async fn provider_managed_filing_wakes_discovered_sent_head() {
+    let (_dir, store, a, claimed) = setup().await;
+    store
+        .put_provider_document(
+            &a,
+            "probe",
+            &serde_json::to_string(&p::Probe {
+                capabilities: vec![],
+                folders: vec![p::Folder {
+                    name: "[Gmail]/Sent Mail".into(),
+                    selectable: true,
+                    attributes: vec!["\\Sent".into()],
+                }],
+                full_search_coverage: true,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let provider = ProviderManagedFiling {
+        account: a.id().into(),
+    };
+    deliver(&store, &a, &provider, &claimed).await.unwrap();
+    file(&store, &a, &provider).await.unwrap();
+    assert_eq!(
+        store.submission(&a, &claimed.id).await.unwrap().filing_status,
+        FilingStatus::NotRequired
+    );
+    assert_eq!(
+        store
+            .provider_document(&a, "sync:head-at:[Gmail]/Sent Mail")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("0")
+    );
 }
 #[tokio::test]
 async fn agent_send_permission_is_checked_again_at_smtp_boundary() {

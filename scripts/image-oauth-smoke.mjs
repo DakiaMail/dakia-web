@@ -82,6 +82,6 @@ assert.equal((await request(microsoftCallback)).headers.get('location'), '/?micr
 assert.deepEqual(await (await request('/api/accounts')).json(), []);
 const assets = (await readdir(`${webRoot}/assets`)).filter(name => name.endsWith('.js'));
 const sources = await Promise.all(assets.map(name => readFile(`${webRoot}/assets/${name}`, 'utf8')));
-assert.ok(sources.some(source => source.includes('Continue with Google')), 'Gmail sign-in UI must be packaged');
+assert.ok(sources.some(source => source.includes('Connect Gmail')), 'Gmail sign-in UI must be packaged');
 assert.ok(sources.some(source => source.includes('Continue with Microsoft')), 'Microsoft sign-in UI must be packaged');
 console.log(`Packaged Gmail and Microsoft OAuth checks passed${process.argv.includes('--resume') ? ' after restart' : ''}.`);

@@ -163,26 +163,28 @@ impl AccountRepository {
     pub(crate) async fn recent_cache_rows(
         &self,
         cutoff: &str,
-        before: Option<(&str, &str)>,
+        cursor: Option<(&str, &str)>,
+        newer: bool,
     ) -> Result<Vec<RecentBodyCandidate>> {
-        let (date, id) = before.unwrap_or(("9999", ""));
+        let (date, id) = cursor.unwrap_or(("9999", ""));
+        let comparison = if newer { ">" } else { "<" };
         scoped!(self, scope, false, {
             let rows: Vec<(String, Option<String>, Option<String>)> = tuples!(scope,
-                "SELECT m.document,r.document,h.document FROM messages m
+                &format!("SELECT m.document,r.document,h.document FROM messages m
                  LEFT JOIN received_cache c ON c.message_id=m.id
                  LEFT JOIN provider_documents r ON r.key='reference:'||m.id
                  LEFT JOIN provider_documents h ON h.key='thread-headers:'||m.id
-                 WHERE json_extract(m.document,'$.received_at')>=? AND (json_extract(m.document,'$.received_at'),m.id)<(?,?)
+                 WHERE json_extract(m.document,'$.received_at')>=? AND (json_extract(m.document,'$.received_at'),m.id){comparison}(?,?)
                  AND c.message_id IS NULL AND json_array_length(m.document,'$.folder_ids')>0
-                 ORDER BY json_extract(m.document,'$.received_at') DESC,m.id DESC LIMIT 24",
+                 ORDER BY json_extract(m.document,'$.received_at') DESC,m.id DESC LIMIT 24"),
                 [cutoff,date,id],
-                "SELECT m.document,r.document,h.document FROM messages m
+                &format!("SELECT m.document,r.document,h.document FROM messages m
                  LEFT JOIN received_cache c ON c.account_id=m.account_id AND c.message_id=m.id
                  LEFT JOIN provider_documents r ON r.account_id=m.account_id AND r.key='reference:'||m.id
                  LEFT JOIN provider_documents h ON h.account_id=m.account_id AND h.key='thread-headers:'||m.id
-                 WHERE m.account_id=$1 AND m.received_at>=$2 AND (m.received_at,m.id)<($3,$4)
+                 WHERE m.account_id=$1 AND m.received_at>=$2 AND (m.received_at,m.id){comparison}($3,$4)
                  AND c.message_id IS NULL AND cardinality(m.folder_ids)>0
-                 ORDER BY m.received_at DESC,m.id DESC LIMIT 24",
+                 ORDER BY m.received_at DESC,m.id DESC LIMIT 24"),
                 [&scope.account,cutoff,date,id],
                 fetch_all
             );

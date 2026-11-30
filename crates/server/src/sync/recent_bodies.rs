@@ -13,6 +13,8 @@ const BATCH_BYTES: u32 = 4 * 1024 * 1024;
 struct Sweep {
     before: Option<(String, String)>,
     due: i64,
+    #[serde(default)]
+    historical_next: bool,
 }
 
 #[tracing::instrument(target = "dakia_server::diagnostics", skip_all, fields(account_key = crate::diagnostics::correlation(a.id()), purpose = "recent_reader_bodies"))]
@@ -32,21 +34,37 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
         return Ok(false);
     }
     let cutoff = dakia_storage::recent_body_cutoff(now);
-    let rows = app
-        .store
-        .recent_cache_rows(
-            a,
-            &cutoff,
-            state
-                .before
-                .as_ref()
-                .map(|(date, id)| (date.as_str(), id.as_str())),
-        )
-        .await?;
+    let cursor = state
+        .before
+        .as_ref()
+        .map(|(date, id)| (date.as_str(), id.as_str()));
+    // Once the historical cursor has moved, arrivals can land ahead of it.
+    // Give them the next bounded batch, while reserving alternate turns for
+    // historical mail even when new arrivals never stop.
+    let fresh = if cursor.is_some() && !state.historical_next {
+        app.store
+            .recent_cache_rows(a, &cutoff, cursor, true)
+            .await?
+    } else {
+        Vec::new()
+    };
+    let prioritizing = !fresh.is_empty();
+    let rows = if prioritizing {
+        fresh
+    } else {
+        app.store
+            .recent_cache_rows(a, &cutoff, cursor, false)
+            .await?
+    };
     if rows.is_empty() {
-        // Restart from the newest messages to pick up arrivals and retry gaps.
-        state.before = None;
-        state.due = now.timestamp() + 30;
+        // Wrap immediately after history drains: newer mail may still need
+        // attention. Throttle only an idle scan of the whole window.
+        state.due = if state.before.take().is_some() {
+            0
+        } else {
+            now.timestamp() + 30
+        };
+        state.historical_next = false;
         save(app, a, &state).await?;
         return Ok(false);
     }
@@ -126,9 +144,10 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
             last = Some((message.received_at.clone(), message.id.clone()));
         }
     }
-    if last.is_some() {
+    if !prioritizing && last.is_some() {
         state.before = last;
     }
+    state.historical_next = prioritizing;
     // Back off after failures rather than keeping provider recovery busy.
     state.due = if stored { 0 } else { now.timestamp() + 5 };
     save(app, a, &state).await?;

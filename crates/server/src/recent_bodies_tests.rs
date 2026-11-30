@@ -161,3 +161,103 @@ async fn recent_reader_bodies_batch_sent_and_fall_back_for_archive_without_readi
         "opening a warmed message must not ask the provider"
     );
 }
+
+#[tokio::test]
+async fn newly_synced_sent_reply_is_warmed_before_the_historical_sweep_finishes() {
+    let (_dir, app, _, a, _) = setup(0, 0).await;
+    let provider = Arc::new(BodyProvider {
+        account: a.id().into(),
+        batches: Mutex::new(vec![]),
+        individual: Mutex::new(vec![]),
+    });
+    app.mail
+        .providers
+        .lock()
+        .await
+        .insert(a.id().into(), provider.clone());
+    let now = chrono::Utc::now();
+    let sent = |uid, age, date_offset| {
+        let reference = p::MessageRef {
+            graph_id: None,
+            account_id: a.id().into(),
+            folder: "Sent".into(),
+            uidvalidity: 1,
+            uid,
+        };
+        p::Metadata {
+            identity: p::Identity::Imap(reference.clone()),
+            reference,
+            gmail_thread_id: None,
+            labels: vec![],
+            seen: true,
+            starred: false,
+            size: 100,
+            internal_date: (now - chrono::Duration::days(age)
+                + chrono::Duration::seconds(date_offset))
+            .format("%d-%b-%Y %H:%M:%S %z")
+            .to_string(),
+            headers: format!(
+                "From: fixture@example.invalid\r\nSubject: Reply {uid}\r\nMessage-ID: <reply-{uid}@example.invalid>\r\n\r\n"
+            )
+            .into_bytes(),
+        }
+    };
+    let history = app
+        .mail
+        .ingest_metadata(
+            &app.store,
+            &a,
+            "Sent",
+            1,
+            (1..=30).map(|uid| sent(uid, i64::from(uid), 0)).collect(),
+        )
+        .await
+        .unwrap();
+    let oldest = history.iter().find(|m| m.subject == "Reply 30").unwrap();
+    let warm = || async { crate::sync::recent_bodies::tick(&app, &a).await.unwrap() };
+    let (store, account) = (&app.store, &a);
+    let is_cached =
+        |id: String| async move { store.cached_content(account, &id).await.unwrap().is_some() };
+    assert!(warm().await);
+    assert!(
+        !is_cached(oldest.id.clone()).await,
+        "backfill still has a second page"
+    );
+
+    let fresh = app
+        .mail
+        .ingest_metadata(&app.store, &a, "Sent", 1, vec![sent(31, 0, 0)])
+        .await
+        .unwrap()
+        .remove(0);
+    assert!(!is_cached(fresh.id.clone()).await);
+    assert!(warm().await);
+    assert!(is_cached(fresh.id.clone()).await);
+    assert!(
+        !is_cached(oldest.id.clone()).await,
+        "fresh mail went ahead of history"
+    );
+    let before_open = provider.individual.lock().await.clone();
+    let opened = app.mail.content(&app.store, &a, &fresh.id).await.unwrap();
+    assert_eq!(opened.text.trim(), "Sent body 31");
+    assert_eq!(
+        *provider.individual.lock().await,
+        before_open,
+        "opening stays local"
+    );
+
+    let another = app
+        .mail
+        .ingest_metadata(&app.store, &a, "Sent", 1, vec![sent(32, 0, 1)])
+        .await
+        .unwrap()
+        .remove(0);
+    assert!(warm().await);
+    assert!(
+        is_cached(oldest.id.clone()).await,
+        "another arrival cannot starve the backfill"
+    );
+    assert!(!is_cached(another.id.clone()).await);
+    assert!(warm().await);
+    assert!(is_cached(another.id.clone()).await);
+}

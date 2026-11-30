@@ -78,11 +78,12 @@ impl Store {
         &self,
         a: &AuthorizedAccount,
         cutoff: &str,
-        before: Option<(&str, &str)>,
+        cursor: Option<(&str, &str)>,
+        newer: bool,
     ) -> Result<Vec<RecentBodyCandidate>> {
         self.account_repository(a)
             .await?
-            .recent_cache_rows(cutoff, before)
+            .recent_cache_rows(cutoff, cursor, newer)
             .await
     }
     pub async fn message_id(&self, a: &AuthorizedAccount, provider_id: &str) -> Result<String> {

@@ -112,6 +112,8 @@ test("Android library dialog uses the captured browser offer", async ({ page }) 
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36" });
     Object.defineProperty(navigator, "maxTouchPoints", { get: () => 5 });
+    // Simulate a browser without the Web Install API so the dialog uses the captured offer.
+    delete (Navigator.prototype as unknown as { install?: unknown }).install;
   });
   await page.clock.install(); await page.goto("/");
   await expect(page.locator(".message-open").first()).toBeVisible();

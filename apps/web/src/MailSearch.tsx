@@ -5,6 +5,7 @@ import type { Account, Message } from "@dakia/api-types";
 import { KeyHint } from "./KeyboardHints";
 import { useSearchSuggestions } from "./SearchSuggestions";
 import { filterFields, filterLabel, mergeSearch, readSearch, type SearchFilter } from "./searchFilters";
+import { formatMailDate } from "./mailDate";
 
 const filterIcons = { from: UserRound, to: Send, subject: Type, folder: Folder, is: Mail, has: Paperclip, after: CalendarDays, before: CalendarDays };
 
@@ -54,7 +55,7 @@ export function MailSearch({ value, committed, ids, accounts, onChange, onSearch
       } })),
     ...suggestions.rows.slice(0, 5).map(message => ({ id: `message:${message.account_id}/${message.id}`, label: message.subject || "(No subject)",
       description: `${message.sender.name || message.sender.email} · ${accounts.find(account => account.id === message.account_id)?.display_name || ""}`,
-      detail: new Date(message.received_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      detail: formatMailDate(message.received_at),
       group: senders.length ? "Messages" : undefined, icon: <Mail size={16} />, onSelect: () => { setSuggesting(false); onOpen(message); } })),
   ];
   function edit(filter?: SearchFilter) {

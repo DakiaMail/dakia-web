@@ -43,6 +43,7 @@ const TABLES:&[Table]=&[
 ];
 const DERIVED: &[&str] = &[
     "message_types",
+    "message_folders",
     "account_locks",
     "search_dirty",
     "search_documents",

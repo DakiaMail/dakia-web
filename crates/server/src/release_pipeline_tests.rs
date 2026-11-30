@@ -208,6 +208,14 @@ async fn browser_release_fixture() {
     let (_dir, mut app, user, a, provider) = controlled().await;
     {
         let mut page = provider.page.lock().await;
+        if std::env::var_os("DAKIA_CLASSIFICATION_FIXTURE").is_some() {
+            let recent = chrono::Utc::now()
+                .format("%d-%b-%Y %H:%M:%S %z")
+                .to_string();
+            for existing in &mut page.rows {
+                existing.internal_date = recent.clone();
+            }
+        }
         let template = page.rows[0].clone();
         let count = if std::env::var_os("DAKIA_CLEANUP_FIXTURE").is_some()
             && std::env::var_os("DAKIA_RULES_FIXTURE").is_none()

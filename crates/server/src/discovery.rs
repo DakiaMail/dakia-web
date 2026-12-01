@@ -47,8 +47,8 @@ fn known(host: &str, email: &str) -> Option<DiscoveredSettings> {
         imap_port: 993,
         imap_tls: TlsMode::Implicit,
         smtp_host: smtp.into(),
-        smtp_port: 465,
-        smtp_tls: TlsMode::Implicit,
+        smtp_port: 587,
+        smtp_tls: TlsMode::Starttls,
         username: email.into(),
         source: "provider".into(),
     })
@@ -252,6 +252,16 @@ mod tests {
             known("migadu.com", "p@custom.org").unwrap().username,
             "p@custom.org"
         );
+    }
+    #[test]
+    fn known_providers_use_starttls_submission() {
+        for host in ["gmail.com", "googlemail.com", "migadu.com"] {
+            let settings = known(host, "person@example.org").unwrap();
+            assert_eq!(settings.imap_port, 993);
+            assert_eq!(settings.imap_tls, TlsMode::Implicit);
+            assert_eq!(settings.smtp_port, 587);
+            assert_eq!(settings.smtp_tls, TlsMode::Starttls);
+        }
     }
     #[tokio::test]
     #[ignore = "explicit credential-free public ISPDB network acceptance"]

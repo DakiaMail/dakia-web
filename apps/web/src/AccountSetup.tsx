@@ -112,10 +112,10 @@ export function AccountSetup({
               ? "implicit"
               : (str("imap_tls") as ConnectAccount["imap_tls"]),
           smtp_host: provider === "gmail" ? "smtp.gmail.com" : str("smtp_host"),
-          smtp_port: provider === "gmail" ? 465 : Number(str("smtp_port")),
+          smtp_port: provider === "gmail" ? 587 : Number(str("smtp_port")),
           smtp_tls:
             provider === "gmail"
-              ? "implicit"
+              ? "starttls"
               : (str("smtp_tls") as ConnectAccount["smtp_tls"]),
         };
         const result = existingId

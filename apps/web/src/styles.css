@@ -1464,14 +1464,19 @@ button.destructive {
 
   .mailbox .list-compose { position: fixed; bottom: calc(22px + var(--safe-bottom)); right: calc(20px + var(--safe-right)); width: 56px; height: 56px; min-height: 56px; border-radius: 18px; box-shadow: 0 6px 20px #0003; z-index: 4; }
   .mailbox .list-compose svg { width: 22px; height: 22px; }
-  /* Keep the floating compose target outside the scrollable rows, not over mail. */
-  .mailbox:not(.has-selection) .message-list { overscroll-behavior-y: contain; margin-bottom: calc(82px + var(--safe-bottom)); padding-bottom: 8px; }
+  /* Rows can scroll behind the compose button. The scroll tail lets the last
+     row clear the button, without cutting out a permanent strip of viewport.
+     The app shell already accounts for the safe-area inset. */
+  .mailbox:not(.has-selection) .message-list { overscroll-behavior-y: contain; padding-bottom: 82px; }
   .mailbox.has-selection .message-list { padding-bottom: 96px; }
   .pull-status { display: block; }
   .sidebar-refresh { justify-content: flex-start; margin: 12px 8px; color: var(--color-secondary); }
-  .workspace-page { height: 100dvh; }
+  /* The workspace owns vertical scrolling, including at the end of settings. */
+  html:has(.app.workspace-view), body:has(.app.workspace-view) { overflow: hidden; overscroll-behavior-y: none; }
+  .app.workspace-view { overflow: clip; }
+  .workspace-page { overscroll-behavior-y: none; }
   .workspace-header { padding: 14px 12px 0; }
-  .workspace-content { padding: 24px 20px 40px; }
+  .workspace-content { padding: 24px 20px 16px; }
   .workspace-content > h1 { font-size: 25px; }
   .workspace-section-heading { align-items: flex-start; flex-direction: column; }
   .workspace-account { padding: 18px 14px; }

@@ -156,7 +156,8 @@ async fn discovery_is_authenticated_csrf_protected_and_never_creates_an_account(
             let found: DiscoveredSettings = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(found.provider, ProviderKind::Gmail);
             assert_eq!(found.imap_host, "imap.gmail.com");
-            assert_eq!(found.smtp_tls, TlsMode::Implicit);
+            assert_eq!(found.smtp_port, 587);
+            assert_eq!(found.smtp_tls, TlsMode::Starttls);
             assert_eq!(found.username, "synthetic@gmail.com");
         }
     }

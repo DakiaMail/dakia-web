@@ -269,7 +269,7 @@ async fn runtime_contract(application: Option<&str>, search: Option<&str>) {
             .await
             .unwrap();
     assert_eq!(found.imap_host, "imap.gmail.com");
-    assert_eq!(found.smtp_port, 465);
+    assert_eq!(found.smtp_port, 587);
     assert_eq!(
         request(
             reqwest::Method::POST,

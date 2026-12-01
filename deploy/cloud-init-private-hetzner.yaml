@@ -1,0 +1,70 @@
+#cloud-config
+# Fresh Ubuntu 24.04 Hetzner host only. In the console select an SSH public key
+# and replace dakia-pilot.example.com below with this server's private HTTPS
+# origin before pasting under Cloud config. Do not copy SSH keys or credentials
+# into user data. This starts Dakia on loopback only; it does not create DNS,
+# an HTTPS proxy, a mailbox connection, an owner login, or a customer invite.
+#
+# After boot: cloud-init status --wait --long
+# Then: curl -fsS http://127.0.0.1:3025/healthz
+# Access through an authenticated tunnel or private VPN. Never expose the
+# unclaimed setup page. Back up both named volumes before connecting real mail.
+# Do not use this fresh-host template to upgrade an existing installation.
+#
+# Update the release URL and the GitHub-published checksum together.
+ssh_pwauth: false
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - ca-certificates
+  - curl
+  - jq
+  - ufw
+write_files:
+  - path: /opt/dakia/compose.yaml
+    permissions: '0644'
+    content: |
+      services:
+        dakia:
+          image: ${DAKIA_IMAGE:?Set the pinned Dakia image}
+          restart: unless-stopped
+          environment:
+            DAKIA_ORIGIN: ${DAKIA_ORIGIN:?Set the external HTTPS origin}
+          ports:
+            - '127.0.0.1:3025:3025'
+          volumes:
+            - data:/data
+            - secrets:/secrets
+          read_only: true
+          tmpfs:
+            - /tmp:size=128m,mode=1777
+          security_opt:
+            - no-new-privileges:true
+          cap_drop:
+            - ALL
+          stop_grace_period: 30s
+      volumes:
+        data:
+        secrets:
+  - path: /usr/local/sbin/bootstrap-dakia-pilot
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      umask 077
+      ufw default deny incoming
+      ufw default allow outgoing
+      ufw allow 22/tcp
+      ufw --force enable
+      systemctl enable --now docker
+      cd /opt/dakia
+      curl --fail --silent --show-error --location --retry 4 -o dakia-release.json https://github.com/DakiaMail/dakia-web/releases/download/v0.1.6/dakia-release.json
+      echo 'f62f6e378fea5098c193b5c31625a3b3f8661e6651b8551e2a242cafa795f8b3  dakia-release.json' | sha256sum --check
+      image=$(jq -er '[.. | strings | select(test("^ghcr[.]io/dakiamail/dakia-web@sha256:[0-9a-f]{64}$"))] | unique | if length == 1 then .[0] else error("unexpected release manifest") end' dakia-release.json)
+      printf 'DAKIA_IMAGE=%s\nDAKIA_ORIGIN=https://dakia-pilot.example.com\n' "$image" > .env
+      docker compose config --quiet
+      docker compose up -d
+      curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 3 --max-time 5 http://127.0.0.1:3025/healthz > /var/log/dakia-pilot-health.json
+runcmd:
+  - [bash, /usr/local/sbin/bootstrap-dakia-pilot]

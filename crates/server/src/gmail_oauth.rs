@@ -252,8 +252,8 @@ async fn authorize(
         imap_port: 993,
         imap_tls: TlsMode::Implicit,
         smtp_host: "smtp.gmail.com".into(),
-        smtp_port: 465,
-        smtp_tls: TlsMode::Implicit,
+        smtp_port: 587,
+        smtp_tls: TlsMode::Starttls,
         username: profile.email,
         password: String::new(),
         gmail_oauth: Some(GmailGrant {

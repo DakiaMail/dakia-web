@@ -185,6 +185,10 @@ async fn google_reconnect_replaces_expired_grant_only_after_valid_callback() {
             .as_deref(),
         Some("keep")
     );
+    let credential = app.store.credential(&a).await.unwrap();
+    assert_eq!(credential.smtp_host, "smtp.gmail.com");
+    assert_eq!(credential.smtp_port, 587);
+    assert_eq!(credential.smtp_tls, TlsMode::Starttls);
     let new_provider = app.mail.provider(&app.store, &a).await.unwrap();
     assert!(!Arc::ptr_eq(&old_provider, &new_provider));
     let reopened = Store::open(directory.path(), [7; 32]).await.unwrap();

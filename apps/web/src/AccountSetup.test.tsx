@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AccountSetup } from "./AccountSetup";
 import { request, api } from "./api";
-vi.mock("./api", () => ({ request: vi.fn(), api: { discover: vi.fn() } }));
+vi.mock("./api", () => ({ request: vi.fn(), api: { discover: vi.fn(), connect: vi.fn(), probe: vi.fn() } }));
 vi.mock("./ui", () => ({ Modal: ({ children }: any) => <div>{children}</div>, ErrorNotice: () => null }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 function setup(enabled: boolean | "failed" = true) {
@@ -22,7 +22,7 @@ it.each(["person@gmail.com", "Person@GOOGLEMAIL.COM"])("defaults %s to OAuth wit
 });
 it("uses discovered Workspace Gmail without guessing other domains", async () => {
   setup();
-  vi.mocked(api.discover).mockResolvedValue({ provider: "gmail", imap_host: "imap.gmail.com", imap_port: 993, imap_tls: "implicit", smtp_host: "smtp.gmail.com", smtp_port: 465, smtp_tls: "implicit", username: "user@company.test", source: "dns" });
+  vi.mocked(api.discover).mockResolvedValue({ provider: "gmail", imap_host: "imap.gmail.com", imap_port: 993, imap_tls: "implicit", smtp_host: "smtp.gmail.com", smtp_port: 587, smtp_tls: "starttls", username: "user@company.test", source: "dns" });
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "user@company.test" } });
   expect(screen.getByLabelText("Password")).toBeTruthy();
   await waitFor(() => expect(screen.queryByLabelText("Password")).toBeNull());
@@ -66,4 +66,17 @@ it("offers Gmail prominently before choosing a provider", async () => {
   fireEvent.click(button);
   await waitFor(() => expect(screen.queryByLabelText("Password")).toBeNull());
   expect(screen.getByRole("button", { name: "Use app password instead" })).toBeTruthy();
+});
+
+it("uses STARTTLS submission for Gmail app passwords", async () => {
+  setup();
+  vi.mocked(api.connect).mockResolvedValue({ id: "fixture-account" } as Awaited<ReturnType<typeof api.connect>>);
+  fireEvent.change(screen.getByLabelText("Account name"), { target: { value: "Fixture" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "person@gmail.com" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Use app password instead" }));
+  fireEvent.change(screen.getByLabelText("App password"), { target: { value: "fixture-only" } });
+  fireEvent.submit(screen.getByLabelText("App password").closest("form")!);
+  await waitFor(() => expect(api.connect).toHaveBeenCalledWith(expect.objectContaining({
+    smtp_host: "smtp.gmail.com", smtp_port: 587, smtp_tls: "starttls",
+  })));
 });

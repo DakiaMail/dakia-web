@@ -7,6 +7,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 #[path = "inbox_diagnostics_tests.rs"]
 mod diagnostics_tests;
+#[path = "recent_bodies_tests.rs"]
+mod recent_bodies_tests;
 #[path = "reconcile_tests.rs"]
 mod reconcile_tests;
 #[path = "release_pipeline_tests.rs"]

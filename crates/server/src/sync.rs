@@ -4,6 +4,7 @@ use dakia_mail_provider as p;
 use dakia_storage::AuthorizedAccount;
 use serde::{Deserialize, Serialize};
 pub(crate) mod full_text;
+pub(crate) mod recent_bodies;
 pub(crate) mod starred;
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct State {

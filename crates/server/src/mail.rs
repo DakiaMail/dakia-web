@@ -1103,6 +1103,21 @@ impl MailRuntime {
         }
         self.cache_parsed_content(store, a, id, &raw).await
     }
+    /// Publish a provider batch body using the same cache and attachment path
+    /// as opening the message. Do not hold the reader lock over provider I/O.
+    pub(crate) async fn cache_prefetched_body(
+        &self,
+        store: &Store,
+        a: &AuthorizedAccount,
+        id: &str,
+        raw: &[u8],
+    ) -> Result<()> {
+        let _guard = self.content_lane(a, id, true).await.lock_owned().await;
+        if store.cached_content(a, id).await?.is_none() {
+            self.cache_parsed_content(store, a, id, raw).await?;
+        }
+        Ok(())
+    }
     async fn cache_parsed_content(
         &self,
         store: &Store,
@@ -1196,10 +1211,10 @@ impl MailRuntime {
             .detect(a.id(), id, &content.text, &content.html);
         crate::unsubscribe::remember(store, a, id, raw).await?;
         store
-            .cache_content_with_raw(
+            .cache_reader_content(
                 a,
                 &content,
-                Some(raw),
+                raw,
                 u64::from(self.settings(store, a).await?.received_cache_budget),
             )
             .await?;

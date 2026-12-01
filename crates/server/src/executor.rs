@@ -359,9 +359,25 @@ pub async fn run(app: App) {
                         if used == 0 {
                             let _ = crate::sync::starred::tick(&app, &a).await;
                         }
-                        let bodies = crate::sync::full_text::tick(&app, &a)
-                            .await
-                            .unwrap_or(false);
+                        // Alternate the reader backfill and search indexer,
+                        // sharing the same account and global admission budget.
+                        let bodies = if used % 2 == 0 {
+                            let warmed = crate::sync::recent_bodies::tick(&app, &a)
+                                .await
+                                .unwrap_or(false);
+                            warmed
+                                || crate::sync::full_text::tick(&app, &a)
+                                    .await
+                                    .unwrap_or(false)
+                        } else {
+                            let indexed = crate::sync::full_text::tick(&app, &a)
+                                .await
+                                .unwrap_or(false);
+                            indexed
+                                || crate::sync::recent_bodies::tick(&app, &a)
+                                    .await
+                                    .unwrap_or(false)
+                        };
                         progressed || bodies
                     });
                     task_accounts.insert(handle.id(), id);

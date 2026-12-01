@@ -1,4 +1,4 @@
-//! Bounded read-only acquisition for small generic IMAP messages.
+//! Bounded read-only acquisition for small IMAP messages, including Gmail.
 use super::*;
 use std::collections::HashMap;
 
@@ -8,12 +8,6 @@ impl ImapProvider {
         references: &[MessageRef],
         max_bytes: u32,
     ) -> Result<Vec<Vec<u8>>> {
-        if self.config.kind != ProviderKind::Imap {
-            return Err(error(
-                ErrorKind::Unsupported,
-                "body batch requires generic IMAP",
-            ));
-        }
         if references.is_empty()
             || references.len() > 50
             || max_bytes == 0
@@ -82,8 +76,14 @@ impl ImapProvider {
                     .body
                     .ok_or_else(|| error(ErrorKind::StaleReference, "message body unavailable"))?;
                 if body.len() != sizes[&uid] as usize || body.len() > 65536 {
+                    // Gmail can disagree with RFC822.SIZE. Let the individual
+                    // path verify EOF rather than caching a possibly partial body.
                     return Err(error(
-                        ErrorKind::Retryable,
+                        if self.config.kind == ProviderKind::Gmail {
+                            ErrorKind::Unsupported
+                        } else {
+                            ErrorKind::Retryable
+                        },
                         "incomplete or conflicting message body",
                     ));
                 }

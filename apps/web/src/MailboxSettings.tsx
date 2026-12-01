@@ -36,9 +36,10 @@ export function MailboxSettingsDialog({ account, onClose }: { account: Account; 
         <input type="checkbox" name="exposure" defaultChecked={settings.data.full_imap_exposure_confirmed} disabled={busy} />
         I checked Gmail settings: all labels are shown in IMAP and folder message limits are disabled.
       </label>}
-      <label>Received content cache (MiB)
+      <label>Older message cache (MiB)
         <input type="number" name="cache" min="1" max="4095" required defaultValue={Math.floor(settings.data.received_cache_budget / 1024 / 1024)} disabled={busy} />
       </label>
+      <p>Message bodies from the last 90 days are stored separately from this limit.</p>
       <footer><button title="Save settings" className="primary" disabled={busy}>{busy ? "Saving…" : "Save settings"}</button></footer>
     </form> : <p role="status">Loading mailbox settings…</p>}
   </Modal>;

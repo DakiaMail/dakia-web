@@ -164,3 +164,29 @@ test("pending archive fences stale writes but retains the authorized last snapsh
   expect(next.getQueryData(folder)).toMatchObject({ pages: [{ rows: mail.rows, counts_exact: false }] });
   cache.resumeFolders(accounts.map(a => a.id)); await fresh.clear(); next.clear();
 });
+
+test("verified archive updates saved and current rows before list recovery, scoped to owner/account/message", async () => {
+  await save();
+  const source = mail.rows[0], rows = [source, { ...mail.rows[1], id: source.id }, ...mail.rows.slice(2)];
+  client.setQueryData(folder, { pages: [{ ...mail, rows }], pageParams: [null] }); await cache.flush();
+  expect(await cache.archiveVerified("other-owner", source.account_id, source.id, source.revision)).toBe(false);
+  expect(client.getQueryData(folder)).toMatchObject({ pages: [{ rows }] });
+  expect(await cache.archiveVerified("alice", source.account_id, source.id, source.revision)).toBe(true);
+  const projected = { ...source, folder_ids: source.folder_ids.filter(f => f !== "INBOX") };
+  expect(client.getQueryData(folder)).toMatchObject({ pages: [{ rows: [projected, ...rows.slice(1)] }] });
+  // The same message ID in another account is unchanged after reopening too.
+  const fresh = new LocalMailCache(false), next = new QueryClient(); await auth(fresh, next);
+  expect(next.getQueryData(folder)).toMatchObject({ pages: [{ rows: [projected, ...rows.slice(1)] }] });
+  await fresh.clear(); next.clear();
+});
+
+
+test("an older verified archive cannot erase a later Inbox restore in saved mail", async () => {
+  await save();
+  const source = { ...mail.rows[0], revision: 9 }, rows = [source, ...mail.rows.slice(1)];
+  client.setQueryData(folder, { pages: [{ ...mail, rows }], pageParams: [null] }); await cache.flush();
+  expect(await cache.archiveVerified("alice", source.account_id, source.id, 8)).toBe(true);
+  const fresh = new LocalMailCache(false), next = new QueryClient(); await auth(fresh, next);
+  expect(next.getQueryData(folder)).toMatchObject({ pages: [{ rows }] });
+  await fresh.clear(); next.clear();
+});

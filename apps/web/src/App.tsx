@@ -142,7 +142,8 @@ const failureSummary = (failures: string[]) => failures.length > 1
   ? `${failures[0]} ${failures.length - 1} other messages also need checking.` : failures[0];
 
 const time = (t: string) => formatMailDate(t);
-const operations = new OperationQueue();
+const operations = new OperationQueue((operation, owner) => operation.change.kind === "archive"
+  ? localMailCache.archiveVerified(owner, operation.account_id, operation.target_id, operation.revision) : Promise.resolve(true));
 export function App() {
   const client = useQueryClient();
   const [pendingCompose] = useState(composeLink);

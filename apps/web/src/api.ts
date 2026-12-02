@@ -247,6 +247,8 @@ export function actionLabel(change: Change): string {
 // Serialize each target's mutations. An older failure never restores stale state over a newer intent.
 export class OperationQueue {
   private journalKey = "";
+  private owner = "";
+  constructor(private readonly applied?: (operation: Operation, owner: string) => Promise<boolean>) {}
   private permits = 6;
   private waiting: (() => void)[] = [];
   private async acquire() {
@@ -265,6 +267,7 @@ export class OperationQueue {
     this.journalEpoch++;
     this.chains.clear(); this.revisions.clear(); this.latest.clear();
     this.journalKey = `dakia-pending-operations:${user}`;
+    this.owner = user;
     try {
       const saved: Operation[] = JSON.parse(localStorage.getItem(this.journalKey) || sessionStorage.getItem(this.journalKey) || "[]");
       this.journal = new Map(saved.filter(op => op && typeof op.id === "string" && typeof op.account_id === "string" && typeof op.target_id === "string" && op.change).map(op => [op.id, op]));
@@ -314,7 +317,18 @@ export class OperationQueue {
       }
     }
     if (epoch !== this.journalEpoch) return;
-    this.remember(op, true);
+    // Keep the durable intent until confirmed changes are reflected in saved
+    // mail too. A failed list refresh must not resurrect a completed archive.
+    const saved = result.status !== "applied" || !this.applied || await this.applied({ ...op, revision: result.revision, status: result.status }, this.owner);
+    if (epoch !== this.journalEpoch) return;
+    if (saved) {
+      // An explicit, confirmed Inbox restore supersedes retained older archive
+      // masks even if browser storage was unavailable when those completed.
+      if (result.status === "applied" && op.change.kind === "move" && op.change.folder_id.toUpperCase() === "INBOX") {
+        for (const prior of this.journal.values()) if (prior.account_id === op.account_id && prior.target_id === op.target_id && prior.change.kind === "archive" && prior.expected_revision < result.revision) this.remember(prior, true);
+      }
+      this.remember(op, true);
+    }
     this.revisions.set(`${op.account_id}/${op.target_id}`, result.revision);
     if (result.status === "unconfirmed") {
       throw new Error(`${actionLabel(op.change)} may have completed${subject ? ` for “${subject}”` : ""}. Check the message in your mailbox before trying again.`);

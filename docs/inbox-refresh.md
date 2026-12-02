@@ -28,3 +28,10 @@ alternating historical work to prevent starvation. Independent arrival admission
 now lets those new headers arrive even while the body worker owns `sync_lane`.
 `last_successful_sync_at` records a successful provider refresh independently of
 historical coverage and is retained through failures and restarts.
+
+A confirmed browser archive is projected into the current and authorized saved
+folder snapshots before its durable operation ID is discarded. The exact
+account/message and confirmed revision guard this projection, so a failed list
+refresh cannot restore the archived row or overwrite a later Inbox restore.
+If browser storage cannot persist the projection, the ID remains available for
+read-only recovery; it never admits another provider write.

@@ -39,6 +39,7 @@ export class LocalMailCache {
   private queued = new Map<string, { query: QueryKey; data: unknown }>();
   private timer?: ReturnType<typeof setTimeout>;
   private serial: Promise<unknown> = Promise.resolve();
+  private settlements: Promise<unknown> = Promise.resolve();
   private generation = 0;
   private authorizedOwner = "";
   private authorization = 0;
@@ -230,6 +231,65 @@ export class LocalMailCache {
       await done;
       if (generation === this.generation) this.epoch = epoch;
     } catch { /* A mail action must remain usable without browser storage. */ }
+  }
+  archiveVerified(owner: string, account: string, id: string, revision: number): Promise<boolean> {
+    const project = (data: InfiniteData<SearchPage>): InfiniteData<SearchPage> => ({ ...data,
+      pages: data.pages.map(page => ({ ...page, rows: page.rows.map(message =>
+        message.account_id === account && message.id === id && message.revision <= revision ? { ...message,
+          folder_ids: message.folder_ids.filter(folder => folder.toUpperCase() !== "INBOX" && folder !== "\\Inbox") } : message) })),
+    });
+    const work = async () => {
+      if (owner !== this.authorizedOwner || !this.client || !Number.isFinite(revision)) return false;
+      let blocked = false;
+      const scope = { queryKey: ["mail"] as QueryKey, predicate: (query: { queryKey: QueryKey }) => Array.isArray(query.queryKey[5]) && query.queryKey[5].includes(account) };
+      const interrupted = new Set(this.client.getQueryCache().findAll(scope).filter(query => query.state.fetchStatus === "fetching").map(query => query.queryHash));
+      try {
+        // Stop an older HTTP response before changing the cache. Preserve query
+        // errors/staleness when projecting the result; only its data changes.
+        await this.client.cancelQueries(scope);
+        if (owner !== this.authorizedOwner) return false;
+        for (const query of this.client.getQueryCache().findAll(scope)) {
+          const data = query.state.data as InfiniteData<SearchPage> | undefined;
+          if (Array.isArray(data?.pages)) query.setState({ data: project(data) });
+        }
+        if (owner !== this.owner || !this.accounts.has(account)) return false;
+        await this.invalidateFolders([account], true);
+        blocked = true;
+        if (owner !== this.owner || owner !== this.authorizedOwner || !this.accounts.has(account)) return false;
+        const db = await this.open();
+        const tx = db.transaction(["entries", "sizes", "meta"], "readwrite"), done = completed(tx);
+        const authorization = await request(tx.objectStore("meta").get("accounts")) as { owner: string } | undefined;
+        if (authorization?.owner !== owner) { await done; return false; }
+        // Header snapshots are small; never materialize cached MIME bodies to
+        // settle one archive, especially when many actions complete together.
+        const entries = await request(tx.objectStore("sizes").getAll()) as Omit<Entry, "json">[];
+        for (const metadata of entries) {
+          if (metadata.kind !== "folder" || metadata.owner !== owner || !metadata.accounts.includes(account)) continue;
+          const entry = await request(tx.objectStore("entries").get(metadata.key)) as Entry | undefined;
+          if (!entry) continue;
+          try {
+            const json = JSON.stringify(project(JSON.parse(entry.json)));
+            const next = { ...entry, json, bytes: json.length * 2 };
+            tx.objectStore("entries").put(next);
+            const { json: _json, ...size } = next;
+            tx.objectStore("sizes").put(size);
+          } catch { /* Corrupt snapshots cannot be hydrated and remain ignored. */ }
+        }
+        await done;
+        return true;
+      } catch { return false; /* Retain the operation ID for read-only recovery. */ }
+      finally {
+        if (blocked) this.resumeFolders([account]);
+        // Resume a search/refresh the user already had in flight. It must not
+        // stay cancelled while another bulk action is still awaiting read-back.
+        if (owner === this.authorizedOwner && this.accounts.has(account) && interrupted.size) {
+          void this.client.refetchQueries({ queryKey: ["mail"], type: "active", predicate: query => interrupted.has(query.queryHash) }, { cancelRefetch: false }).catch(() => {});
+        }
+      }
+    };
+    const settled = this.settlements.then(work, work);
+    this.settlements = settled;
+    return settled;
   }
   resumeFolders(accounts: string[], queryKey?: QueryKey, started = Infinity) {
     for (const id of accounts) { const count = this.blockedFolders.get(id) || 0; if (count > 1) this.blockedFolders.set(id, count - 1); else this.blockedFolders.delete(id); }

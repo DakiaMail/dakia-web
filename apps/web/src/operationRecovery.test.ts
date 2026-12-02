@@ -144,3 +144,38 @@ it("an old owner's delayed outcome cannot modify the next owner's journal or inv
   expect(new OperationQueue().restore("second")).toEqual([]);
   expect(new OperationQueue().restore("first")).toHaveLength(1);
 });
+
+it("keeps a verified archive journalled until its saved-mail projection completes", async () => {
+  let finish!: (saved: boolean) => void;
+  const projected = new Promise<boolean>(resolve => finish = resolve);
+  const commit = vi.fn(() => projected);
+  const queue = new OperationQueue(commit); queue.restore("projection-owner");
+  vi.spyOn(api, "operate").mockImplementation(async value => ({ ...value, status: "applied", revision: 5 }));
+  const pending = queue.enqueue(message, { kind: "archive" }, () => {}, () => {});
+  await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+  expect(commit.mock.calls[0]).toEqual([expect.objectContaining({ account_id: "one", target_id: "same" }), "projection-owner"]);
+  expect(JSON.parse(localStorage.getItem("dakia-pending-operations:projection-owner")!)).toHaveLength(1);
+  finish(true); await pending;
+  expect(JSON.parse(localStorage.getItem("dakia-pending-operations:projection-owner")!)).toEqual([]);
+});
+
+it("retains verified intent when browser storage cannot durably project it, without another POST", async () => {
+  const queue = new OperationQueue(async () => false); queue.restore("storage-unavailable-owner");
+  const post = vi.spyOn(api, "operate").mockImplementation(async value => ({ ...value, status: "applied", revision: 5 }));
+  await queue.enqueue(message, { kind: "archive" }, () => {}, () => {});
+  const restored = new OperationQueue(), pending = restored.restore("storage-unavailable-owner");
+  expect(pending).toHaveLength(1);
+  vi.spyOn(api, "operationStatus").mockImplementation(async value => ({ ...value, status: "applied", revision: 5 }));
+  await restored.resume(pending[0]);
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it("a confirmed Inbox restore supersedes an older archive retained for unavailable browser storage", async () => {
+  const queue = new OperationQueue(async op => op.change.kind !== "archive"); queue.restore("restore-projection-owner");
+  const post = vi.spyOn(api, "operate").mockImplementation(async value => ({ ...value, status: "applied", revision: value.change.kind === "archive" ? 5 : 7 }));
+  await queue.enqueue(message, { kind: "archive" }, () => {}, () => {});
+  expect(JSON.parse(localStorage.getItem("dakia-pending-operations:restore-projection-owner")!)).toHaveLength(1);
+  await queue.enqueue(message, { kind: "move", folder_id: "INBOX" }, () => {}, () => {});
+  expect(new OperationQueue().restore("restore-projection-owner")).toEqual([]);
+  expect(post).toHaveBeenCalledTimes(2);
+});

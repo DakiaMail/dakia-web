@@ -74,7 +74,9 @@ for (const recovery of ["503", "held then 503"] as const) {
     await target.getByRole("button", { name: "Archive message", exact: true }).focus(); await page.keyboard.press("Enter");
     await expect.poll(() => writes).toBe(1); await expect(target).toHaveCount(0);
     offline = true;
-    await page.reload(); await expect(kept).toBeVisible(); await expect(target).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("tab", { name: "All", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(kept).toBeVisible(); await expect(target).toHaveCount(0);
     if (recovery === "held then 503") await expect.poll(() => heldReads).toBeGreaterThan(0);
     applied = true; releaseReads();
     await expect.poll(() => page.evaluate(owner => JSON.parse(localStorage.getItem(`dakia-pending-operations:${owner}`) || "[]").length, owner)).toBe(0);
@@ -83,7 +85,9 @@ for (const recovery of ["503", "held then 503"] as const) {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(target).toHaveCount(0);
     await expect(kept).toBeVisible(); await expect(page.getByRole("alert")).toHaveCount(0);
-    await page.reload(); await expect(kept).toBeVisible(); await expect(target).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("tab", { name: "All", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(kept).toBeVisible(); await expect(target).toHaveCount(0);
     expect(writes).toBe(1);
     offline = false;
     await page.getByRole("button", { name: "Refresh mail", exact: true }).click();

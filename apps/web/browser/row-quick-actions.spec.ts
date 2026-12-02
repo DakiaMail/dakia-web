@@ -55,9 +55,9 @@ for (const [kind, label] of [["archive", "Archive message"], ["trash", "Move mes
     if (failed) {
       await expect(target).toBeVisible();
       await expect(target.getByRole("button", { name: label, exact: true })).toBeEnabled();
-      await expect(page.locator('.error[role="alert"]')).toBeVisible();
+      await expect(page.getByRole("alert")).toBeVisible();
     } else {
-      await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("dakia-pending-operations:quick-actions-fixture") || "[]").length)).toBe(0);
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:quick-actions-fixture") || "[]").length)).toBe(0);
       await expect(target).toHaveCount(0);
     }
   });

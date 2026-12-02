@@ -279,7 +279,8 @@ export function App() {
   );
   const ids = ready.map((a) => a.id);
   const restoredUser = useRef<string | null>(null);
-  useEffect(() => {
+  // Mask durable pending rows before an authorized saved snapshot is painted.
+  useLayoutEffect(() => {
     const user = session.data?.user_id;
     if (!user || !accounts.data || restoredUser.current === user) return;
     restoredUser.current = user;
@@ -645,7 +646,7 @@ export function App() {
     }
     const cacheAccounts = ["archive", "trash", "spam", "move", "snooze", "inbox_kind", "detected_type", "attention", "category"].includes(change.kind) ? [...new Set(messages.map(m => m.account_id))] : [];
     const cacheStarted = Date.now();
-    const cacheInvalidation = cacheAccounts.length ? localMailCache.invalidateFolders(cacheAccounts) : Promise.resolve();
+    const cacheInvalidation = cacheAccounts.length ? localMailCache.invalidateFolders(cacheAccounts, change.kind === "archive") : Promise.resolve();
     const failures: string[] = [];
     setError(undefined);
     const removing = ["archive", "trash", "spam", "move", "snooze"].includes(change.kind);
@@ -690,8 +691,7 @@ export function App() {
     if (removing) setRemoved(old => ({ ...old, ...Object.fromEntries(prepared.map(p => [identity(p.m), p.token])) }));
     const confirmationId = messages.length > 1 && !background ? crypto.randomUUID() : undefined;
     if (confirmationId) {
-      const action = change.kind === "archive" ? "archived" : change.kind === "trash" ? "moved to Trash" : change.kind === "read" ? change.value ? "marked read" : "marked unread" : "updated";
-      setToast({ id: confirmationId, message: `${messages.length} emails ${action}.` });
+      setToast({ id: confirmationId, message: `${messages.length} mail actions queued.` });
       requestAnimationFrame(() => { if (document.activeElement === document.body) listRef.current?.focus(); });
     }
     await Promise.all(
@@ -1134,6 +1134,9 @@ export function App() {
           {automatedFilters.map(({ value, label, icon: Icon }) => <button key={value} aria-pressed={typeFilter === value} onClick={() => setTypeFilter(value)}><Icon size={14} aria-hidden="true" />{label}</button>)}
         </div>}
         {!workspace && selectionControls}
+        {Object.keys(pendingTargets).length > 0 && <p className="mail-action-pending" role="status">
+          {Object.keys(pendingTargets).length === 1 ? "Mail action pending verification…" : `${Object.keys(pendingTargets).length} mail actions pending verification…`}
+        </p>}
         <div className="pull-status" role="status" style={{ height: pull.refreshing ? 44 : pull.distance }}>
           {(pull.distance > 0 || pull.refreshing) && <span><RefreshCw size={15} />{pull.refreshing ? "Refreshing…" : pull.distance >= 64 ? "Release to refresh" : "Pull to refresh"}</span>}
         </div>

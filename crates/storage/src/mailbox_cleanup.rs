@@ -132,7 +132,7 @@ impl MailboxTransaction<'_> {
             let operation: Operation = serde_json::from_str(&raw)?;
             match operation.status {
                 OperationStatus::Applied => job.applied += 1,
-                OperationStatus::Failed => {
+                OperationStatus::Failed | OperationStatus::Unconfirmed => {
                     job.failed += 1;
                     job.failed_targets.push(operation.target_id);
                 }

@@ -92,7 +92,7 @@ for (const width of [390, 1480]) {
     expect([...f.ops.values()].find(o => o.account_id === "personal")!.status).toBe("pending");
     await capture(page, `${width}-${action}-partial-failure`);
     f.settle("personal", "applied");
-    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("dakia-pending-operations:quiet-fixture") || "[]").length)).toBe(0);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:quiet-fixture") || "[]").length)).toBe(0);
     await page.reload();
     await expect(page.locator(".message-open")).toHaveCount(1);
     expect(f.state.posts).toBe(2);
@@ -120,7 +120,7 @@ for (const width of [390, 1480]) {
     await expect(page.locator(".mail-body")).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
-  test(`unknown acceptance restores rows and reload reads without replay ${width}`, async ({ page }) => {
+  test(`unknown acceptance stays optimistic and reload reads without replay ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 980 });
     const f = await fixture(page);
     f.state.loseResponse = true;
@@ -128,12 +128,13 @@ for (const width of [390, 1480]) {
     await page.getByRole("button", { name: "Archive", exact: true }).click();
     await expect(page.locator(".message-open")).toHaveCount(1);
     f.releasePost();
-    await expect(page.getByRole("alert").filter({hasText:"could not be verified"})).toBeVisible();
-    await expect(page.locator(".message-open")).toHaveCount(2);
+    await expect(page.getByRole("status").filter({ hasText: "Mail action pending verification" })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator(".message-open")).toHaveCount(1);
     await page.reload();
     await expect(page.locator(".message-open")).toHaveCount(1);
     f.settle("work", "applied");
-    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("dakia-pending-operations:quiet-fixture") || "[]").length)).toBe(0);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:quiet-fixture") || "[]").length)).toBe(0);
     expect(f.state.posts).toBe(1);
     await quiet(page);
   });
@@ -166,7 +167,7 @@ for (const nav of ["Starred", "Search"]) test(`removal is immediate outside Inbo
   await expect(page.locator(".message-open").filter({ hasText: "Quiet work" })).toHaveCount(0);
   await expect(page.locator(".message-open").filter({ hasText: "Quiet personal" })).toBeVisible();
   f.releasePost(); f.settle("work", "applied");
-  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("dakia-pending-operations:quiet-fixture") || "[]").length)).toBe(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:quiet-fixture") || "[]").length)).toBe(0);
 });
 
 test("automatic read does not block immediate archive or let older settlement restore it", async ({ page }) => {
@@ -181,6 +182,6 @@ test("automatic read does not block immediate archive or let older settlement re
   await expect.poll(() => f.state.posts).toBe(2);
   await expect(page.locator(".message-open").filter({ hasText: "Quiet work" })).toHaveCount(0);
   f.settle("work", "applied");
-  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("dakia-pending-operations:quiet-fixture") || "[]").length)).toBe(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:quiet-fixture") || "[]").length)).toBe(0);
   await expect(page.locator(".message-open").filter({ hasText: "Quiet work" })).toHaveCount(0);
 });

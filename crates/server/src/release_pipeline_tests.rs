@@ -858,7 +858,7 @@ async fn uncertain_action_never_enters_the_safe_retry_queue() {
             .await
             .unwrap()
             .status,
-        OperationStatus::Failed
+        OperationStatus::Unconfirmed
     );
     assert!(app
         .store

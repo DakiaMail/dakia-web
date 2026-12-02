@@ -57,6 +57,14 @@ jobs:
       - run: cargo test --workspace --locked
       - run: npm test
       - run: npm run build
+      - name: Check optimistic archive and quiet inbox recovery
+        run: npm run test:browser --workspace @dakia/web -- --config playwright.release.config.ts archive.spec.ts mutation-recovery.spec.ts bulk-archive-pending.spec.ts archive-settlement-cache.spec.ts inbox-readiness.spec.ts inbox-cache.spec.ts sync-freshness.spec.ts
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - name: Check cached reload and arrivals during held archive readback
+        run: npm run test:browser --workspace @dakia/web -- --config playwright.inbox-reload.config.ts
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
       - run: npm run test:browser --workspace @dakia/web -- foreground-reads.spec.ts calendar.spec.ts
         env:
           CHROME_PATH: /usr/bin/google-chrome
@@ -70,6 +78,7 @@ jobs:
           path: |
             apps/web/artifacts/personal-first
             apps/web/test-results
+            apps/web/output/playwright
           retention-days: 7
   image:
     if: github.event_name != 'pull_request'

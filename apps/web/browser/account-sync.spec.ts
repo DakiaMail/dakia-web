@@ -5,10 +5,10 @@ for (const width of [320, 390, 1480]) for (const dark of [false, true]) {
   test(`account activity ${width} ${dark ? "dark" : "light"}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(dark => localStorage.setItem("dakia-theme", dark ? "dark" : "light"), dark);
-    await page.clock.install();
     let active = "work";
     let failed = false;
     let release: (() => void) | undefined;
+    let gate: Promise<void> | undefined;
     let hold = false;
     let mutations = 0;
     await page.route("**/api/**", async route => {
@@ -21,7 +21,7 @@ for (const width of [320, 390, 1480]) for (const dark of [false, true]) {
         return route.fulfill({ json: path.includes(`/${active}/`) });
       }
       if (path === "/api/search") {
-        if (hold) await new Promise<void>(resolve => { release = resolve; });
+        if (hold) await (gate ??= new Promise<void>(resolve => { release = resolve; }));
         // Both accounts have incomplete coverage even when only one is active.
         return route.fulfill({ json: { ...mail, pending: true, coverage: mail.coverage.map(c => ({ ...c, state: "pending", inbox: { refreshing: true, last_scanned_at: null } })) } });
       }
@@ -48,19 +48,17 @@ for (const width of [320, 390, 1480]) for (const dark of [false, true]) {
     active = "personal";
     // The activity query is independent of mailbox filters and coverage pages.
     await page.getByRole("navigation", { name: "Accounts", exact: true }).getByRole("button", { name: /Work/ }).click();
-    await page.clock.fastForward(3100);
+    if (width <= 600) await page.getByRole("button", { name: "Open navigation" }).click();
     await expect(work).toHaveCount(0);
     await expect(personal).toBeVisible();
     failed = true;
-    await page.clock.fastForward(3100);
     await expect(page.locator(".account-sync")).toHaveCount(0);
     failed = false;
     active = "none";
-    await page.clock.fastForward(3100);
     await expect(page.locator(".account-sync")).toHaveCount(0);
-    if (width <= 600) await page.getByRole("button", { name: "Close navigation", exact: true }).first().click();
     hold = true;
-    await refresh.click();
+    if (width <= 600) await page.locator(".sidebar-refresh").click();
+    else await refresh.click();
     await expect(refresh).toHaveClass(/is-updating/);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(refresh.locator("svg")).toHaveCSS("animation-name", "none");

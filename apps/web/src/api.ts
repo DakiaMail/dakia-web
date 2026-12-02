@@ -247,6 +247,8 @@ export function actionLabel(change: Change): string {
 // Serialize each target's mutations. An older failure never restores stale state over a newer intent.
 export class OperationQueue {
   private journalKey = "";
+  private owner = "";
+  constructor(private readonly applied?: (operation: Operation, owner: string) => Promise<boolean>) {}
   private permits = 6;
   private waiting: (() => void)[] = [];
   private async acquire() {
@@ -263,9 +265,11 @@ export class OperationQueue {
   restore(user: string): Operation[] {
     if (this.journalScheduled) this.flushJournal();
     this.journalEpoch++;
+    this.chains.clear(); this.revisions.clear(); this.latest.clear();
     this.journalKey = `dakia-pending-operations:${user}`;
+    this.owner = user;
     try {
-      const saved: Operation[] = JSON.parse(sessionStorage.getItem(this.journalKey) || "[]");
+      const saved: Operation[] = JSON.parse(localStorage.getItem(this.journalKey) || sessionStorage.getItem(this.journalKey) || "[]");
       this.journal = new Map(saved.filter(op => op && typeof op.id === "string" && typeof op.account_id === "string" && typeof op.target_id === "string" && op.change).map(op => [op.id, op]));
     } catch { this.journal.clear(); }
     return [...this.journal.values()];
@@ -282,32 +286,53 @@ export class OperationQueue {
   }
   private flushJournal() {
     this.journalScheduled = false;
-    try { if (this.journalKey) sessionStorage.setItem(this.journalKey, JSON.stringify([...this.journal.values()])); } catch { /* Storage denial must not prevent mail actions. */ }
+    try { if (this.journalKey) {
+      localStorage.setItem(this.journalKey, JSON.stringify([...this.journal.values()]));
+      sessionStorage.removeItem(this.journalKey);
+    } } catch { /* Storage denial must not prevent mail actions. */ }
   }
 
   async resume(op: Operation): Promise<void> {
     // Read-only recovery. Never POST/replay after a lost acknowledgement.
-    let result: Operation;
-    try { result = await api.operationStatus(op); }
-    catch (error) {
-      if (error instanceof ApiFailure && error.status === 404) this.remember(op, true);
-      throw error;
-    }
-    await this.outcome(op, result);
+    await this.outcome(op, op, undefined, this.journalEpoch);
   }
-  private async outcome(op: Operation, initial: Operation, subject?: string) {
-    let result = initial;
+  private async outcome(op: Operation, initial: Operation, subject: string | undefined, epoch: number) {
+    let result = initial, failures = 0;
     while (result.status === "pending") {
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      try { result = await api.operationStatus(op); }
-      catch {
-        // A failed read does not say whether provider work was applied.
-        // Leave the identifier journaled and never turn this into a POST retry.
-        throw new Error(`${actionLabel(op.change)} could not be verified for ${subject ? `“${subject}”` : "a pending message"}. Refresh mail and check its current state before trying again.`);
+      await new Promise(resolve => setTimeout(resolve, Math.min(15000, 1000 * 2 ** failures)));
+      if (epoch !== this.journalEpoch) return;
+      try {
+        result = await api.operationStatus(op);
+        if (epoch !== this.journalEpoch) return;
+        failures = 0;
+      } catch (error) {
+        if (epoch !== this.journalEpoch) return;
+        if (error instanceof ApiFailure && error.status === 404) {
+          this.remember(op, true);
+          throw new Error(`${actionLabel(op.change)} outcome is unknown. Refresh mail and check its current state before trying again.`);
+        }
+        // Network/poll failures are not provider rejections. Retain optimistic
+        // intent and its journal, then retry only this read with capped backoff.
+        failures = Math.min(failures + 1, 4);
       }
     }
-    this.remember(op, true);
+    if (epoch !== this.journalEpoch) return;
+    // Keep the durable intent until confirmed changes are reflected in saved
+    // mail too. A failed list refresh must not resurrect a completed archive.
+    const saved = result.status !== "applied" || !this.applied || await this.applied({ ...op, revision: result.revision, status: result.status }, this.owner);
+    if (epoch !== this.journalEpoch) return;
+    if (saved) {
+      // An explicit, confirmed Inbox restore supersedes retained older archive
+      // masks even if browser storage was unavailable when those completed.
+      if (result.status === "applied" && op.change.kind === "move" && op.change.folder_id.toUpperCase() === "INBOX") {
+        for (const prior of this.journal.values()) if (prior.account_id === op.account_id && prior.target_id === op.target_id && prior.change.kind === "archive" && prior.expected_revision < result.revision) this.remember(prior, true);
+      }
+      this.remember(op, true);
+    }
     this.revisions.set(`${op.account_id}/${op.target_id}`, result.revision);
+    if (result.status === "unconfirmed") {
+      throw new Error(`${actionLabel(op.change)} may have completed${subject ? ` for “${subject}”` : ""}. Check the message in your mailbox before trying again.`);
+    }
     if (result.status === "failed") {
       throw new Error(`${actionLabel(op.change)} could not be verified for ${subject ? `“${subject}”` : "a pending message"}. ${op.change.kind === "spam"
         ? "Refresh and check Junk before trying again."
@@ -321,12 +346,14 @@ export class OperationQueue {
     invalidate: () => void,
   ): Promise<void> {
     const target = `${message.account_id}/${message.id}`;
+    const epoch = this.journalEpoch;
     const id = crypto.randomUUID();
     this.latest.set(target, id);
     update(target, optimistic(message, change));
     const run = (this.chains.get(target) || Promise.resolve())
       .catch(() => {})
       .then(async () => {
+        if (epoch !== this.journalEpoch) return;
         const op: Operation = {
           id,
           account_id: message.account_id,
@@ -342,23 +369,29 @@ export class OperationQueue {
         this.remember(op);
         let result: Operation;
         await this.acquire();
-        try { result = await api.operate(op); }
+        try {
+          if (epoch !== this.journalEpoch) return;
+          result = await api.operate(op);
+        }
         catch (error) {
+          if (epoch !== this.journalEpoch) return;
           // A known 4xx rejection was not queued. Network/5xx outcomes may
           // have been accepted, so retain the ID for read-only recovery.
           if (error instanceof ApiFailure && error.status >= 400 && error.status < 500) {
             this.remember(op, true);
             throw error;
           }
-          throw new Error(`${actionLabel(change)} could not be verified for “${message.subject?.slice(0, 120) || "(no subject)"}”. ${error instanceof ApiFailure ? `${error.message} ` : ""}Refresh mail and check its current state before trying again.`);
+          // The server may have accepted it. Recover the exact operation ID
+          // in the background while leaving the optimistic row state intact.
+          result = op;
         }
         finally { this.release(); }
         // Acceptance only queues provider work. Keep the optimistic state and
         // serialize subsequent target actions until the durable outcome is known.
-        await this.outcome(op, result, message.subject?.slice(0, 120) || "(no subject)");
+        await this.outcome(op, result, message.subject?.slice(0, 120) || "(no subject)", epoch);
       })
       .finally(() => {
-        if (this.latest.get(target) === id) {
+        if (epoch === this.journalEpoch && this.latest.get(target) === id) {
           this.chains.delete(target);
           invalidate();
         }

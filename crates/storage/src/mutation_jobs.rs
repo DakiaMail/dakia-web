@@ -21,6 +21,30 @@ impl Store {
         let _guard = self.gate.read().await;
         self.account_repository(a).await?.retry_mutation(id).await
     }
+    /// Consume a readback attempt durably before connecting, including across crashes.
+    pub async fn begin_mutation_verification(
+        &self,
+        a: &AuthorizedAccount,
+        id: &str,
+    ) -> Result<bool> {
+        let _guard = self.gate.read().await;
+        self.account_repository(a)
+            .await?
+            .begin_mutation_verification(id)
+            .await
+    }
+    /// Schedule bounded read-only checks. This never admits a provider write.
+    pub async fn defer_mutation_verification(
+        &self,
+        a: &AuthorizedAccount,
+        id: &str,
+    ) -> Result<bool> {
+        let _guard = self.gate.read().await;
+        self.account_repository(a)
+            .await?
+            .defer_mutation_verification(id)
+            .await
+    }
     pub async fn finish_mutation(
         &self,
         a: &AuthorizedAccount,

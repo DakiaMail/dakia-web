@@ -216,9 +216,11 @@ async fn disabling_cancels_only_unstarted_rule_moves_and_recovery_never_replays(
     assert!(s.claim_mutation(&a).await.unwrap().is_none());
     assert_eq!(s.rule_executions(&a).await.unwrap().len(), 1);
     s.recover_mutations(&a).await.unwrap();
+    // A claimed move may have reached the provider before interruption. It is
+    // uncertain, while the unstarted disabled-rule move remains cancelled.
     assert_eq!(
         s.operation_status(&a, &running.id).await.unwrap().status,
-        OperationStatus::Failed
+        OperationStatus::Unconfirmed
     );
     assert!(s.claim_mutation(&a).await.unwrap().is_none());
     assert_eq!(

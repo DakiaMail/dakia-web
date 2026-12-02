@@ -78,6 +78,7 @@ import { usePullToRefresh } from "./usePullToRefresh";
 import { Workspace } from "./Workspace";
 import { ReleaseNotice } from "./Releases";
 import { InstallApp, MobileInstallPrompt } from "./InstallApp";
+import { InboxSyncStatus } from "./InboxSyncStatus";
 import { RefreshButton } from "./RefreshButton";
 import { AccountSyncIndicator } from "./AccountSyncIndicator";
 import { MessageActions } from "./MessageActions";
@@ -141,7 +142,8 @@ const failureSummary = (failures: string[]) => failures.length > 1
   ? `${failures[0]} ${failures.length - 1} other messages also need checking.` : failures[0];
 
 const time = (t: string) => formatMailDate(t);
-const operations = new OperationQueue();
+const operations = new OperationQueue((operation, owner) => operation.change.kind === "archive"
+  ? localMailCache.archiveVerified(owner, operation.account_id, operation.target_id, operation.revision) : Promise.resolve(true));
 export function App() {
   const client = useQueryClient();
   const [pendingCompose] = useState(composeLink);
@@ -279,7 +281,8 @@ export function App() {
   );
   const ids = ready.map((a) => a.id);
   const restoredUser = useRef<string | null>(null);
-  useEffect(() => {
+  // Mask durable pending rows before an authorized saved snapshot is painted.
+  useLayoutEffect(() => {
     const user = session.data?.user_id;
     if (!user || !accounts.data || restoredUser.current === user) return;
     restoredUser.current = user;
@@ -450,19 +453,25 @@ export function App() {
       });
   }, [q, ids.join(","), categoryFilter, lastContinuation, mail.isFetching, mail.isError, client]);
   const paginationStalled = supplements.stalled || !!lastContinuation && !!mail.data?.pageParams.includes(lastContinuation);
-  const refreshMail = useCallback(async () => {
-    setManualRefreshing(true);
-    explicitRefresh.current = true;
-    const providerRefresh=supplementRefresh.current;
-    try {
-      await reconcileMail();
-      const latest=client.getQueryData<InfiniteData<SearchPage>>(providerRefresh.key);
-      const roots=(latest?.pages.flatMap(page=>page.supplement||[])||[]).filter((root,index,all)=>all.findIndex(other=>other.account_id===root.account_id)===index);
-      providerRefresh.refresh(roots);
-    } finally {
-      setManualRefreshing(false);
-      explicitRefresh.current = false;
-    }
+  const refreshInFlight = useRef<Promise<void> | null>(null);
+  const refreshMail = useCallback(() => {
+    if (refreshInFlight.current) return refreshInFlight.current;
+    const work = (async () => {
+      setManualRefreshing(true);
+      explicitRefresh.current = true;
+      const providerRefresh=supplementRefresh.current;
+      try {
+        await reconcileMail(true);
+        const latest=client.getQueryData<InfiniteData<SearchPage>>(providerRefresh.key);
+        const roots=(latest?.pages.flatMap(page=>page.supplement||[])||[]).filter((root,index,all)=>all.findIndex(other=>other.account_id===root.account_id)===index);
+        providerRefresh.refresh(roots);
+      } finally {
+        setManualRefreshing(false);
+        explicitRefresh.current = false;
+      }
+    })().finally(() => { refreshInFlight.current = null; });
+    refreshInFlight.current = work;
+    return work;
   }, [client]);
   const pull = usePullToRefresh(listRef, !workspace && !mail.isPending && !["Drafts", "Scheduled"].includes(nav), refreshMail);
   const sectionScope = JSON.stringify([account, nav, q, categoryFilter, ids]);
@@ -645,7 +654,7 @@ export function App() {
     }
     const cacheAccounts = ["archive", "trash", "spam", "move", "snooze", "inbox_kind", "detected_type", "attention", "category"].includes(change.kind) ? [...new Set(messages.map(m => m.account_id))] : [];
     const cacheStarted = Date.now();
-    const cacheInvalidation = cacheAccounts.length ? localMailCache.invalidateFolders(cacheAccounts) : Promise.resolve();
+    const cacheInvalidation = cacheAccounts.length ? localMailCache.invalidateFolders(cacheAccounts, change.kind === "archive") : Promise.resolve();
     const failures: string[] = [];
     setError(undefined);
     const removing = ["archive", "trash", "spam", "move", "snooze"].includes(change.kind);
@@ -690,8 +699,7 @@ export function App() {
     if (removing) setRemoved(old => ({ ...old, ...Object.fromEntries(prepared.map(p => [identity(p.m), p.token])) }));
     const confirmationId = messages.length > 1 && !background ? crypto.randomUUID() : undefined;
     if (confirmationId) {
-      const action = change.kind === "archive" ? "archived" : change.kind === "trash" ? "moved to Trash" : change.kind === "read" ? change.value ? "marked read" : "marked unread" : "updated";
-      setToast({ id: confirmationId, message: `${messages.length} emails ${action}.` });
+      setToast({ id: confirmationId, message: `${messages.length} mail actions queued.` });
       requestAnimationFrame(() => { if (document.activeElement === document.body) listRef.current?.focus(); });
     }
     await Promise.all(
@@ -933,7 +941,7 @@ export function App() {
   const inboxCoverage = !q && nav === "INBOX" ? coverage : undefined;
   const inboxIncomplete = !!inboxCoverage?.coverage.some(c => c.state === "error");
   const searchIncomplete = !!q && [...mail.data?.pages || [], ...supplements.pages].some(page => page.coverage.some(c => c.state === "error"));
-  const mailError = accounts.error || mail.error || supplements.error || error || deepLinkError;
+  const mailError = accounts.error || (!inboxCoverage && mail.error) || supplements.error || error || deepLinkError;
   const refreshFailed = !!mail.error || inboxIncomplete;
   const updating = manualRefreshing;
   const refreshStatus = refreshFailed
@@ -1112,6 +1120,7 @@ export function App() {
               <button title="Compose" className="primary list-compose" aria-label="Compose" onClick={startCompose}><Pencil size={16} /></button>
             </>} />
         </header>
+        {inboxCoverage && <InboxSyncStatus accounts={ready} coverage={inboxCoverage.coverage} failed={!!mail.error} reconnect={a => { setReconnect(a); setSetup(true); }} />}
         {nav === "INBOX" && !q && <AttentionStrip account={account} ids={ids} overrides={overrides} removed={{...removed,...cleanupRows}} snoozed={snoozedThreads} showAll={() => navigate("Needs attention")} open={message => void open(message)} act={(messages, change) => void act(messages, change)} />}
         <div className="view-toolbar">
           {nav === "INBOX" && !q && <div role="tablist" aria-label="Inbox view" onKeyDown={(event) => {
@@ -1134,6 +1143,9 @@ export function App() {
           {automatedFilters.map(({ value, label, icon: Icon }) => <button key={value} aria-pressed={typeFilter === value} onClick={() => setTypeFilter(value)}><Icon size={14} aria-hidden="true" />{label}</button>)}
         </div>}
         {!workspace && selectionControls}
+        {Object.keys(pendingTargets).length > 0 && <p className="mail-action-pending" role="status">
+          {Object.keys(pendingTargets).length === 1 ? "Mail action pending verification…" : `${Object.keys(pendingTargets).length} mail actions pending verification…`}
+        </p>}
         <div className="pull-status" role="status" style={{ height: pull.refreshing ? 44 : pull.distance }}>
           {(pull.distance > 0 || pull.refreshing) && <span><RefreshCw size={15} />{pull.refreshing ? "Refreshing…" : pull.distance >= 64 ? "Release to refresh" : "Pull to refresh"}</span>}
         </div>
@@ -1431,9 +1443,8 @@ export function App() {
             setActionError(undefined);
           }}>Dismiss mail action error</button>
         )}>{actionError}</Toast>
-        <Toast error>{inboxIncomplete ? "Couldn’t update inbox. Showing saved mail." : undefined}</Toast>
         <Toast error>{searchIncomplete ? "Some accounts couldn’t be searched completely. Try searching again." : undefined}</Toast>
-        {ready.filter(a => a.state !== "ready").map(a => (
+        {ready.filter(a => a.state !== "ready" && !inboxCoverage).map(a => (
           <Toast key={a.id} error actions={
             <button type="button" onClick={() => {
               setReconnect(a);

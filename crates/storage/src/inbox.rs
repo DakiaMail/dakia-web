@@ -52,6 +52,12 @@ impl Store {
                 .put_provider_document(a, "inbox:refresh-error", error)
                 .await;
         }
+        self.put_provider_document(
+            a,
+            "inbox:last-success",
+            &chrono::Utc::now().timestamp().to_string(),
+        )
+        .await?;
         let _guard = self.gate.read().await;
         self.account_repository(a)
             .await?

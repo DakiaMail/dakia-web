@@ -7,6 +7,7 @@ mod conversation;
 #[path = "graph_pipeline_tests.rs"]
 mod graph_pipeline_tests;
 mod inbox;
+use inbox::HeadRetry;
 #[cfg(test)]
 mod initial_sync_bench;
 #[cfg(test)]
@@ -29,6 +30,7 @@ use tokio::sync::Mutex;
 // MIME transfer encoding expands attachments: a valid 25 MiB file can exceed
 // 30 MiB on the wire. Keep a finite ceiling below the provider response budget.
 pub(crate) const RECEIVED_MESSAGE_LIMIT: u32 = 40 * 1024 * 1024;
+type HeadLane = Arc<Mutex<HashMap<String, HeadRetry>>>;
 type InboxRefreshSlot = Arc<Mutex<Option<std::time::Instant>>>;
 type ConversationSlot = (String, Arc<Mutex<conversation::Discovery>>);
 type ContentLanes = HashMap<(String, String, bool), std::sync::Weak<Mutex<()>>>;
@@ -48,7 +50,9 @@ pub struct MailRuntime {
     providers: Arc<Mutex<HashMap<String, Arc<dyn p::MailProvider>>>>,
     conversations: Arc<Mutex<HashMap<String, ConversationSlot>>>,
     reconciliation: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    mutation_lanes: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     sync_lanes: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    head_lanes: Arc<Mutex<HashMap<(String, bool), HeadLane>>>,
     inbox_refreshes: Arc<Mutex<HashMap<String, InboxRefreshSlot>>>,
     content_lanes: Arc<Mutex<ContentLanes>>,
     sync_activity: Arc<Mutex<HashMap<String, Arc<std::sync::atomic::AtomicUsize>>>>,
@@ -344,7 +348,9 @@ impl MailRuntime {
     ) -> Arc<Mutex<()>> {
         let mut lanes = self.content_lanes.lock().await;
         lanes.retain(|_, lane| lane.strong_count() > 0);
-        let lane = lanes.entry((a.id().into(), id.into(), foreground)).or_default();
+        let lane = lanes
+            .entry((a.id().into(), id.into(), foreground))
+            .or_default();
         if let Some(existing) = lane.upgrade() {
             return existing;
         }
@@ -352,8 +358,17 @@ impl MailRuntime {
         *lane = Arc::downgrade(&new);
         new
     }
-    // Cover provider I/O AND persistence. The provider's connection lane ends
-    // before page ingestion, otherwise a pre-MOVE scan can overwrite its result.
+    pub(crate) async fn mutation_lane(&self, a: &AuthorizedAccount) -> Arc<Mutex<()>> {
+        self.mutation_lanes
+            .lock()
+            .await
+            .entry(a.id().into())
+            .or_default()
+            .clone()
+    }
+    // Order mutation outcomes and metadata commits. Read I/O may run outside
+    // this lane only with an event-cursor generation check before ingestion;
+    // the provider connection lane alone cannot protect a newer MOVE result.
     pub(crate) async fn reconciliation_lane(&self, a: &AuthorizedAccount) -> Arc<Mutex<()>> {
         self.reconciliation
             .lock()
@@ -465,6 +480,10 @@ impl MailRuntime {
         let _guard = lane.lock().await;
         let mut providers = self.providers.lock().await;
         let account = store.reconnect(a, input).await?;
+        self.head_lanes
+            .lock()
+            .await
+            .retain(|(id, _), _| id != a.id());
         if let Some(provider) = providers.remove(a.id()) {
             provider.retire();
         }
@@ -671,7 +690,7 @@ impl MailRuntime {
         limit: usize,
     ) -> Result<SearchPage> {
         let lane = self.reconciliation_lane(a).await;
-        let _guard = lane.lock().await;
+        let observed = store.event_cursor(a).await?;
         let provider = self.provider(store, a).await?;
         let token: Option<p::PageToken> = continuation
             .map(|s| {
@@ -687,6 +706,13 @@ impl MailRuntime {
             .scan(folder, &query, token.as_ref(), limit)
             .await
             .map_err(provider_error)?;
+        let _guard = lane.lock().await;
+        if store.event_cursor(a).await? != observed {
+            return Err(ApiFailure(
+                StatusCode::CONFLICT,
+                "provider_observation_superseded",
+            ));
+        }
         let rows = self
             .ingest_metadata(store, a, folder, page.uidvalidity, page.rows)
             .await?;
@@ -998,7 +1024,8 @@ impl MailRuntime {
         a: &AuthorizedAccount,
         id: &str,
     ) -> Result<Vec<u8>> {
-        self.raw_with_priority(store, a, id, RECEIVED_MESSAGE_LIMIT, true).await
+        self.raw_with_priority(store, a, id, RECEIVED_MESSAGE_LIMIT, true)
+            .await
     }
     #[tracing::instrument(target = "dakia_server::diagnostics", skip_all, fields(account_key = crate::diagnostics::correlation(a.id()), message_key = crate::diagnostics::correlation(id), foreground))]
     async fn raw_with_priority(

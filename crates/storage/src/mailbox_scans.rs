@@ -477,6 +477,10 @@ impl AccountRepository {
                 },
                 error,
                 inbox: Some(InboxFreshness {
+                    last_successful_sync_at: {
+                        let at: Option<String> = scalar!(local,tx,"SELECT document FROM provider_documents WHERE key='inbox:last-success'",[],"SELECT document FROM provider_documents WHERE account_id=$1 AND key='inbox:last-success'",[&self.account],fetch_optional);
+                        at.and_then(|at| at.parse().ok()).or(last_scanned_at)
+                    },
                     last_scanned_at,
                     refreshing: completed.is_none() && !(limited && continuation.is_none()),
                 }),

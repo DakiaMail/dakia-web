@@ -83,7 +83,11 @@ impl ImapProvider {
             ));
         }
         self.bounded(async {
-            let mut s = self.command().await?;
+            let mut s = if folder.eq_ignore_ascii_case("INBOX") {
+                self.command_lane(&self.arrival_lane, true).await?
+            } else {
+                self.command().await?
+            };
             let validity = select(&mut s, folder, true).await?;
             let after = after.filter(|c| c.uidvalidity == validity);
             // IMAP reverses a range whose lower bound exceeds '*'. Filter locally

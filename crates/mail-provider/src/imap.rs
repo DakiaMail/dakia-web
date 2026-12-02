@@ -74,7 +74,8 @@ impl CommandLease<'_> {
     }
 }
 
-/// Background, foreground body, and IDLE lanes per account instance. The server
+/// Background, foreground body, arrivals, and IDLE lanes per account instance.
+/// At most four authenticated connections; arrivals cannot queue behind backfill. The server
 /// retains one instance per authorized account. Successful operations reuse one
 /// authenticated session, never a cancelled or desynchronized stream.
 pub struct ImapProvider {
@@ -83,6 +84,7 @@ pub struct ImapProvider {
     pub(crate) oauth: Option<std::sync::Arc<dyn AccessToken>>,
     lane: Mutex<Option<(std::time::Instant, Connection)>>,
     read_lane: Mutex<Option<(std::time::Instant, Connection)>>,
+    arrival_lane: Mutex<Option<(std::time::Instant, Connection)>>,
     idle_lane: Mutex<()>,
     connection_backoff: ConnectionBackoff,
     reconcile_batch: std::sync::atomic::AtomicUsize,
@@ -104,6 +106,7 @@ impl ImapProvider {
             oauth: None,
             lane: Mutex::new(None),
             read_lane: Mutex::new(None),
+            arrival_lane: Mutex::new(None),
             idle_lane: Mutex::new(()),
             connection_backoff: ConnectionBackoff::default(),
             reconcile_batch: std::sync::atomic::AtomicUsize::new(50),
@@ -265,12 +268,19 @@ impl ImapProvider {
         self.command_on(false).await
     }
     async fn command_on(&self, foreground: bool) -> Result<CommandLease<'_>> {
-        let started = std::time::Instant::now();
         let lane = if foreground {
             &self.read_lane
         } else {
             &self.lane
         };
+        self.command_lane(lane, foreground).await
+    }
+    async fn command_lane<'a>(
+        &'a self,
+        lane: &'a Mutex<Option<(std::time::Instant, Connection)>>,
+        foreground: bool,
+    ) -> Result<CommandLease<'a>> {
+        let started = std::time::Instant::now();
         let mut slot = lane.lock().await;
         tracing::info!(target: "dakia_server::provider_io", operation = "command_checkout", foreground,
             wait_ms = started.elapsed().as_millis() as u64, "mail command lane");
@@ -299,7 +309,7 @@ impl ImapProvider {
         self.retirement.send_replace(true);
         self.retired
             .store(true, std::sync::atomic::Ordering::Release);
-        for lane in [&self.lane, &self.read_lane] {
+        for lane in [&self.lane, &self.read_lane, &self.arrival_lane] {
             if let Ok(mut slot) = lane.try_lock() {
                 slot.take();
             }
@@ -693,6 +703,7 @@ impl ImapProvider {
         let spam = matches!(mutation, Mutation::Spam);
         let mut timing = mutation_timing::MutationTiming::new(self.config.timeout);
         let mut write_started = false;
+        let mut write_acknowledged = false;
         let result=self.bounded(async {
             let mut s=self.command().await?;
             timing.stage("select_reference");
@@ -705,6 +716,7 @@ impl ImapProvider {
                     write_started = true;
                     timing.write();
                     checked(&mut s,&format!("UID STORE {} {}FLAGS.SILENT ({flag})",r.uid,if v{"+"}else{"-"})).await?;
+                    write_acknowledged = true;
                     timing.acknowledged();None
                 }
                 Mutation::Archive if self.config.kind==ProviderKind::Gmail=>{
@@ -728,6 +740,7 @@ impl ImapProvider {
                     write_started = true;
                     timing.write();
                     checked(&mut s,&format!("UID STORE {} -X-GM-LABELS ({})",uid,quote("\\Inbox")?)).await?;
+                    write_acknowledged = true;
                     timing.acknowledged();
                     let remaining=fetches(&mut s,&uid.to_string(),"UID X-GM-MSGID X-GM-LABELS").await?;
                     if remaining.len()!=1 || remaining[0].uid!=Some(uid) || remaining[0].gmail_id!=Some(id) || !remaining[0].has_labels
@@ -757,13 +770,15 @@ impl ImapProvider {
                         write_started = true;
                     timing.write();
                         destination_reference=transfer(&mut s,r,&dest,if copy{"COPY"}else{"MOVE"}).await?;
-                        timing.acknowledged();
+                        write_acknowledged = true;
+                    timing.acknowledged();
                     }
                     else if has(&caps,"UIDPLUS") {
                         write_started = true;
                     timing.write();
                         destination_reference=transfer(&mut s,r,&dest,"COPY").await?;
-                        timing.acknowledged();
+                        write_acknowledged = true;
+                    timing.acknowledged();
                         timing.stage("move_cleanup");
                         // Once COPY succeeds any later failure is partial/uncertain,
                         // including an explicit STORE/EXPUNGE rejection. Do not copy twice.
@@ -793,7 +808,7 @@ impl ImapProvider {
             Ok(MutationResult {requires_rescan:destination.is_some(),destination,destination_reference})
         }).await;
         let result = result.map_err(|e| {
-            if write_started && e.kind == ErrorKind::Retryable {
+            if write_acknowledged || (write_started && e.kind == ErrorKind::Retryable) {
                 // Preserve the safe deadline/transport reason, but never replay.
                 ProviderError {
                     kind: ErrorKind::Uncertain,

@@ -11,8 +11,8 @@ const actions: [string, Change][] = [
   ["category", { kind: "category", value: "people" }],
   ["snooze", { kind: "snooze", until: "2099-01-01T00:00:00Z" }],
 ];
-beforeEach(() => { vi.useFakeTimers(); sessionStorage.clear(); });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); sessionStorage.clear(); });
+beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); localStorage.clear(); });
 
 it.each(actions)("%s waits for durable completion, journals pending work and sends only once", async (_, change) => {
   const queue = new OperationQueue(); queue.restore("fixture-user");
@@ -33,16 +33,17 @@ it.each(actions)("%s waits for durable completion, journals pending work and sen
   expect(new OperationQueue().restore("fixture-user")).toEqual([]);
 });
 
-it.each(actions)("%s retains uncertain outcome for recovery without a second write", async (_, change) => {
+it.each(actions)("%s recovers a lost response by polling and never writes again", async (_, change) => {
   const queue = new OperationQueue(); queue.restore("fixture-user");
   const post = vi.spyOn(api, "operate").mockRejectedValue(new TypeError("connection lost"));
+  const status = vi.spyOn(api, "operationStatus").mockImplementation(async op => ({...op,status:"applied",revision:3}));
   const invalidate = vi.fn();
-  await expect(queue.enqueue(messages[0], change, vi.fn(), invalidate)).rejects.toThrow("could not be verified");
-  const recovered = new OperationQueue(); const [op] = recovered.restore("fixture-user");
-  expect(op.change).toEqual(change);
-  vi.spyOn(api, "operationStatus").mockResolvedValue({ ...op, status: "applied", revision: 3 });
-  await recovered.resume(op);
-  expect(post).toHaveBeenCalledOnce();
+  const run = queue.enqueue(messages[0], change, vi.fn(), invalidate);
+  await vi.advanceTimersByTimeAsync(0);
+  const [op] = new OperationQueue().restore("fixture-user");
+  expect(op.change).toEqual(change); expect(invalidate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000); await run;
+  expect(post).toHaveBeenCalledOnce(); expect(status).toHaveBeenCalledWith(op);
   expect(new OperationQueue().restore("fixture-user")).toEqual([]);
   expect(invalidate).toHaveBeenCalledOnce();
 });

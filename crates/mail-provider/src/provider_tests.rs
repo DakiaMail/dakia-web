@@ -46,6 +46,8 @@ async fn actual_tls_scan_is_single_flight_and_failed_mutation_invalidates_cached
         smtp: SmtpProvider::new(config, credentials()).unwrap(),
         folder_cache: Mutex::new(None),
         scan_cache: Mutex::new(ScanCache::default()),
+        head_budget: Mutex::new(ScanCache::default()),
+        scan_dirty: std::sync::atomic::AtomicBool::new(false),
     };
     let server = tokio::spawn(async move {
         let mut w = f.accept(false, false).await;
@@ -95,6 +97,8 @@ async fn concurrent_folder_discovery_is_imap_only_and_single_flight() {
         smtp: SmtpProvider::new(config, credentials()).unwrap(),
         folder_cache: Mutex::new(None),
         scan_cache: Mutex::new(ScanCache::default()),
+        head_budget: Mutex::new(ScanCache::default()),
+        scan_dirty: std::sync::atomic::AtomicBool::new(false),
     };
     let server = tokio::spawn(async move {
         let mut w = f.accept(false, false).await;
@@ -135,6 +139,8 @@ async fn failed_folder_discovery_is_briefly_cached_not_reported_as_empty() {
         smtp: SmtpProvider::new(config, credentials()).unwrap(),
         folder_cache: Mutex::new(None),
         scan_cache: Mutex::new(ScanCache::default()),
+        head_budget: Mutex::new(ScanCache::default()),
+        scan_dirty: std::sync::atomic::AtomicBool::new(false),
     };
     let server = tokio::spawn(async move {
         let mut w = f.accept(false, false).await;
@@ -216,6 +222,8 @@ async fn body_read_reconnects_after_eof_and_returns_only_complete_second_respons
         smtp: SmtpProvider::new(config, credentials()).unwrap(),
         folder_cache: Mutex::new(None),
         scan_cache: Mutex::new(ScanCache::default()),
+        head_budget: Mutex::new(ScanCache::default()),
+        scan_dirty: std::sync::atomic::AtomicBool::new(false),
     };
     let task = tokio::spawn(async move {
         let (socket, _) = f.listener.accept().await.unwrap();
@@ -260,4 +268,79 @@ async fn body_read_reconnects_after_eof_and_returns_only_complete_second_respons
     };
     assert_eq!(p.fetch(&r, 100).await.unwrap(), b"fixture");
     task.await.unwrap();
+}
+
+#[tokio::test]
+async fn inbox_heads_do_not_wait_for_archive_cache() {
+    let fixture = Fixture::new().await;
+    let provider = AccountProvider::new(fixture.config(Security::Tls), credentials())
+        .unwrap()
+        .with_imap_root(native_tls::Certificate::from_der(&fixture.cert).unwrap())
+        .unwrap();
+    let cache = provider.scan_cache.lock().await;
+    let server = tokio::spawn(async move {
+        let mut wire = fixture.accept(false, false).await;
+        imap_login(&mut wire, false).await;
+        command(
+            &mut wire,
+            "EXAMINE \"INBOX\"",
+            "* OK [UIDVALIDITY 17] epoch\r\n$TAG OK examined\r\n",
+        )
+        .await;
+        command(&mut wire, "UID SEARCH ALL", "* SEARCH\r\n$TAG OK found\r\n").await;
+    });
+    let head = tokio::time::timeout(Duration::from_secs(2), provider.head("INBOX", None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(head.rows.is_empty());
+    drop(cache);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn idle_hint_bypasses_archive_cache_and_defers_cache_invalidation_to_next_checkout() {
+    let fixture = Fixture::new().await;
+    let provider = AccountProvider::new(fixture.config(Security::Tls), credentials())
+        .unwrap()
+        .with_imap_root(native_tls::Certificate::from_der(&fixture.cert).unwrap())
+        .unwrap();
+    let cache = provider.scan_cache.lock().await;
+    let server = tokio::spawn(async move {
+        let mut wire = fixture.accept(false, false).await;
+        imap_login(&mut wire, false).await;
+        command(
+            &mut wire,
+            "CAPABILITY",
+            "* CAPABILITY IMAP4rev1 IDLE\r\n$TAG OK caps\r\n",
+        )
+        .await;
+        command(
+            &mut wire,
+            "EXAMINE \"INBOX\"",
+            "* 0 EXISTS\r\n* OK [UIDVALIDITY 17] valid\r\n$TAG OK selected\r\n",
+        )
+        .await;
+        let idle = line(&mut wire).await;
+        let tag = idle.split_once(' ').unwrap().0;
+        reply(&mut wire, "+ idling\r\n* 1 EXISTS\r\n").await;
+        assert_eq!(line(&mut wire).await, "DONE\r\n");
+        reply(&mut wire, &format!("{tag} OK done\r\n")).await;
+    });
+    assert!(tokio::time::timeout(
+        Duration::from_secs(2),
+        provider.wait_for_change("INBOX", Duration::from_secs(1))
+    )
+    .await
+    .unwrap()
+    .unwrap());
+    assert!(provider
+        .scan_dirty
+        .load(std::sync::atomic::Ordering::Acquire));
+    drop(cache);
+    let _next = provider.lock_scan_cache("fixture").await.unwrap();
+    assert!(!provider
+        .scan_dirty
+        .load(std::sync::atomic::Ordering::Acquire));
+    server.await.unwrap();
 }

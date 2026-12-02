@@ -29,8 +29,7 @@ impl ImapProvider {
         let gmail_archive = matches!(
             (identity, change),
             (Identity::Gmail { .. }, Mutation::Archive)
-        ) && self.config.kind == ProviderKind::Gmail
-            && r.folder.eq_ignore_ascii_case("INBOX");
+        ) && self.config.kind == ProviderKind::Gmail;
         if !gmail_archive && !matches!(change, Mutation::Seen(_) | Mutation::Starred(_)) {
             return Ok(None);
         }
@@ -61,26 +60,74 @@ impl ImapProvider {
                     requires_rescan: false,
                 }));
             }
-            let dest = self.special_folder(&mut s, "Archive").await?;
-            if dest.eq_ignore_ascii_case(&r.folder) {
-                return Ok(None);
-            }
-            if search_uids(&mut s, &format!("UID {}", r.uid))
-                .await?
-                .contains(&r.uid)
-            {
-                s.recycle();
-                return Ok(None);
+            // Require Gmail's advertised All Mail role, independently of a
+            // user-mapped archive label or the last observed folder reference.
+            let dest = self.special_folder(&mut s, "All").await?;
+            if dest.eq_ignore_ascii_case("INBOX") {
+                return Err(error(
+                    ErrorKind::InvalidInput,
+                    "archive destination is Inbox",
+                ));
             }
             let Identity::Gmail { message_id, .. } = identity else {
                 unreachable!()
             };
+            if *message_id == 0 {
+                return Err(error(ErrorKind::InvalidInput, "invalid Gmail identity"));
+            }
+            if !r.folder.eq_ignore_ascii_case("INBOX") {
+                let rows = fetches(&mut s, &r.uid.to_string(), "UID X-GM-MSGID").await?;
+                if rows.len() != 1
+                    || rows[0].uid != Some(r.uid)
+                    || rows[0].gmail_id != Some(*message_id)
+                {
+                    return Err(error(
+                        ErrorKind::StaleReference,
+                        "Gmail reference identity changed",
+                    ));
+                }
+            }
+            // The stored reference can be any observed label, including All Mail.
+            // Check that epoch above, but prove source membership by stable identity,
+            // never by the absence of a folder-local UID.
+            let inbox = checked(&mut s, "EXAMINE \"INBOX\"").await?;
+            if inbox.uidvalidity.is_none()
+                || (r.folder.eq_ignore_ascii_case("INBOX")
+                    && inbox.uidvalidity != Some(r.uidvalidity))
+            {
+                return Err(error(
+                    ErrorKind::StaleReference,
+                    "Inbox UIDVALIDITY unavailable or changed",
+                ));
+            }
+            if !search_uids(&mut s, &format!("X-GM-MSGID {message_id}"))
+                .await?
+                .is_empty()
+            {
+                s.recycle();
+                return Ok(None);
+            }
             let selected = checked(&mut s, &format!("EXAMINE {}", quote(&dest)?)).await?;
             let validity = selected
                 .uidvalidity
                 .ok_or_else(|| error(ErrorKind::Unsupported, "missing UIDVALIDITY"))?;
+            if dest.eq_ignore_ascii_case(&r.folder) && validity != r.uidvalidity {
+                return Err(error(
+                    ErrorKind::StaleReference,
+                    "archive UIDVALIDITY changed",
+                ));
+            }
             let uids = search_uids(&mut s, &format!("X-GM-MSGID {message_id}")).await?;
             if uids.len() != 1 || uids[0] == 0 {
+                s.recycle();
+                return Ok(None);
+            }
+            // SEARCH is a candidate lookup; FETCH must confirm the exact ID.
+            let rows = fetches(&mut s, &uids[0].to_string(), "UID X-GM-MSGID").await?;
+            if rows.len() != 1
+                || rows[0].uid != Some(uids[0])
+                || rows[0].gmail_id != Some(*message_id)
+            {
                 s.recycle();
                 return Ok(None);
             }

@@ -17,6 +17,7 @@ struct ArchiveProvider {
     uncertain: AtomicBool,
     verified: AtomicBool,
     readbacks: AtomicUsize,
+    readback_error: AtomicBool,
 }
 #[async_trait]
 impl p::MailProvider for ArchiveProvider {
@@ -103,6 +104,12 @@ impl p::MailProvider for ArchiveProvider {
         _: &p::Mutation,
     ) -> p::Result<Option<p::MutationResult>> {
         self.readbacks.fetch_add(1, Ordering::SeqCst);
+        if self.readback_error.load(Ordering::SeqCst) {
+            return Err(p::error(
+                p::ErrorKind::Retryable,
+                "synthetic verification timeout",
+            ));
+        }
         assert!(
             matches!(identity, p::Identity::Gmail { account_id, message_id } if account_id == &self.account && *message_id == u64::from(r.uid))
         );
@@ -129,7 +136,7 @@ impl p::MailProvider for ArchiveProvider {
         assert_eq!(r.account_id, self.account);
         let spam = matches!(mutation, p::Mutation::Spam);
         let trash = matches!(mutation, p::Mutation::Trash);
-        if !spam && !trash {
+        if !spam && !trash && !self.gmail {
             assert_eq!(r.folder, "INBOX");
         }
         assert!(matches!(
@@ -205,6 +212,7 @@ async fn fixture(
         uncertain: AtomicBool::new(false),
         verified: AtomicBool::new(false),
         readbacks: AtomicUsize::new(0),
+        readback_error: AtomicBool::new(false),
     });
     mail.providers
         .lock()
@@ -514,11 +522,12 @@ async fn old_scan_cannot_ingest_after_archive_completion_and_lanes_are_account_s
         let a = a.clone();
         tokio::spawn(async move { crate::mutations::tick(&app, &a).await })
     };
-    tokio::task::yield_now().await;
-    assert_eq!(provider.mutations.load(Ordering::SeqCst), 0);
+    // Read I/O no longer owns the commit lane. The archive can finish first;
+    // its persisted event invalidates the old page before any ingestion.
+    tokio::time::timeout(Duration::from_secs(1), worker).await.unwrap().unwrap().unwrap();
+    assert_eq!(provider.mutations.load(Ordering::SeqCst), 1);
     provider.release.notify_one();
-    scan.await.unwrap().unwrap();
-    worker.await.unwrap().unwrap();
+    assert_eq!(scan.await.unwrap().unwrap_err().1, "provider_observation_superseded");
     assert!(!app
         .store
         .message(&a, &page.rows[0].id)
@@ -819,10 +828,213 @@ async fn uncertain_archive_readback_updates_local_state_only_when_proven_and_nev
             if verified {
                 OperationStatus::Applied
             } else {
-                OperationStatus::Failed
+                OperationStatus::Pending
             }
         );
         let message = app.store.message(&a, &message.id).await.unwrap();
         assert_eq!(message.folder_ids.iter().any(|f| f == "INBOX"), !verified);
     }
+}
+
+async fn make_readback_due(dir: &std::path::Path, a: &AuthorizedAccount, id: &str) {
+    let path = dir.join("accounts").join(format!("{}.sqlite", a.id()));
+    let db = sqlx::SqlitePool::connect(&format!("sqlite:{}", path.display()))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE outbox SET lease_until=NULL WHERE kind='mutation' AND target_id=?")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
+}
+
+#[tokio::test]
+async fn verification_timeouts_survive_store_restart_and_reconcile_without_a_second_write() {
+    for interrupted in [false, true] {
+        let (dir, mut app, mut a, provider) = fixture(true).await;
+        let page = app
+            .mail
+            .snapshot_page(&app.store, &a, "INBOX", None)
+            .await
+            .unwrap();
+        let message = page.rows[0].clone();
+        provider.uncertain.store(true, Ordering::SeqCst);
+        provider.readback_error.store(true, Ordering::SeqCst);
+        let operation = queue(&app, &a, &message.id, "durable-timeout").await;
+        crate::mutations::tick(&app, &a).await.unwrap();
+        assert_eq!(
+            app.store
+                .operation_status(&a, &operation.id)
+                .await
+                .unwrap()
+                .status,
+            OperationStatus::Pending
+        );
+        assert!(!app
+            .store
+            .visible_message(&a, message.clone())
+            .await
+            .unwrap()
+            .folder_ids
+            .contains(&"INBOX".into()));
+        // Provider truth is retained separately from projected intent.
+        assert!(app
+            .store
+            .message(&a, &message.id)
+            .await
+            .unwrap()
+            .folder_ids
+            .contains(&"INBOX".into()));
+        if interrupted {
+            make_readback_due(dir.path(), &a, &operation.id).await;
+            assert_eq!(
+                app.store.claim_mutation(&a).await.unwrap().unwrap().id,
+                operation.id
+            );
+            assert!(app
+                .store
+                .begin_mutation_verification(&a, &operation.id)
+                .await
+                .unwrap());
+            // Crash after consuming a readback budget, before it can finish.
+        }
+        // A later generic reference can be lost/corrupt; recovery retains the
+        // exact original scope rather than consulting whichever folder won last.
+        app.store
+            .put_provider_document(&a, &format!("reference:{}", message.id), "not-json")
+            .await
+            .unwrap();
+        app.store = Store::open(dir.path(), [8; 32]).await.unwrap();
+        let user = app.store.user("fixture", "archive-owner").await.unwrap();
+        a = app.store.authorize(&user, a.id()).await.unwrap();
+        app.store.recover_mutations(&a).await.unwrap();
+        provider.readback_error.store(false, Ordering::SeqCst);
+        provider.verified.store(true, Ordering::SeqCst);
+        make_readback_due(dir.path(), &a, &operation.id).await;
+        crate::mutations::tick(&app, &a).await.unwrap();
+        assert_eq!(
+            app.store
+                .operation_status(&a, &operation.id)
+                .await
+                .unwrap()
+                .status,
+            OperationStatus::Applied
+        );
+        assert_eq!(provider.mutations.load(Ordering::SeqCst), 1);
+        assert_eq!(provider.readbacks.load(Ordering::SeqCst), 2);
+        assert!(!app
+            .store
+            .message(&a, &message.id)
+            .await
+            .unwrap()
+            .folder_ids
+            .contains(&"INBOX".into()));
+    }
+}
+
+#[tokio::test]
+async fn bounded_readback_exhaustion_is_unconfirmed_and_never_replays_or_overtakes() {
+    let (dir, app, a, provider) = fixture(true).await;
+    let page = app
+        .mail
+        .snapshot_page(&app.store, &a, "INBOX", None)
+        .await
+        .unwrap();
+    let message = &page.rows[0];
+    provider.uncertain.store(true, Ordering::SeqCst);
+    provider.readback_error.store(true, Ordering::SeqCst);
+    let operation = queue(&app, &a, &message.id, "exhausted").await;
+    let later = queue(&app, &a, &message.id, "later-same-message").await;
+    crate::mutations::tick(&app, &a).await.unwrap();
+    assert!(app.store.claim_mutation(&a).await.unwrap().is_none());
+    for expected in 2..=5 {
+        // Reopening/recovery must not reset the budget or turn this into a write.
+        app.store.recover_mutations(&a).await.unwrap();
+        make_readback_due(dir.path(), &a, &operation.id).await;
+        crate::mutations::tick(&app, &a).await.unwrap();
+        assert_eq!(provider.readbacks.load(Ordering::SeqCst), expected);
+    }
+    assert_eq!(
+        app.store
+            .operation_status(&a, &operation.id)
+            .await
+            .unwrap()
+            .status,
+        OperationStatus::Unconfirmed
+    );
+    assert_eq!(
+        app.store
+            .operation_status(&a, &later.id)
+            .await
+            .unwrap()
+            .status,
+        OperationStatus::Pending
+    );
+    assert_eq!(provider.mutations.load(Ordering::SeqCst), 1);
+    assert!(app
+        .store
+        .provider_document(&a, "mutation-verification:exhausted")
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+async fn all_mail_fallback_reference_verifies_archive_and_removes_inbox_projection() {
+    let (dir, app, a, provider) = fixture(true).await;
+    let page = app
+        .mail
+        .snapshot_page(&app.store, &a, "INBOX", None)
+        .await
+        .unwrap();
+    let message = &page.rows[0];
+    let key = format!("member-reference:{}:INBOX", message.id);
+    let path = dir
+        .path()
+        .join("accounts")
+        .join(format!("{}.sqlite", a.id()));
+    let db = sqlx::SqlitePool::connect(&format!("sqlite:{}", path.display()))
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM provider_documents WHERE key=?")
+        .bind(key)
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
+    let mut reference: p::MessageRef = serde_json::from_str(
+        &app.store
+            .provider_document(&a, &format!("reference:{}", message.id))
+            .await
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    reference.folder = "Archive".into();
+    app.store
+        .put_provider_document(
+            &a,
+            &format!("reference:{}", message.id),
+            &serde_json::to_string(&reference).unwrap(),
+        )
+        .await
+        .unwrap();
+    provider.uncertain.store(true, Ordering::SeqCst);
+    provider.verified.store(true, Ordering::SeqCst);
+    let operation = queue(&app, &a, &message.id, "all-mail-fallback").await;
+    crate::mutations::tick(&app, &a).await.unwrap();
+    assert_eq!(
+        app.store
+            .operation_status(&a, &operation.id)
+            .await
+            .unwrap()
+            .status,
+        OperationStatus::Applied
+    );
+    let folders = app.store.message(&a, &message.id).await.unwrap().folder_ids;
+    assert!(!folders.contains(&"INBOX".into()));
+    assert!(folders.contains(&"Archive".into()));
+    assert_eq!(provider.mutations.load(Ordering::SeqCst), 1);
+    assert_eq!(provider.readbacks.load(Ordering::SeqCst), 1);
 }

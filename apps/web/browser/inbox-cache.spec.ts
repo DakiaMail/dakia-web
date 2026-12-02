@@ -19,7 +19,8 @@ test("saved inbox renders while refresh is pending, then settles without a diagn
   await expect(page.getByText("A few thoughts on the launch", { exact: true })).toBeVisible();
   // Background cache reconciliation does not impersonate a clicked refresh.
   await expect(page.locator(".header-refresh")).not.toHaveClass(/is-updating/);
-  await expect(page.locator(".header-refresh-control [role=status]")).toHaveText("Inbox refresh is pending.");
+  await expect(page.locator(".header-refresh-control [role=status]")).toHaveText("Refresh mail");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await page.screenshot({ path: "test-results/inbox-cached-refresh.png" });
   await expect(page.locator(".header-refresh")).not.toHaveClass(/is-updating/, { timeout: 6000 });
   await expect.poll(() => searches).toBe(2);
@@ -37,7 +38,10 @@ for (const state of ["pending", "error"] as const) {
     await page.goto("/");
     await expect(page.getByText("Checking for mail…", { exact: true })).toBeVisible();
     await expect(page.getByText("All caught up", { exact: true })).toHaveCount(0);
-    await expect(page.locator(".header-refresh-control [role=status]")).toHaveText(state === "pending" ? "Inbox refresh is pending." : "Couldn’t update mail. Try refreshing again.");
-    if (state === "error") await expect(page.locator(".dakia-toast").getByRole("alert").filter({ hasText: "Showing saved mail" })).toHaveText("Couldn’t update inbox. Showing saved mail.");
+    await expect(page.locator(".header-refresh-control [role=status]")).toHaveText(state === "pending" ? "Refresh mail" : "Couldn’t update mail. Try refreshing again.");
+    if (state === "error") {
+      await expect(page.getByRole("status", { name: "Inbox sync status" })).toContainText("Showing saved mail.");
+      await expect(page.getByRole("alert")).toHaveCount(0);
+    }
   });
 }

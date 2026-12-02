@@ -393,7 +393,7 @@ async fn mutation_worker_contract(a: &AccountRepository, b: &AccountRepository) 
     a.recover_mutations().await.unwrap();
     assert_eq!(
         a.operation_status("worker-two").await.unwrap().status,
-        OperationStatus::Failed
+        OperationStatus::Unconfirmed
     );
     assert!(a.claim_mutation(&[]).await.unwrap().is_none());
     assert!(a

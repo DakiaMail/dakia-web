@@ -92,7 +92,7 @@ impl MailRuntime {
         folder: &str,
     ) -> Result<(Option<(i64, Option<String>)>, bool)> {
         let lane = self.reconciliation_lane(a).await;
-        let _guard = lane.lock().await;
+        let observed = store.event_cursor(a).await?;
         if let Some(generation) = store.completed_scan_due(a, folder).await? {
             let checkpoint: Option<p::ModseqCheckpoint> = store
                 .provider_document(a, &format!("sync:modseq:{folder}"))
@@ -108,11 +108,19 @@ impl MailRuntime {
                     .await
                     .map_err(provider_error)?
                 {
+                    let _guard = lane.lock().await;
+                    if store.event_cursor(a).await? != observed {
+                        return Err(ApiFailure(
+                            StatusCode::CONFLICT,
+                            "provider_observation_superseded",
+                        ));
+                    }
                     store.confirm_unchanged_scan(a, folder, generation).await?;
                     return Ok((None, true));
                 }
             }
         }
+        let _guard = lane.lock().await;
         Ok((store.scan_state(a, folder).await?, false))
     }
 
@@ -126,7 +134,9 @@ impl MailRuntime {
         record_generation: Option<i64>,
     ) -> Result<SearchPage> {
         let lane = self.reconciliation_lane(a).await;
-        let _guard = lane.lock().await;
+        // Observe without holding the commit lane over provider I/O. Every
+        // successful mutation/ingestion advances this persisted generation.
+        let observed = store.event_cursor(a).await?;
         if let Some(generation) = record_generation {
             if store.scan_generation(a, folder).await? != Some(generation) {
                 return Err(Error::Conflict.into());
@@ -176,6 +186,19 @@ impl MailRuntime {
             .reconcile(folder, token.as_ref(), 200, &lookup, since.as_ref())
             .await
             .map_err(provider_error)?;
+        let _guard = lane.lock().await;
+        if store.event_cursor(a).await? != observed
+            || if let Some(generation) = record_generation {
+                store.scan_generation(a, folder).await? != Some(generation)
+            } else {
+                false
+            }
+        {
+            return Err(ApiFailure(
+                StatusCode::CONFLICT,
+                "provider_observation_superseded",
+            ));
+        }
         if page.rows.len() > 200 {
             return Err(ApiFailure(
                 StatusCode::BAD_GATEWAY,

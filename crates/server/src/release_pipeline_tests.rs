@@ -1,6 +1,8 @@
 //! Production orchestration and SQLite with a controlled provider boundary.
 //! All addresses, bodies, accounts and failures are disposable fixtures.
 use super::*;
+#[path = "inbox_reload_pipeline_tests.rs"]
+mod inbox_reload_pipeline_tests;
 #[path = "calendar_pipeline_tests.rs"]
 mod calendar_pipeline_tests;
 use dakia_mail_provider::MailProvider;
@@ -858,7 +860,7 @@ async fn uncertain_action_never_enters_the_safe_retry_queue() {
             .await
             .unwrap()
             .status,
-        OperationStatus::Failed
+        OperationStatus::Unconfirmed
     );
     assert!(app
         .store

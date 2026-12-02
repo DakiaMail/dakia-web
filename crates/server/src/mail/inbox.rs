@@ -3,8 +3,24 @@ use super::*;
 use std::time::Instant;
 use tracing::Instrument;
 
+#[derive(Default)]
+pub(super) struct HeadRetry {
+    failures: u32,
+    retry_at: Option<Instant>,
+}
+
+impl HeadRetry {
+    fn failed(&mut self) {
+        self.failures = self.failures.saturating_add(1);
+        self.retry_at = Some(
+            Instant::now()
+                + Duration::from_secs((5u64 << self.failures.saturating_sub(1).min(4)).min(60)),
+        );
+    }
+}
+
 impl MailRuntime {
-    /// Caller owns sync_lane. A head has its own persisted watermark and poll
+    /// A head owns a separate bounded lane. It has a persisted watermark and poll
     /// budget, independent of the historical continuation and its cooldown.
     pub(crate) async fn check_head(
         &self,
@@ -36,9 +52,29 @@ impl MailRuntime {
         folder: &str,
         interval: i64,
     ) -> Result<bool> {
+        let slot = self
+            .head_lanes
+            .lock()
+            .await
+            .entry((a.id().into(), folder.eq_ignore_ascii_case("INBOX")))
+            .or_default()
+            .clone();
+        let Ok(mut account) = slot.try_lock() else {
+            return Ok(false);
+        };
+        let retry = account.entry(folder.into()).or_default();
+        if retry.retry_at.is_some_and(|at| at > Instant::now()) {
+            return Ok(false);
+        }
         let provider = self.provider(store, a).await?;
         if let Some(graph) = provider.graph() {
-            return crate::graph_sync::arrivals(self, store, a, graph, interval).await;
+            let result = crate::graph_sync::arrivals(self, store, a, graph, interval).await;
+            match &result {
+                Ok(true) => *retry = HeadRetry::default(),
+                Err(_) => retry.failed(),
+                _ => {}
+            }
+            return result;
         }
         if !provider.supports_head() {
             return Ok(false);
@@ -49,7 +85,7 @@ impl MailRuntime {
             .provider_document(a, &at_key)
             .await?
             .and_then(|s| s.parse::<i64>().ok());
-        if at.is_some_and(|at| now.saturating_sub(at) < interval) {
+        if retry.failures == 0 && at.is_some_and(|at| now.saturating_sub(at) < interval) {
             return Ok(false);
         }
         // Failed attempts also consume a polling budget, but never a watermark.
@@ -60,13 +96,36 @@ impl MailRuntime {
             .provider_document(a, &format!("sync:head:{folder}"))
             .await?
             .and_then(|s| serde_json::from_str(&s).ok());
+        // The durable event cursor is the account's observation generation.
+        // Fetch outside the commit lane so a slow page/write cannot consume
+        // arrival transport capacity. Recheck after acquiring the commit lane.
+        let observed = store.event_cursor(a).await?;
+        let epoch_key = format!("thread:epoch:{folder}");
+        let starting_epoch = store.provider_document(a, &epoch_key).await?;
+        let _activity = self.begin_sync(a).await;
+        let page = match provider.head(folder, after.as_ref()).await {
+            Ok(page) => {
+                *retry = HeadRetry::default();
+                page
+            }
+            Err(error) => {
+                if error.kind == p::ErrorKind::Authentication {
+                    store.account_state(a, AccountState::Reconnect).await?;
+                }
+                retry.failed();
+                return Err(provider_error(error));
+            }
+        };
         let lane = self.reconciliation_lane(a).await;
         let _guard = lane.lock().await;
-        let _activity = self.begin_sync(a).await;
-        let page = provider
-            .head(folder, after.as_ref())
-            .await
-            .map_err(provider_error)?;
+        if store.event_cursor(a).await? != observed
+            || store.provider_document(a, &epoch_key).await? != starting_epoch
+        {
+            // Never advance the watermark for discarded observations. Make the
+            // same read eligible again after the short coalescing window.
+            store.put_provider_document(a, &at_key, "0").await?;
+            return Ok(false);
+        }
         if page.checkpoint.account_id != a.id() || page.checkpoint.folder != folder {
             return Err(ApiFailure(StatusCode::FORBIDDEN, "account_mismatch"));
         }
@@ -141,7 +200,18 @@ impl MailRuntime {
         let Ok(mut guard) = slot.try_lock_owned() else {
             return;
         };
-        if guard.is_some_and(|t| t.elapsed() < Duration::from_secs(if explicit { 5 } else { 60 })) {
+        let retrying = {
+            let lanes = self.head_lanes.lock().await;
+            lanes
+                .get(&(a.id().into(), true))
+                .and_then(|lane| lane.try_lock().ok())
+                .is_some_and(|heads| heads.get("INBOX").is_some_and(|retry| retry.failures > 0))
+        };
+        // Failed arrival checks retain their own exponential retry deadline;
+        // the successful-poll cooldown must not hide a due recovery attempt.
+        if guard.is_some_and(|t| {
+            t.elapsed() < Duration::from_secs(if explicit || retrying { 5 } else { 60 })
+        }) {
             return;
         }
         *guard = Some(Instant::now());
@@ -152,9 +222,7 @@ impl MailRuntime {
         tokio::spawn(async move {
             let started = Instant::now();
             tracing::info!(target: "dakia_server::diagnostics", stage = "queued", "inbox refresh started");
-            let lane = runtime.sync_lane(&a).await;
-            let _sync = lane.lock().await;
-            let lane_wait_ms = started.elapsed().as_millis() as u64;
+            let mut lane_wait_ms = 0;
             let mut stage = "seed_memberships";
             let result = async {
                 store.seed_inbox_memberships(&a).await?;
@@ -169,7 +237,15 @@ impl MailRuntime {
                     store.inbox_refresh_result(&a, None).await?;
                     return Ok(());
                 }
+                let provider = runtime.provider(&store, &a).await?;
+                if provider.supports_head() || provider.graph().is_some() {
+                    stage = "no_scan_state";
+                    return Ok(());
+                }
                 stage = "scan_state";
+                let lane = runtime.sync_lane(&a).await;
+                let _sync = lane.lock().await;
+                lane_wait_ms = started.elapsed().as_millis() as u64;
                 let (scan, verified) = runtime.prepare_scan(&store, &a, "INBOX").await?;
                 if verified {
                     stage = "unchanged_snapshot";
@@ -189,6 +265,11 @@ impl MailRuntime {
             }
             .await;
             if let Err(error) = result {
+                if error.1 == "provider_observation_superseded" {
+                    tracing::info!(target: "dakia_server::diagnostics", stage = "superseded", outcome = "skipped", "newer account state retained");
+                    *guard = Some(Instant::now());
+                    return;
+                }
                 tracing::warn!(target: "dakia_server::diagnostics", stage, reason = error.1,
                     lane_wait_ms, elapsed_ms = started.elapsed().as_millis() as u64,
                     outcome = "failed", "inbox refresh completed; saved mail retained");
@@ -207,5 +288,22 @@ impl MailRuntime {
             }
             *guard = Some(Instant::now());
         }.instrument(span));
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn account_read_retry_delays_grow_and_remain_capped() {
+        let mut retry = HeadRetry::default();
+        for seconds in [5, 10, 20, 40, 60, 60, 60] {
+            let before = Instant::now();
+            retry.failed();
+            let delay = retry.retry_at.unwrap().duration_since(before);
+            assert!(delay >= Duration::from_secs(seconds));
+            assert!(delay < Duration::from_secs(seconds + 1));
+        }
     }
 }

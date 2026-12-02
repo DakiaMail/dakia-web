@@ -31,9 +31,13 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> dakia_storage::Res
     tick_one(app, a).await.map(|_| ())
 }
 async fn tick_one(app: &App, a: &AuthorizedAccount) -> dakia_storage::Result<bool> {
+    // Provider writes and their read-backs retain one account-local order,
+    // independently of the short metadata commit lane used by arrival reads.
+    let mutation_lane = app.mail.mutation_lane(a).await;
+    let _mutation_guard = mutation_lane.lock().await;
     let lane = app.mail.reconciliation_lane(a).await;
     let waiting = std::time::Instant::now();
-    let _guard = lane.lock().await;
+    let mut commit_guard = Some(lane.clone().lock_owned().await);
     let lane_wait_ms = waiting.elapsed().as_millis() as u64;
     let Some(mut op) = app.store.claim_mutation(a).await? else {
         return Ok(false);
@@ -51,17 +55,30 @@ async fn tick_one(app: &App, a: &AuthorizedAccount) -> dakia_storage::Result<boo
         tracing::info!(stage = "claimed", lane_wait_ms, "mail mutation claimed");
         let mut folders = None;
         let mut safe_to_retry = false;
-        match apply(app, a, &op, &mut safe_to_retry).await {
+        let mut uncertain = false;
+        let result = apply(app, a, &op, &mut safe_to_retry, &mut uncertain, &lane, &mut commit_guard).await;
+        if commit_guard.is_none() {
+            commit_guard = Some(lane.clone().lock_owned().await);
+        }
+        match result {
             Ok(f) => {
                 op.status = OperationStatus::Applied;
                 folders = Some(f);
             }
             Err(error) => {
-                if safe_to_retry && app.store.retry_mutation(a, &op.id).await? {
+                if uncertain {
+                    let message = app.store.message(a, &op.target_id).await?;
+                    if readback_supported(&op.change, &message.provider_id)
+                        && app.store.defer_mutation_verification(a, &op.id).await? {
+                        tracing::info!(stage = "readback_pending", "mail action awaiting read-only verification");
+                        return Ok(());
+                    }
+                    op.status = OperationStatus::Unconfirmed;
+                } else if safe_to_retry && app.store.retry_mutation(a, &op.id).await? {
                     tracing::info!("mail action deferred before provider write");
                     return Ok(());
                 }
-                op.status = OperationStatus::Failed;
+                if !uncertain { op.status = OperationStatus::Failed; }
                 tracing::warn!(
                     // Storage Error's Display is a static category, unlike Debug.
                     error = %error,
@@ -183,8 +200,12 @@ async fn graph_drain(
                 {
                     continue;
                 }
+                operation.status = if e.kind == p::ErrorKind::Uncertain {
+                    OperationStatus::Unconfirmed
+                } else {
+                    OperationStatus::Failed
+                };
                 crate::mail::provider_error(e);
-                operation.status = OperationStatus::Failed;
                 app.store.finish_mutation(a, operation, None).await?;
             }
         }
@@ -232,18 +253,39 @@ async fn agent_allowed(app: &App, a: &AuthorizedAccount, op: &Operation) -> bool
         .await
         .unwrap_or(false)
 }
+fn readback_supported(change: &Change, provider_id: &str) -> bool {
+    matches!(change, Change::Read { .. } | Change::Star { .. })
+        || (matches!(change, Change::Archive) && provider_id.starts_with("gmail:"))
+}
 async fn apply(
     app: &App,
     a: &AuthorizedAccount,
     op: &Operation,
     safe_to_retry: &mut bool,
+    uncertain: &mut bool,
+    commit_lane: &std::sync::Arc<tokio::sync::Mutex<()>>,
+    commit_guard: &mut Option<tokio::sync::OwnedMutexGuard<()>>,
 ) -> dakia_storage::Result<Vec<String>> {
-    if !agent_allowed(app, a, op).await {
+    let verification_key = format!("mutation-verification:{}", op.id);
+    let saved = app.store.provider_document(a, &verification_key).await?;
+    let saved: Option<(p::MessageRef, p::Identity)> =
+        saved.map(|raw| serde_json::from_str(&raw)).transpose()?;
+    let recovering = saved.is_some();
+    *uncertain = recovering;
+    if recovering && !app.store.begin_mutation_verification(a, &op.id).await? {
+        return Err(Error::Invalid);
+    }
+    if !recovering && !agent_allowed(app, a, op).await {
         return Err(Error::Invalid);
     }
     let mut message = app.store.message(a, &op.target_id).await?;
+    let can_verify = readback_supported(&op.change, &message.provider_id);
+    if recovering && !can_verify {
+        return Err(Error::Invalid);
+    }
     // A preceding queued action may have failed, leaving this restore already satisfied.
-    if matches!(&op.change, Change::Move { folder_id } if folder_id.eq_ignore_ascii_case("INBOX"))
+    if !recovering
+        && matches!(&op.change, Change::Move { folder_id } if folder_id.eq_ignore_ascii_case("INBOX"))
         && message
             .folder_ids
             .iter()
@@ -251,29 +293,34 @@ async fn apply(
     {
         return Ok(message.folder_ids);
     }
-    // Archive via the observed INBOX membership, not whichever Gmail label
-    // happened to be scanned last. Never substitute a UID from another folder.
-    let inbox_reference =
-        if matches!(op.change, Change::Archive) && message.provider_id.starts_with("gmail:") {
-            app.store
-                .provider_document(a, &format!("member-reference:{}:INBOX", message.id))
+    let mut reference: p::MessageRef = if let Some((reference, _)) = &saved {
+        reference.clone()
+    } else {
+        // Archive via the observed INBOX membership, not whichever Gmail label
+        // happened to be scanned last. Never substitute a UID from another folder.
+        let inbox_reference =
+            if matches!(op.change, Change::Archive) && message.provider_id.starts_with("gmail:") {
+                app.store
+                    .provider_document(a, &format!("member-reference:{}:INBOX", message.id))
+                    .await?
+            } else {
+                None
+            };
+        let raw = match inbox_reference {
+            Some(raw) => raw,
+            None => app
+                .store
+                .provider_document(a, &format!("reference:{}", message.id))
                 .await?
-        } else {
-            None
+                .ok_or(Error::NotFound)?,
         };
-    let raw = match inbox_reference {
-        Some(raw) => raw,
-        None => app
-            .store
-            .provider_document(a, &format!("reference:{}", message.id))
-            .await?
-            .ok_or(Error::NotFound)?,
+        serde_json::from_str(&raw)?
     };
-    let mut reference: p::MessageRef = serde_json::from_str(&raw)?;
     if reference.account_id != a.id() {
         return Err(Error::Invalid);
     }
-    if message.provider_id.starts_with("gmail:")
+    if !recovering
+        && message.provider_id.starts_with("gmail:")
         && !matches!(op.change, Change::Archive)
         && !message.folder_ids.contains(&reference.folder)
     {
@@ -314,6 +361,28 @@ async fn apply(
         );
         Error::Invalid
     })?;
+    let identity = if let Some((_, identity)) = saved {
+        identity
+    } else if let Some(id) = message.provider_id.strip_prefix("gmail:") {
+        p::Identity::Gmail {
+            account_id: a.id().into(),
+            message_id: id.parse().map_err(|_| Error::Invalid)?,
+        }
+    } else {
+        p::Identity::Imap(reference.clone())
+    };
+    // Save the original scope under the commit lane. Once it is durable, all
+    // provider I/O can yield metadata commits without admitting a second write.
+    if !recovering {
+        app.store
+            .put_provider_document(
+                a,
+                &verification_key,
+                &serde_json::to_string(&(reference.clone(), identity.clone()))?,
+            )
+            .await?;
+    }
+    drop(commit_guard.take());
     // Discover roles before the irreversible write, not after a successful
     // verified move where a failed LIST would discard the destination reference.
     let gmail_move_folders = if matches!(op.change, Change::Spam | Change::Trash)
@@ -328,42 +397,63 @@ async fn apply(
     } else {
         None
     };
-    let result = match provider.mutate(&reference, mutation.clone()).await {
-        Ok(result) => result,
-        Err(error) if error.kind == p::ErrorKind::Uncertain => {
-            // Exactly one bounded readback, never another write. Stable Gmail
-            // identity allows destination proof even when COPYUID was lost.
-            let identity = if let Some(id) = message.provider_id.strip_prefix("gmail:") {
-                p::Identity::Gmail {
-                    account_id: a.id().into(),
-                    message_id: id.parse().map_err(|_| Error::Invalid)?,
+    let result = if recovering {
+        *uncertain = true;
+        provider
+            .verify_mutation(&reference, &identity, &mutation)
+            .await
+            .map_err(|e| {
+                tracing::warn!(
+                    stage = "durable_readback",
+                    outcome = "pending",
+                    "mail readback incomplete"
+                );
+                crate::mail::provider_error(e);
+                Error::Invalid
+            })?
+            .ok_or(Error::Invalid)?
+    } else {
+        *uncertain = true;
+        match provider.mutate(&reference, mutation.clone()).await {
+            Ok(result) => result,
+            Err(error) if error.kind == p::ErrorKind::Uncertain => {
+                crate::mail::provider_error(error);
+                if !can_verify {
+                    return Err(Error::Invalid);
                 }
-            } else {
-                p::Identity::Imap(reference.clone())
-            };
-            crate::mail::provider_error(error.clone());
-            match provider
-                .verify_mutation(&reference, &identity, &mutation)
-                .await
-            {
-                Ok(Some(result)) => {
-                    tracing::info!(
-                        stage = "uncertain_readback",
-                        outcome = "verified",
-                        "mail mutation recovered without replay"
-                    );
-                    result
+                if !app.store.begin_mutation_verification(a, &op.id).await? {
+                    return Err(Error::Invalid);
                 }
-                readback => {
-                    if let Err(e) = readback {
-                        crate::mail::provider_error(e);
+                match provider
+                    .verify_mutation(&reference, &identity, &mutation)
+                    .await
+                {
+                    Ok(Some(result)) => {
+                        tracing::info!(
+                            stage = "uncertain_readback",
+                            outcome = "verified",
+                            "mail mutation recovered without replay"
+                        );
+                        result
                     }
-                    return Err(provider_failure("uncertain_readback", error, safe_to_retry));
+                    readback => {
+                        if let Err(e) = readback {
+                            crate::mail::provider_error(e);
+                        }
+                        return Err(Error::Invalid);
+                    }
                 }
             }
+            Err(error) => {
+                *uncertain = false;
+                return Err(provider_failure("mutate_or_verify", error, safe_to_retry));
+            }
         }
-        Err(error) => return Err(provider_failure("mutate_or_verify", error, safe_to_retry)),
     };
+    *commit_guard = Some(commit_lane.clone().lock_owned().await);
+    // Arrivals may have updated labels while provider I/O was in flight. Apply
+    // this operation to the latest record and retain the lane through its event.
+    message = app.store.message(a, &op.target_id).await?;
     if let Some(destination) = result.destination {
         message.folder_ids.retain(|f| f != &reference.folder);
         if let Some(folders) = gmail_move_folders {
@@ -389,7 +479,8 @@ async fn apply(
         if !message.folder_ids.contains(&destination) {
             message.folder_ids.push(destination);
         }
-    } else if matches!(op.change, Change::Archive) {
+    }
+    if matches!(op.change, Change::Archive) {
         message
             .folder_ids
             .retain(|f| !f.eq_ignore_ascii_case("INBOX") && f != "\\Inbox");
@@ -408,5 +499,6 @@ async fn apply(
             .put_provider_document(a, &format!("reference:{}", message.id), &raw)
             .await?;
     }
+    *uncertain = false;
     Ok(message.folder_ids)
 }

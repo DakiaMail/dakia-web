@@ -323,6 +323,13 @@ pub async fn run(app: App) {
         let mut next_account = first_account;
         for (offset, a) in accounts.into_iter().enumerate() {
             if maintenance {
+                // Admission for arrivals is independent of serial mutation
+                // verification and the bounded historical/body worker slots.
+                if let Ok(provider) = app.mail.provider(&app.store, &a).await {
+                    if provider.supports_head() || provider.graph().is_some() {
+                        app.mail.refresh_inbox(&app.store, &a, false).await;
+                    }
+                }
                 if !recovered.contains(a.id()) {
                     if app.store.recover_mutations(&a).await.is_err() {
                         continue;

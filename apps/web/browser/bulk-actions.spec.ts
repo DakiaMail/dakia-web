@@ -58,7 +58,7 @@ async function select(page: Page) {
   for (const account of ["work", "personal"]) await page.getByRole("checkbox", { name: `Select Bulk ${account}`, exact: true }).check();
 }
 async function finished(page: Page) {
-  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem("dakia-pending-operations:bulk-fixture") || "[]").length)).toBe(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:bulk-fixture") || "[]").length)).toBe(0);
   await expect(page.getByText(/Applying|applied, .*not verified/)).toHaveCount(0);
 }
 async function action(page: Page, name: string) {
@@ -104,7 +104,10 @@ for (const width of [390, 1480]) {
     await expect(page.getByText(/Applying/)).toHaveCount(0);
     if (["archive", "trash", "spam"].includes(change.kind)) await expect(page.locator(".message-open").filter({ hasText: /Bulk / })).toHaveCount(0);
     // Refreshing the list while accepted work is pending never repeats POSTs.
-    await page.locator(".header-refresh").click();
+    if (width < 600) {
+      await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+      await page.locator(".sidebar").getByRole("button", { name: "Refresh mail", exact: true }).click();
+    } else await page.getByRole("button", { name: "Refresh mail", exact: true }).click();
     expect(state.posts()).toBe(2);
     state.settle();
     const selected = state.rows.filter(row => row.id === "same-id");
@@ -175,7 +178,7 @@ for (const width of [390, 1480]) {
     expect(state.rows.find(row => row.account_id === "personal")!.folder_ids).toEqual(["trash"]);
     expect(state.rows.find(row => row.account_id === "work")!.folder_ids).toEqual(["INBOX"]);
     expect(state.posts()).toBe(2);
-    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("dakia-pending-operations:bulk-fixture") || "[]"))).toEqual([]);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:bulk-fixture") || "[]"))).toEqual([]);
   });
 }
 

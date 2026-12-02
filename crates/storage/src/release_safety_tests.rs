@@ -369,7 +369,7 @@ async fn concurrent_mutation_claims_have_exactly_one_winner() {
     assert!(store.claim_mutation(&a).await.unwrap().is_none());
     assert_eq!(
         store.operation_status(&a, "once").await.unwrap().status,
-        OperationStatus::Failed
+        OperationStatus::Unconfirmed
     );
 }
 

@@ -22,7 +22,7 @@ impl MailboxTransaction<'_> {
             }
         }
         let at = now();
-        let target:Option<String>=value!(self,"UPDATE outbox SET state='running' WHERE id=(SELECT q.id FROM outbox q JOIN operations o ON o.id=q.target_id WHERE q.kind='mutation' AND q.state='pending' AND (q.lease_until IS NULL OR q.lease_until<=?) AND NOT EXISTS(SELECT 1 FROM outbox prior JOIN operations p ON p.id=prior.target_id WHERE prior.kind='mutation' AND prior.state IN ('pending','running') AND prior.id<q.id AND json_extract(p.document,'$.target_id')=json_extract(o.document,'$.target_id')) ORDER BY q.id LIMIT 1) AND state='pending' RETURNING target_id",[&at],"UPDATE outbox SET state='running' WHERE account_id=$1 AND id=(SELECT q.id FROM outbox q JOIN operations o ON o.account_id=q.account_id AND o.id=q.target_id WHERE q.account_id=$1 AND q.kind='mutation' AND q.state='pending' AND (q.lease_until IS NULL OR q.lease_until<=$2) AND NOT EXISTS(SELECT 1 FROM outbox prior JOIN operations p ON p.account_id=prior.account_id AND p.id=prior.target_id WHERE prior.account_id=$1 AND prior.kind='mutation' AND prior.state IN ('pending','running') AND prior.id<q.id AND p.target_id=o.target_id) ORDER BY q.id LIMIT 1) AND state='pending' RETURNING target_id",[&self.account,&at],fetch_optional);
+        let target:Option<String>=value!(self,"UPDATE outbox SET state='running' WHERE id=(SELECT q.id FROM outbox q JOIN operations o ON o.id=q.target_id WHERE q.kind='mutation' AND q.state IN ('pending','verifying') AND (q.lease_until IS NULL OR q.lease_until<=?) AND NOT EXISTS(SELECT 1 FROM outbox prior JOIN operations p ON p.id=prior.target_id WHERE prior.kind='mutation' AND prior.state IN ('pending','running','verifying') AND prior.id<q.id AND json_extract(p.document,'$.target_id')=json_extract(o.document,'$.target_id')) ORDER BY q.id LIMIT 1) AND state IN ('pending','verifying') RETURNING target_id",[&at],"UPDATE outbox SET state='running' WHERE account_id=$1 AND id=(SELECT q.id FROM outbox q JOIN operations o ON o.account_id=q.account_id AND o.id=q.target_id WHERE q.account_id=$1 AND q.kind='mutation' AND q.state IN ('pending','verifying') AND (q.lease_until IS NULL OR q.lease_until<=$2) AND NOT EXISTS(SELECT 1 FROM outbox prior JOIN operations p ON p.account_id=prior.account_id AND p.id=prior.target_id WHERE prior.account_id=$1 AND prior.kind='mutation' AND prior.state IN ('pending','running','verifying') AND prior.id<q.id AND p.target_id=o.target_id) ORDER BY q.id LIMIT 1) AND state IN ('pending','verifying') RETURNING target_id",[&self.account,&at],fetch_optional);
         let Some(target) = target else {
             return Ok(None);
         };
@@ -59,8 +59,62 @@ impl MailboxTransaction<'_> {
         if changed != 1 {
             return Err(Error::Conflict);
         }
+        let context = format!("mutation-verification:{id}");
+        write!(
+            self,
+            "DELETE FROM provider_documents WHERE key=?",
+            [&context],
+            "DELETE FROM provider_documents WHERE account_id=$1 AND key=$2",
+            [&self.account, &context]
+        );
         let attempts = (attempts + 1).to_string();
         write!(self,"INSERT INTO provider_documents(key,document) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET document=excluded.document",[&key,&attempts],"INSERT INTO provider_documents(account_id,key,document) VALUES($1,$2,$3) ON CONFLICT(account_id,key) DO UPDATE SET document=excluded.document",[&self.account,&key,&attempts]);
+        Ok(true)
+    }
+    async fn begin_mutation_verification(&mut self, id: &str) -> Result<bool> {
+        let key = format!("mutation-readback-attempts:{id}");
+        let attempts: Option<String> = value!(
+            self,
+            "SELECT document FROM provider_documents WHERE key=?",
+            [&key],
+            "SELECT document FROM provider_documents WHERE account_id=$1 AND key=$2",
+            [&self.account, &key],
+            fetch_optional
+        );
+        let attempts = attempts
+            .map(|s| s.parse::<u32>().map_err(|_| Error::Invalid))
+            .transpose()?
+            .unwrap_or(0);
+        if attempts >= 5 {
+            return Ok(false);
+        }
+        let attempts = (attempts + 1).to_string();
+        write!(self,"INSERT INTO provider_documents(key,document) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET document=excluded.document",[&key,&attempts],"INSERT INTO provider_documents(account_id,key,document) VALUES($1,$2,$3) ON CONFLICT(account_id,key) DO UPDATE SET document=excluded.document",[&self.account,&key,&attempts]);
+        Ok(true)
+    }
+    async fn defer_mutation_verification(&mut self, id: &str) -> Result<bool> {
+        let key = format!("mutation-readback-attempts:{id}");
+        let attempts: Option<String> = value!(
+            self,
+            "SELECT document FROM provider_documents WHERE key=?",
+            [&key],
+            "SELECT document FROM provider_documents WHERE account_id=$1 AND key=$2",
+            [&self.account, &key],
+            fetch_optional
+        );
+        let attempts = attempts
+            .map(|s| s.parse::<u32>().map_err(|_| Error::Invalid))
+            .transpose()?
+            .unwrap_or(0);
+        if attempts >= 5 {
+            return Ok(false);
+        }
+        let due = (Utc::now() + Duration::seconds(5 * (1 << attempts)))
+            .to_rfc3339_opts(SecondsFormat::Millis, true);
+        let changed=write!(self,"UPDATE outbox SET state='verifying',lease_until=? WHERE kind='mutation' AND target_id=? AND state='running'",[&due,id],"UPDATE outbox SET state='verifying',lease_until=$1 WHERE account_id=$2 AND kind='mutation' AND target_id=$3 AND state='running'",[&due,&self.account,id]);
+        if changed != 1 {
+            return Err(Error::Conflict);
+        }
         Ok(true)
     }
     async fn finish_mutation(
@@ -107,6 +161,16 @@ impl MailboxTransaction<'_> {
             "DELETE FROM provider_documents WHERE account_id=$1 AND key=$2",
             [&self.account, &restore]
         );
+        for prefix in ["mutation-verification:", "mutation-readback-attempts:"] {
+            let key = format!("{prefix}{}", operation.id);
+            write!(
+                self,
+                "DELETE FROM provider_documents WHERE key=?",
+                [&key],
+                "DELETE FROM provider_documents WHERE account_id=$1 AND key=$2",
+                [&self.account, &key]
+            );
+        }
         let key = format!("mutation-retry:{}", operation.id);
         write!(
             self,
@@ -137,9 +201,9 @@ impl AccountRepository {
     pub(crate) async fn rule_activity(&self) -> Result<Vec<RuleActivity>> {
         transaction!(self, tx, local, false, {
             let rows: Vec<(String, i64, i64)> = if local {
-                sqlx::query_as("SELECT e.rule_id,SUM(CASE WHEN e.state='queued' AND json_extract(o.document,'$.status')='pending' THEN 1 ELSE 0 END),SUM(CASE WHEN e.state='conflict' OR (e.state='queued' AND json_extract(o.document,'$.status')='failed') THEN 1 ELSE 0 END) FROM rule_executions e LEFT JOIN operations o ON o.id=e.operation_id WHERE e.state<>'cancelled' GROUP BY e.rule_id").fetch_all(&mut *tx).await?
+                sqlx::query_as("SELECT e.rule_id,SUM(CASE WHEN e.state='queued' AND json_extract(o.document,'$.status')='pending' THEN 1 ELSE 0 END),SUM(CASE WHEN e.state='conflict' OR (e.state='queued' AND json_extract(o.document,'$.status') IN ('failed','unconfirmed')) THEN 1 ELSE 0 END) FROM rule_executions e LEFT JOIN operations o ON o.id=e.operation_id WHERE e.state<>'cancelled' GROUP BY e.rule_id").fetch_all(&mut *tx).await?
             } else {
-                sqlx::query_as("SELECT e.rule_id,SUM(CASE WHEN e.state='queued' AND o.status='pending' THEN 1 ELSE 0 END),SUM(CASE WHEN e.state='conflict' OR (e.state='queued' AND o.status='failed') THEN 1 ELSE 0 END) FROM rule_executions e LEFT JOIN operations o ON o.account_id=e.account_id AND o.id=e.operation_id WHERE e.account_id=$1 AND e.state<>'cancelled' GROUP BY e.rule_id").bind(&self.account).fetch_all(&mut *tx).await?
+                sqlx::query_as("SELECT e.rule_id,SUM(CASE WHEN e.state='queued' AND o.status='pending' THEN 1 ELSE 0 END),SUM(CASE WHEN e.state='conflict' OR (e.state='queued' AND o.status IN ('failed','unconfirmed')) THEN 1 ELSE 0 END) FROM rule_executions e LEFT JOIN operations o ON o.account_id=e.account_id AND o.id=e.operation_id WHERE e.account_id=$1 AND e.state<>'cancelled' GROUP BY e.rule_id").bind(&self.account).fetch_all(&mut *tx).await?
             };
             rows.into_iter()
                 .map(|(rule_id, pending, failed)| {
@@ -155,9 +219,9 @@ impl AccountRepository {
     pub(crate) async fn rule_executions(&self) -> Result<Vec<RuleExecution>> {
         transaction!(self, tx, local, false, {
             let rows: Vec<(String, String, Option<String>, String)> = if local {
-                sqlx::query_as("SELECT e.rule_id,e.message_id,e.operation_id,CASE WHEN e.state='queued' THEN COALESCE(json_extract(o.document,'$.status'),'failed') ELSE e.state END FROM rule_executions e LEFT JOIN operations o ON o.id=e.operation_id WHERE e.state<>'cancelled' AND (e.state='conflict' OR json_extract(o.document,'$.status') IN ('pending','failed')) ORDER BY e.rowid DESC LIMIT 200").fetch_all(&mut *tx).await?
+                sqlx::query_as("SELECT e.rule_id,e.message_id,e.operation_id,CASE WHEN e.state='queued' THEN COALESCE(json_extract(o.document,'$.status'),'failed') ELSE e.state END FROM rule_executions e LEFT JOIN operations o ON o.id=e.operation_id WHERE e.state<>'cancelled' AND (e.state='conflict' OR json_extract(o.document,'$.status') IN ('pending','failed','unconfirmed')) ORDER BY e.rowid DESC LIMIT 200").fetch_all(&mut *tx).await?
             } else {
-                sqlx::query_as("SELECT e.rule_id,e.message_id,e.operation_id,CASE WHEN e.state='queued' THEN COALESCE(o.status,'failed') ELSE e.state END FROM rule_executions e LEFT JOIN operations o ON o.account_id=e.account_id AND o.id=e.operation_id WHERE e.account_id=$1 AND e.state<>'cancelled' AND (e.state='conflict' OR o.status IN ('pending','failed')) ORDER BY e.id DESC LIMIT 200").bind(&self.account).fetch_all(&mut *tx).await?
+                sqlx::query_as("SELECT e.rule_id,e.message_id,e.operation_id,CASE WHEN e.state='queued' THEN COALESCE(o.status,'failed') ELSE e.state END FROM rule_executions e LEFT JOIN operations o ON o.account_id=e.account_id AND o.id=e.operation_id WHERE e.account_id=$1 AND e.state<>'cancelled' AND (e.state='conflict' OR o.status IN ('pending','failed','unconfirmed')) ORDER BY e.id DESC LIMIT 200").bind(&self.account).fetch_all(&mut *tx).await?
             };
             Ok(rows
                 .into_iter()
@@ -181,6 +245,16 @@ impl AccountRepository {
     pub(crate) async fn retry_mutation(&self, id: &str) -> Result<bool> {
         scoped!(self, scope, true, { scope.retry_mutation(id).await })
     }
+    pub(crate) async fn begin_mutation_verification(&self, id: &str) -> Result<bool> {
+        scoped!(self, scope, true, {
+            scope.begin_mutation_verification(id).await
+        })
+    }
+    pub(crate) async fn defer_mutation_verification(&self, id: &str) -> Result<bool> {
+        scoped!(self, scope, true, {
+            scope.defer_mutation_verification(id).await
+        })
+    }
     pub(crate) async fn finish_mutation(
         &self,
         operation: Operation,
@@ -195,8 +269,23 @@ impl AccountRepository {
             let rows:Vec<String>=value!(scope,"SELECT operations.document FROM operations JOIN outbox ON outbox.target_id=operations.id WHERE outbox.kind='mutation' AND outbox.state='running'",[],"SELECT o.document FROM operations o JOIN outbox q ON q.account_id=o.account_id AND q.target_id=o.id WHERE o.account_id=$1 AND q.kind='mutation' AND q.state='running'",[&self.account],fetch_all);
             for raw in rows {
                 let mut operation: Operation = serde_json::from_str(&raw)?;
-                operation.status = OperationStatus::Failed;
-                scope.finish_mutation(operation, None).await?;
+                // A running write may already have reached the provider. Preserve
+                // its intent for read-only reconciliation; never return it to writes.
+                let key = format!("mutation-verification:{}", operation.id);
+                let context: Option<String> = value!(
+                    scope,
+                    "SELECT document FROM provider_documents WHERE key=?",
+                    [&key],
+                    "SELECT document FROM provider_documents WHERE account_id=$1 AND key=$2",
+                    [&self.account, &key],
+                    fetch_optional
+                );
+                if context.is_some() {
+                    write!(scope,"UPDATE outbox SET state='verifying' WHERE kind='mutation' AND target_id=? AND state='running'",[&operation.id],"UPDATE outbox SET state='verifying' WHERE account_id=$1 AND kind='mutation' AND target_id=$2 AND state='running'",[&self.account,&operation.id]);
+                } else {
+                    operation.status = OperationStatus::Unconfirmed;
+                    scope.finish_mutation(operation, None).await?;
+                }
             }
             Ok::<_, Error>(())
         })

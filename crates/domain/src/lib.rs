@@ -54,6 +54,7 @@ values!(FilingStatus {
 values!(OperationStatus {
     Pending,
     Applied,
+    Unconfirmed,
     Failed
 });
 values!(CoverageState {

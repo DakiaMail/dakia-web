@@ -703,6 +703,7 @@ impl ImapProvider {
         let spam = matches!(mutation, Mutation::Spam);
         let mut timing = mutation_timing::MutationTiming::new(self.config.timeout);
         let mut write_started = false;
+        let mut write_acknowledged = false;
         let result=self.bounded(async {
             let mut s=self.command().await?;
             timing.stage("select_reference");
@@ -715,6 +716,7 @@ impl ImapProvider {
                     write_started = true;
                     timing.write();
                     checked(&mut s,&format!("UID STORE {} {}FLAGS.SILENT ({flag})",r.uid,if v{"+"}else{"-"})).await?;
+                    write_acknowledged = true;
                     timing.acknowledged();None
                 }
                 Mutation::Archive if self.config.kind==ProviderKind::Gmail=>{
@@ -738,6 +740,7 @@ impl ImapProvider {
                     write_started = true;
                     timing.write();
                     checked(&mut s,&format!("UID STORE {} -X-GM-LABELS ({})",uid,quote("\\Inbox")?)).await?;
+                    write_acknowledged = true;
                     timing.acknowledged();
                     let remaining=fetches(&mut s,&uid.to_string(),"UID X-GM-MSGID X-GM-LABELS").await?;
                     if remaining.len()!=1 || remaining[0].uid!=Some(uid) || remaining[0].gmail_id!=Some(id) || !remaining[0].has_labels
@@ -767,13 +770,15 @@ impl ImapProvider {
                         write_started = true;
                     timing.write();
                         destination_reference=transfer(&mut s,r,&dest,if copy{"COPY"}else{"MOVE"}).await?;
-                        timing.acknowledged();
+                        write_acknowledged = true;
+                    timing.acknowledged();
                     }
                     else if has(&caps,"UIDPLUS") {
                         write_started = true;
                     timing.write();
                         destination_reference=transfer(&mut s,r,&dest,"COPY").await?;
-                        timing.acknowledged();
+                        write_acknowledged = true;
+                    timing.acknowledged();
                         timing.stage("move_cleanup");
                         // Once COPY succeeds any later failure is partial/uncertain,
                         // including an explicit STORE/EXPUNGE rejection. Do not copy twice.
@@ -803,7 +808,7 @@ impl ImapProvider {
             Ok(MutationResult {requires_rescan:destination.is_some(),destination,destination_reference})
         }).await;
         let result = result.map_err(|e| {
-            if write_started && e.kind == ErrorKind::Retryable {
+            if write_acknowledged || (write_started && e.kind == ErrorKind::Retryable) {
                 // Preserve the safe deadline/transport reason, but never replay.
                 ProviderError {
                     kind: ErrorKind::Uncertain,

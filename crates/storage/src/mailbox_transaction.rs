@@ -220,7 +220,7 @@ impl<'a> MailboxTransaction<'a> {
                 write!(self,"DELETE FROM provider_documents WHERE key GLOB 'snooze-restore:*' AND document=?",[&message.thread_id],"DELETE FROM provider_documents WHERE account_id=$1 AND key LIKE 'snooze-restore:%' AND document=$2",[&self.account,&message.thread_id]);
             }
             Change::Move { folder_id } if folder_id.eq_ignore_ascii_case("INBOX") => {
-                let queued:bool=value!(self,"SELECT EXISTS(SELECT 1 FROM outbox q JOIN operations o ON o.id=q.target_id WHERE q.kind='mutation' AND q.state IN ('pending','running') AND json_extract(o.document,'$.target_id')=?)",[&message.id],"SELECT EXISTS(SELECT 1 FROM outbox q JOIN operations o ON o.account_id=q.account_id AND o.id=q.target_id WHERE q.account_id=$1 AND q.kind='mutation' AND q.state IN ('pending','running') AND o.target_id=$2)",[&self.account,&message.id],fetch_one);
+                let queued:bool=value!(self,"SELECT EXISTS(SELECT 1 FROM outbox q JOIN operations o ON o.id=q.target_id WHERE q.kind='mutation' AND q.state IN ('pending','running','verifying') AND json_extract(o.document,'$.target_id')=?)",[&message.id],"SELECT EXISTS(SELECT 1 FROM outbox q JOIN operations o ON o.account_id=q.account_id AND o.id=q.target_id WHERE q.account_id=$1 AND q.kind='mutation' AND q.state IN ('pending','running','verifying') AND o.target_id=$2)",[&self.account,&message.id],fetch_one);
                 if !queued
                     && message
                         .folder_ids
@@ -364,7 +364,7 @@ impl<'a> MailboxTransaction<'a> {
             if !crate::rules::rule_matches(rule, message) {
                 continue;
             }
-            let conflict:bool=value!(self,"SELECT EXISTS(SELECT 1 FROM operations WHERE json_extract(document,'$.target_id')=? AND json_extract(document,'$.status') IN ('pending','failed') AND json_extract(document,'$.change.kind') IN ('archive','trash','spam','move') AND id NOT IN (SELECT operation_id FROM rule_executions WHERE state='cancelled' AND operation_id IS NOT NULL))",[&message.id],"SELECT EXISTS(SELECT 1 FROM operations WHERE account_id=$1 AND target_id=$2 AND status IN ('pending','failed') AND change_kind IN ('archive','trash','spam','move') AND id NOT IN (SELECT operation_id FROM rule_executions WHERE account_id=$1 AND state='cancelled' AND operation_id IS NOT NULL))",[&self.account,&message.id],fetch_one);
+            let conflict:bool=value!(self,"SELECT EXISTS(SELECT 1 FROM operations WHERE json_extract(document,'$.target_id')=? AND json_extract(document,'$.status') IN ('pending','failed','unconfirmed') AND json_extract(document,'$.change.kind') IN ('archive','trash','spam','move') AND id NOT IN (SELECT operation_id FROM rule_executions WHERE state='cancelled' AND operation_id IS NOT NULL))",[&message.id],"SELECT EXISTS(SELECT 1 FROM operations WHERE account_id=$1 AND target_id=$2 AND status IN ('pending','failed','unconfirmed') AND change_kind IN ('archive','trash','spam','move') AND id NOT IN (SELECT operation_id FROM rule_executions WHERE account_id=$1 AND state='cancelled' AND operation_id IS NOT NULL))",[&self.account,&message.id],fetch_one);
             let id = format!("rule:{}:{}", rule.id, message.id);
             let operation_id = (!conflict).then_some(&id);
             let state = if conflict { "conflict" } else { "queued" };

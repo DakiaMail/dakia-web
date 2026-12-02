@@ -21,7 +21,7 @@ async function tabToElement(page: Page, locator: Locator) {
 
 async function waitForAppliedActions(page: Page) {
   // The picker closes optimistically. Reload only after the action is acknowledged.
-  await expect.poll(() => page.evaluate(() => Object.entries(sessionStorage)
+  await expect.poll(() => page.evaluate(() => Object.entries(localStorage)
     .filter(([key]) => key.startsWith("dakia-pending-operations:"))
     .flatMap(([, value]) => JSON.parse(value)))).toEqual([]);
   await expect(page.getByRole("alert")).toHaveCount(0);

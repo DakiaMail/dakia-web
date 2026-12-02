@@ -210,7 +210,7 @@ export class LocalMailCache {
       if (message(data.message) && data.message.id === id && data.message.account_id === account && typeof data.html === "string" && typeof data.text === "string" && Array.isArray(data.attachments) && data.attachments.every(a => typeof a.id === "string" && typeof a.filename === "string" && typeof a.content_type === "string" && Number.isFinite(a.size_bytes)) && Array.isArray(data.reply_to) && data.reply_to.every(address) && Array.isArray(data.cc) && data.cc.every(address) && Array.isArray(data.references) && data.references.every(r => typeof r === "string")) { this.localBodies.add(bodyKey(account, id)); return data; }
     } catch { /* Use the network when local storage is unavailable. */ }
   }
-  async invalidateFolders(accounts: string[]) {
+  async invalidateFolders(accounts: string[], retainSnapshot = false) {
     for (const id of accounts) this.blockedFolders.set(id, (this.blockedFolders.get(id) || 0) + 1);
     const generation = ++this.generation;
     for (const [key, entry] of this.queued) if (entry.query[0] === "mail") this.queued.delete(key);
@@ -221,7 +221,10 @@ export class LocalMailCache {
       const epoch = ((await request(tx.objectStore("meta").get("epoch"))) || 0) + 1;
       tx.objectStore("meta").put(epoch, "epoch");
       const entries = await request(tx.objectStore("sizes").getAll()) as Entry[];
-      for (const entry of entries) if (entry.kind === "folder" && entry.accounts.some(id => accounts.includes(id))) {
+      // Durable pending intents mask the affected rows after authorization on
+      // reload. Keep the last snapshot for unaffected mail, while the epoch
+      // and blockedFolders fence still reject in-flight stale snapshot writes.
+      for (const entry of entries) if (!retainSnapshot && entry.kind === "folder" && entry.accounts.some(id => accounts.includes(id))) {
         tx.objectStore("entries").delete(entry.key); tx.objectStore("sizes").delete(entry.key);
       }
       await done;

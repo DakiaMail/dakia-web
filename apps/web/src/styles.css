@@ -1787,3 +1787,5 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 .inbox-sync-account > span { min-width: 0; overflow-wrap: anywhere; }
 .inbox-sync-account button { flex-shrink: 0; }
 .inbox-sync-account button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+
+.mail-action-pending { margin: 0; padding: 6px 16px; color: var(--color-secondary); font-size: 12px; flex-shrink: 0; }

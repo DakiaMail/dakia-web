@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { sanitizeMail, mailDocument } from "@dakia/mail-renderer";
 import { sanitizeAuthored } from "@dakia/mail-composer";
-import { api, OperationQueue, optimistic, key } from "./api";
+import { api, ApiFailure, OperationQueue, optimistic, key } from "./api";
 import { parseRecipients, splitQuoted } from "./Composer";
 import type { Message, Operation } from "@dakia/api-types";
 const m: Message = {
@@ -170,7 +170,7 @@ describe("mail state", () => {
   it("does not roll back a newer intent when an older operation fails", async () => {
     let count = 0;
     vi.spyOn(api, "operate").mockImplementation(async (op) => {
-      if (++count === 1) throw new Error("offline");
+      if (++count === 1) throw new ApiFailure(409, "conflict", "Rejected");
       return { ...op, status: "applied", revision: 5 };
     });
     const queue = new OperationQueue();

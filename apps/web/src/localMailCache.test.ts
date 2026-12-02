@@ -154,3 +154,13 @@ test("opening the new namespace discards the obsolete category cache", async () 
   expect((await indexedDB.databases()).some(db => db.name === "dakia-local-mail-v1")).toBe(false);
   await fresh.clear(); next.clear();
 });
+
+test("pending archive fences stale writes but retains the authorized last snapshot for unaffected mail", async () => {
+  await save();
+  await cache.invalidateFolders(accounts.map(a => a.id), true);
+  client.setQueryData(folder, { pages: [{ ...mail, rows: [] }], pageParams: [null] });
+  await cache.flush();
+  const fresh = new LocalMailCache(false), next = new QueryClient(); await auth(fresh, next);
+  expect(next.getQueryData(folder)).toMatchObject({ pages: [{ rows: mail.rows, counts_exact: false }] });
+  cache.resumeFolders(accounts.map(a => a.id)); await fresh.clear(); next.clear();
+});

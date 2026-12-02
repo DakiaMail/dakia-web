@@ -8,34 +8,51 @@ const message: Message = {
   category: null, category_status: "pending", revision: 4,
 };
 const op: Operation = { id: "pending", account_id: "one", target_id: "same", expected_revision: 4, change: { kind: "trash" }, status: "pending", revision: 0 };
-afterEach(() => { vi.restoreAllMocks(); sessionStorage.clear(); });
-it("retains uncertain IDs across queue restart, reads exact outcome without a second POST", async () => {
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); sessionStorage.clear(); });
+it("retains a lost acknowledgement and recovers using the exact ID without another POST", async () => {
+  vi.useFakeTimers();
   const queue = new OperationQueue(); queue.restore("user");
   const post = vi.spyOn(api, "operate").mockRejectedValue(new TypeError("lost response"));
-  await expect(queue.enqueue(message, { kind: "trash" }, () => {}, () => {})).rejects.toThrow("Refresh mail and check its current state before trying again");
-  const raw = sessionStorage.getItem("dakia-pending-operations:user")!;
-  expect(raw).not.toMatch(/Private subject|Private preview|fixture@example/);
-  const restored = new OperationQueue(); const pending = restored.restore("user");
-  expect(pending).toHaveLength(1);
   const get = vi.spyOn(api, "operationStatus").mockImplementation(async value => ({ ...value, status: "applied", revision: 6 }));
-  await restored.resume(pending[0]);
-  expect(post).toHaveBeenCalledTimes(1); expect(get).toHaveBeenCalledWith(pending[0]);
+  const invalidate = vi.fn();
+  const run = queue.enqueue(message, { kind: "archive" }, () => {}, invalidate);
+  await vi.advanceTimersByTimeAsync(0);
+  const raw = localStorage.getItem("dakia-pending-operations:user")!;
+  expect(raw).not.toMatch(/Private subject|Private preview|fixture@example/);
+  const [pending] = new OperationQueue().restore("user");
+  expect(pending).toBeDefined(); expect(invalidate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1000); await run;
+  expect(post).toHaveBeenCalledTimes(1); expect(get).toHaveBeenCalledWith(pending);
   expect(new OperationQueue().restore("user")).toEqual([]);
 });
-it("an offline outcome read retains the accepted ID and never automatically retries the mutation", async () => {
+it("offline outcome reads preserve optimistic state and retry reads quietly with backoff", async () => {
+  vi.useFakeTimers();
   const queue = new OperationQueue(); queue.restore("user");
   const post = vi.spyOn(api, "operate").mockImplementation(async value => ({ ...value, status: "pending", revision: 5 }));
-  vi.spyOn(api, "operationStatus").mockRejectedValue(new TypeError("offline"));
-  await expect(queue.enqueue(message, { kind: "trash" }, () => {}, () => {})).rejects.toThrow("Refresh mail and check its current state");
-  const restored = new OperationQueue(), pending = restored.restore("user");
-  expect(pending).toHaveLength(1);
-  vi.spyOn(api, "operationStatus").mockResolvedValue({ ...pending[0], status: "applied", revision: 6 });
-  await restored.resume(pending[0]);
+  const read = vi.spyOn(api, "operationStatus").mockRejectedValue(new TypeError("offline"));
+  const update = vi.fn(), invalidate = vi.fn();
+  const run = queue.enqueue(message, { kind: "archive" }, update, invalidate);
+  await vi.advanceTimersByTimeAsync(7000);
+  expect(update.mock.calls[0][1].folder_ids).toEqual([]);
+  expect(invalidate).not.toHaveBeenCalled();
+  expect(new OperationQueue().restore("user")).toHaveLength(1);
+  read.mockImplementation(async value => ({ ...value, status: "applied", revision: 6 }));
+  await vi.advanceTimersByTimeAsync(8000); await run;
   expect(post).toHaveBeenCalledTimes(1);
   expect(new OperationQueue().restore("user")).toEqual([]);
 });
+it("browser restart resumes a durable journal with only reads", async () => {
+  vi.useFakeTimers();
+  localStorage.setItem("dakia-pending-operations:user", JSON.stringify([op]));
+  const queue = new OperationQueue(), [restored] = queue.restore("user");
+  const post = vi.spyOn(api, "operate");
+  vi.spyOn(api, "operationStatus").mockResolvedValue({ ...op, status: "applied", revision: 6 });
+  const run = queue.resume(restored); await vi.advanceTimersByTimeAsync(1000); await run;
+  expect(post).not.toHaveBeenCalled();
+  expect(new OperationQueue().restore("user")).toEqual([]);
+});
 it("never leaks another user's pending targets", () => {
-  sessionStorage.setItem("dakia-pending-operations:first", JSON.stringify([op]));
+  localStorage.setItem("dakia-pending-operations:first", JSON.stringify([op]));
   expect(new OperationQueue().restore("second")).toEqual([]);
   expect(new OperationQueue().restore("first")).toEqual([op]);
 });
@@ -46,23 +63,27 @@ it("removes a definitive rejected request rather than reporting it pending after
   expect(new OperationQueue().restore("user")).toEqual([]);
 });
 it("reports interrupted durable failures and does not replay them", async () => {
-  sessionStorage.setItem("dakia-pending-operations:user", JSON.stringify([op]));
+  vi.useFakeTimers();
+  localStorage.setItem("dakia-pending-operations:user", JSON.stringify([op]));
   const queue = new OperationQueue(); queue.restore("user");
   const post = vi.spyOn(api, "operate");
   vi.spyOn(api, "operationStatus").mockResolvedValue({ ...op, status: "failed", revision: 6 });
-  await expect(queue.resume(op)).rejects.toThrow("Move to trash could not be verified");
+  const failure = expect(queue.resume(op)).rejects.toThrow("Move to trash could not be verified");
+  await vi.advanceTimersByTimeAsync(1000); await failure;
   expect(post).not.toHaveBeenCalled();
   expect(new OperationQueue().restore("user")).toEqual([]);
 });
 it("a lost pre-acceptance request is read back as missing, never submitted again", async () => {
+  vi.useFakeTimers();
   const queue = new OperationQueue(); queue.restore("user");
   const post = vi.spyOn(api, "operate");
   vi.spyOn(api, "operationStatus").mockRejectedValue(new ApiFailure(404, "not_found", "Operation not found"));
-  await expect(queue.resume(op)).rejects.toThrow("Operation not found");
+  const failure = expect(queue.resume(op)).rejects.toThrow("outcome is unknown");
+  await vi.advanceTimersByTimeAsync(1000); await failure;
   expect(post).not.toHaveBeenCalled();
 });
 it("corrupt or unavailable session storage does not prevent actual operations", async () => {
-  sessionStorage.setItem("dakia-pending-operations:user", "not json");
+  localStorage.setItem("dakia-pending-operations:user", "not json");
   const queue = new OperationQueue(); expect(queue.restore("user")).toEqual([]);
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
   vi.spyOn(api, "operate").mockImplementation(async value => ({ ...value, status: "applied", revision: 5 }));
@@ -87,7 +108,7 @@ it("persists a whole bulk journal once before starting bounded network submissio
   let release!: () => void;
   const gate = new Promise<void>(resolve => release = resolve);
   const post = vi.spyOn(api,"operate").mockImplementation(async value => {
-    expect(JSON.parse(sessionStorage.getItem("dakia-pending-operations:bulk")!)).toHaveLength(100);
+    expect(JSON.parse(localStorage.getItem("dakia-pending-operations:bulk")!)).toHaveLength(100);
     await gate;
     return {...value,status:"applied",revision:5};
   });
@@ -98,4 +119,28 @@ it("persists a whole bulk journal once before starting bounded network submissio
   post.mockImplementation(async value => {await gate;return {...value,status:"applied",revision:5};});
   release();await Promise.all(pending);
   expect(new OperationQueue().restore("bulk")).toEqual([]);
+});
+
+it("exhausted verification reports an ambiguous terminal outcome and removes the journal", async () => {
+  const queue = new OperationQueue(); queue.restore("user");
+  vi.spyOn(api, "operate").mockImplementation(async value => ({ ...value, status: "unconfirmed", revision: 6 }));
+  await expect(queue.enqueue(message, {kind:"archive"}, () => {}, () => {})).rejects.toThrow("may have completed");
+  expect(new OperationQueue().restore("user")).toEqual([]);
+});
+
+it("an old owner's delayed outcome cannot modify the next owner's journal or invalidate their mail", async () => {
+  vi.useFakeTimers();
+  const queue = new OperationQueue(); queue.restore("first");
+  vi.spyOn(api, "operate").mockImplementation(async value => ({ ...value, status: "pending", revision: 5 }));
+  let finish!: (value: Operation) => void;
+  const read = vi.spyOn(api, "operationStatus").mockImplementation(() => new Promise(resolve => finish = resolve));
+  const invalidate = vi.fn();
+  const run = queue.enqueue(message, {kind:"archive"}, () => {}, invalidate);
+  await vi.advanceTimersByTimeAsync(1000);
+  const [old] = new OperationQueue().restore("first");
+  expect(queue.restore("second")).toEqual([]);
+  finish({...old,status:"applied",revision:6}); await run;
+  expect(read).toHaveBeenCalledOnce(); expect(invalidate).not.toHaveBeenCalled();
+  expect(new OperationQueue().restore("second")).toEqual([]);
+  expect(new OperationQueue().restore("first")).toHaveLength(1);
 });

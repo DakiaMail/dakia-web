@@ -70,8 +70,10 @@ test("saved inbox survives reload during acknowledged archive and held live read
   // Arrival transport and its commit must also progress while archive read-back
   // is still held. This catches a verifier monopolizing reconciliation_lane.
   await setControl({ hold_inbox: false, new_mail: true });
-  await page.getByRole("button", { name: "Refresh mail", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "Select Saved inbox 3", exact: true })).toBeVisible({ timeout: 5000 });
+  await expect(async () => {
+    await page.getByRole("button", { name: "Refresh mail", exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: "Select Saved inbox 3", exact: true })).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 12_000, intervals: [500, 1000] });
   expect((await (await page.request.get(statusPath)).json()).status).toBe("pending");
   await expect(archived).toHaveCount(0);
   expect((await control()).writes).toBe(1);

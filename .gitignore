@@ -12,6 +12,7 @@
 /.worktrees/
 **/artifacts/
 **/playwright-report/
+/apps/web/output/
 **/__pycache__/
 /docs/screenshots/
 /docs/verification/

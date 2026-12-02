@@ -1773,3 +1773,17 @@ body {
 body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: none; }
 
 .thread-message-count { flex-shrink: 0; padding: 0 4px; border-radius: 3px; color: var(--color-secondary); background: var(--color-subtle); font-size: 10px; font-weight: 500; line-height: 15px; font-variant-numeric: tabular-nums; }
+
+.inbox-sync-status {
+  flex-shrink: 0;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.inbox-sync-account { display: flex; align-items: center; gap: 12px; }
+.inbox-sync-account + .inbox-sync-account { margin-top: 8px; }
+.inbox-sync-account > span { min-width: 0; overflow-wrap: anywhere; }
+.inbox-sync-account button { flex-shrink: 0; }
+.inbox-sync-account button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }

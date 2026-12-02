@@ -514,11 +514,12 @@ async fn old_scan_cannot_ingest_after_archive_completion_and_lanes_are_account_s
         let a = a.clone();
         tokio::spawn(async move { crate::mutations::tick(&app, &a).await })
     };
-    tokio::task::yield_now().await;
-    assert_eq!(provider.mutations.load(Ordering::SeqCst), 0);
+    // Read I/O no longer owns the commit lane. The archive can finish first;
+    // its persisted event invalidates the old page before any ingestion.
+    tokio::time::timeout(Duration::from_secs(1), worker).await.unwrap().unwrap().unwrap();
+    assert_eq!(provider.mutations.load(Ordering::SeqCst), 1);
     provider.release.notify_one();
-    scan.await.unwrap().unwrap();
-    worker.await.unwrap().unwrap();
+    assert_eq!(scan.await.unwrap().unwrap_err().1, "provider_observation_superseded");
     assert!(!app
         .store
         .message(&a, &page.rows[0].id)

@@ -139,7 +139,7 @@ pub(crate) async fn tick(
             if immutable { "true" } else { "false" },
         )
         .await?;
-    if arrivals(&app.mail, &app.store, a, graph, 60).await? {
+    if app.mail.poll_head(&app.store, a, "INBOX").await? {
         return Ok(true);
     }
     let folders = app.mail.folders(&app.store, a).await?;
@@ -330,7 +330,7 @@ pub(crate) async fn arrivals(
         state.until = now.to_rfc3339_opts(SecondsFormat::Secs, true);
     }
     let lane = runtime.reconciliation_lane(a).await;
-    let _guard = lane.lock().await;
+    let observed = store.event_cursor(a).await?;
     let _activity = runtime.begin_sync(a).await;
     let page = match graph
         .arrivals("INBOX", &state.since, &state.until, state.next.as_deref())
@@ -359,6 +359,10 @@ pub(crate) async fn arrivals(
             return Err(provider_error(e));
         }
     };
+    let _guard = lane.lock().await;
+    if store.event_cursor(a).await? != observed {
+        return Ok(false);
+    }
     // Establish notification bootstrap before ingesting any historical observations.
     store.record_incremental(a, "INBOX", &[], "{}").await?;
     let rows = runtime

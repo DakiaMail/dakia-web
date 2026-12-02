@@ -24,25 +24,31 @@ for (const width of [390, 1480]) {
     });
     await page.goto("/");
     const button = page.locator(".header-refresh");
+    const refresh = async () => {
+      if (width <= 600) {
+        await page.getByRole("button", { name: "Open navigation" }).click();
+        await page.locator(".sidebar-refresh").click();
+      } else await button.click();
+    };
     await expect(button).not.toHaveClass(/is-updating/);
     phase = "fresh";
-    await button.click();
+    await refresh();
     await expect(button).not.toHaveClass(/is-updating/);
     await expect(button).toHaveAccessibleDescription("Refresh mail");
     const afterFresh = searches;
     await page.clock.fastForward(12000);
     expect(searches).toBe(afterFresh);
-    await button.hover();
+    if (width > 600) await button.hover();
     await page.screenshot({ path: `../../docs/screenshots/sync/${width}-limited-fresh.png` });
     phase = "refreshing";
-    await button.click();
+    await refresh();
     await expect(button).not.toHaveClass(/is-updating/);
     phase = "error";
-    await button.click();
+    await refresh();
     await expect(button).toHaveClass(/has-error/);
     await expect(button).toHaveAccessibleDescription("Couldn’t update mail. Try refreshing again.");
     phase = "fresh";
-    await button.click();
+    await refresh();
     await expect(button).not.toHaveClass(/is-updating|has-error/);
     await expect(button).toHaveAccessibleDescription("Refresh mail");
   });

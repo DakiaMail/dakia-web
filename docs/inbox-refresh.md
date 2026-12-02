@@ -13,13 +13,15 @@ ingestion or checkpoint commit. Historical scans also recheck their scan
 generation. Superseded historical pages can retry within the existing finite
 scheduler budget and are not reported as provider outages.
 
-Mutation integration contract: persist the mutation outcome event while still
-holding `reconciliation_lane`. Existing mutation paths already do this. Keep
-this ordering if moving archive verification out of the commit lane. A refresh
-may fetch through its independent connection while verification is running, but
-its commit still waits for the lane and rejects any superseded observation.
-No archive result, provider verification, or row-action contract changes are
-required by this patch.
+Mutation integration contract: a separate account-local `mutation_lane` keeps
+provider writes and read-back in order. Resolve and persist the original
+verification scope while holding `reconciliation_lane`, release that commit lane
+for provider I/O, then reacquire it before applying the result to the latest
+message and persist the mutation outcome event before releasing it. Arrivals can
+fetch and commit while verification is running. Refresh observations whose
+captured event cursor predates a completed mutation are discarded before
+metadata or checkpoint persistence. Pending operation projections keep the
+archived row hidden until its exact-message outcome is established.
 
 The recent-body worker already gives new arrivals the next bounded batch while
 alternating historical work to prevent starvation. Independent arrival admission

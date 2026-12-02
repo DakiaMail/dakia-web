@@ -50,6 +50,7 @@ pub struct MailRuntime {
     providers: Arc<Mutex<HashMap<String, Arc<dyn p::MailProvider>>>>,
     conversations: Arc<Mutex<HashMap<String, ConversationSlot>>>,
     reconciliation: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    mutation_lanes: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     sync_lanes: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     head_lanes: Arc<Mutex<HashMap<(String, bool), HeadLane>>>,
     inbox_refreshes: Arc<Mutex<HashMap<String, InboxRefreshSlot>>>,
@@ -347,13 +348,23 @@ impl MailRuntime {
     ) -> Arc<Mutex<()>> {
         let mut lanes = self.content_lanes.lock().await;
         lanes.retain(|_, lane| lane.strong_count() > 0);
-        let lane = lanes.entry((a.id().into(), id.into(), foreground)).or_default();
+        let lane = lanes
+            .entry((a.id().into(), id.into(), foreground))
+            .or_default();
         if let Some(existing) = lane.upgrade() {
             return existing;
         }
         let new = Arc::new(Mutex::new(()));
         *lane = Arc::downgrade(&new);
         new
+    }
+    pub(crate) async fn mutation_lane(&self, a: &AuthorizedAccount) -> Arc<Mutex<()>> {
+        self.mutation_lanes
+            .lock()
+            .await
+            .entry(a.id().into())
+            .or_default()
+            .clone()
     }
     // Order mutation outcomes and metadata commits. Read I/O may run outside
     // this lane only with an event-cursor generation check before ingestion;
@@ -469,7 +480,10 @@ impl MailRuntime {
         let _guard = lane.lock().await;
         let mut providers = self.providers.lock().await;
         let account = store.reconnect(a, input).await?;
-        self.head_lanes.lock().await.retain(|(id, _), _| id != a.id());
+        self.head_lanes
+            .lock()
+            .await
+            .retain(|(id, _), _| id != a.id());
         if let Some(provider) = providers.remove(a.id()) {
             provider.retire();
         }
@@ -694,7 +708,10 @@ impl MailRuntime {
             .map_err(provider_error)?;
         let _guard = lane.lock().await;
         if store.event_cursor(a).await? != observed {
-            return Err(ApiFailure(StatusCode::CONFLICT, "provider_observation_superseded"));
+            return Err(ApiFailure(
+                StatusCode::CONFLICT,
+                "provider_observation_superseded",
+            ));
         }
         let rows = self
             .ingest_metadata(store, a, folder, page.uidvalidity, page.rows)
@@ -1007,7 +1024,8 @@ impl MailRuntime {
         a: &AuthorizedAccount,
         id: &str,
     ) -> Result<Vec<u8>> {
-        self.raw_with_priority(store, a, id, RECEIVED_MESSAGE_LIMIT, true).await
+        self.raw_with_priority(store, a, id, RECEIVED_MESSAGE_LIMIT, true)
+            .await
     }
     #[tracing::instrument(target = "dakia_server::diagnostics", skip_all, fields(account_key = crate::diagnostics::correlation(a.id()), message_key = crate::diagnostics::correlation(id), foreground))]
     async fn raw_with_priority(

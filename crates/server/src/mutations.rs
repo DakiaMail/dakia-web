@@ -31,9 +31,13 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> dakia_storage::Res
     tick_one(app, a).await.map(|_| ())
 }
 async fn tick_one(app: &App, a: &AuthorizedAccount) -> dakia_storage::Result<bool> {
+    // Provider writes and their read-backs retain one account-local order,
+    // independently of the short metadata commit lane used by arrival reads.
+    let mutation_lane = app.mail.mutation_lane(a).await;
+    let _mutation_guard = mutation_lane.lock().await;
     let lane = app.mail.reconciliation_lane(a).await;
     let waiting = std::time::Instant::now();
-    let _guard = lane.lock().await;
+    let mut commit_guard = Some(lane.clone().lock_owned().await);
     let lane_wait_ms = waiting.elapsed().as_millis() as u64;
     let Some(mut op) = app.store.claim_mutation(a).await? else {
         return Ok(false);
@@ -52,7 +56,11 @@ async fn tick_one(app: &App, a: &AuthorizedAccount) -> dakia_storage::Result<boo
         let mut folders = None;
         let mut safe_to_retry = false;
         let mut uncertain = false;
-        match apply(app, a, &op, &mut safe_to_retry, &mut uncertain).await {
+        let result = apply(app, a, &op, &mut safe_to_retry, &mut uncertain, &lane, &mut commit_guard).await;
+        if commit_guard.is_none() {
+            commit_guard = Some(lane.clone().lock_owned().await);
+        }
+        match result {
             Ok(f) => {
                 op.status = OperationStatus::Applied;
                 folders = Some(f);
@@ -255,6 +263,8 @@ async fn apply(
     op: &Operation,
     safe_to_retry: &mut bool,
     uncertain: &mut bool,
+    commit_lane: &std::sync::Arc<tokio::sync::Mutex<()>>,
+    commit_guard: &mut Option<tokio::sync::OwnedMutexGuard<()>>,
 ) -> dakia_storage::Result<Vec<String>> {
     let verification_key = format!("mutation-verification:{}", op.id);
     let saved = app.store.provider_document(a, &verification_key).await?;
@@ -351,6 +361,28 @@ async fn apply(
         );
         Error::Invalid
     })?;
+    let identity = if let Some((_, identity)) = saved {
+        identity
+    } else if let Some(id) = message.provider_id.strip_prefix("gmail:") {
+        p::Identity::Gmail {
+            account_id: a.id().into(),
+            message_id: id.parse().map_err(|_| Error::Invalid)?,
+        }
+    } else {
+        p::Identity::Imap(reference.clone())
+    };
+    // Save the original scope under the commit lane. Once it is durable, all
+    // provider I/O can yield metadata commits without admitting a second write.
+    if !recovering {
+        app.store
+            .put_provider_document(
+                a,
+                &verification_key,
+                &serde_json::to_string(&(reference.clone(), identity.clone()))?,
+            )
+            .await?;
+    }
+    drop(commit_guard.take());
     // Discover roles before the irreversible write, not after a successful
     // verified move where a failed LIST would discard the destination reference.
     let gmail_move_folders = if matches!(op.change, Change::Spam | Change::Trash)
@@ -365,27 +397,6 @@ async fn apply(
     } else {
         None
     };
-    let identity = if let Some((_, identity)) = saved {
-        identity
-    } else if let Some(id) = message.provider_id.strip_prefix("gmail:") {
-        p::Identity::Gmail {
-            account_id: a.id().into(),
-            message_id: id.parse().map_err(|_| Error::Invalid)?,
-        }
-    } else {
-        p::Identity::Imap(reference.clone())
-    };
-    // Persist the original verification scope before entering any provider write.
-    // A process crash after this point can only schedule read-only checks.
-    if !recovering {
-        app.store
-            .put_provider_document(
-                a,
-                &verification_key,
-                &serde_json::to_string(&(reference.clone(), identity.clone()))?,
-            )
-            .await?;
-    }
     let result = if recovering {
         *uncertain = true;
         provider
@@ -439,6 +450,10 @@ async fn apply(
             }
         }
     };
+    *commit_guard = Some(commit_lane.clone().lock_owned().await);
+    // Arrivals may have updated labels while provider I/O was in flight. Apply
+    // this operation to the latest record and retain the lane through its event.
+    message = app.store.message(a, &op.target_id).await?;
     if let Some(destination) = result.destination {
         message.folder_ids.retain(|f| f != &reference.folder);
         if let Some(folders) = gmail_move_folders {

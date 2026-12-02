@@ -57,8 +57,6 @@ pub async fn run(app: App) {
 }
 
 async fn head(app: &App, a: &AuthorizedAccount) {
-    let lane = app.mail.sync_lane(a).await;
-    let _guard = lane.lock().await;
     let result = app.mail.check_head(&app.store, a, "INBOX").await;
     match result {
         Ok(true) => {

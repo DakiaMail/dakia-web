@@ -6,6 +6,8 @@ mod head_sync_tests;
 mod idle_pipeline_tests;
 #[path = "scheduler_tests.rs"]
 mod scheduler_tests;
+#[path = "refresh_capacity_tests.rs"]
+mod refresh_capacity_tests;
 
 struct PagedProvider {
     base: Arc<InboxProvider>,
@@ -185,8 +187,8 @@ impl p::MailProvider for PagedProvider {
         mutation: p::Mutation,
     ) -> p::Result<p::MutationResult> {
         assert!(
-            matches!(mutation, p::Mutation::Seen(_)),
-            "only disposable read-intent test"
+            matches!(mutation, p::Mutation::Seen(_) | p::Mutation::Archive),
+            "only disposable read/archive tests"
         );
         self.mutations.fetch_add(1, Ordering::SeqCst);
         Ok(p::MutationResult {

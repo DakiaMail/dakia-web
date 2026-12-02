@@ -147,7 +147,7 @@ fn watermark(uid: u32) -> HeadCheckpoint {
 }
 
 #[tokio::test]
-async fn arrivals_mid_backfill_bursts_sparse_empty_max_and_epoch_reset_share_one_connection() {
+async fn arrivals_mid_backfill_bursts_sparse_empty_max_and_epoch_reset_use_two_bounded_connections() {
     let s = Server::new(200).await;
     let first = s
         .provider
@@ -210,7 +210,8 @@ async fn arrivals_mid_backfill_bursts_sparse_empty_max_and_epoch_reset_share_one
     assert_eq!(reset.checkpoint.uidvalidity, 18);
     assert_eq!(reset.checkpoint.uid, 2);
     assert_eq!(reset.rows.len(), 2);
-    assert_eq!(s.state.connections.load(Ordering::SeqCst), 1);
+    assert_eq!(s.state.connections.load(Ordering::SeqCst), 2,
+        "one background connection and one reusable arrival connection");
     assert_eq!(
         s.provider
             .scan("INBOX", &Search::default(), Some(&token), 50)

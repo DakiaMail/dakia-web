@@ -167,6 +167,8 @@ pub struct AccountProvider {
     smtp: SmtpProvider,
     folder_cache: Mutex<FolderCache>,
     scan_cache: Mutex<ScanCache>,
+    head_budget: Mutex<ScanCache>,
+    scan_dirty: std::sync::atomic::AtomicBool,
 }
 impl AccountProvider {
     /// Add an explicit trust root for private mail servers and disposable fixtures.
@@ -185,7 +187,15 @@ impl AccountProvider {
             stage = "scan_cache_wait", wait_ms = started.elapsed().as_millis() as u64,
             deadline_ms = self.imap.config.timeout.as_millis() as u64,
             acquired = result.is_ok(), "mail provider cache lane");
-        result.map_err(|_| error(ErrorKind::Retryable, "IMAP operation deadline exceeded"))
+        let mut cache =
+            result.map_err(|_| error(ErrorKind::Retryable, "IMAP operation deadline exceeded"))?;
+        if self
+            .scan_dirty
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            cache.clear();
+        }
+        Ok(cache)
     }
     pub fn with_oauth(mut self, source: std::sync::Arc<dyn AccessToken>) -> Self {
         self.imap.oauth = Some(source.clone());
@@ -202,6 +212,8 @@ impl AccountProvider {
             smtp: SmtpProvider::new(config, smtp_credentials)?,
             folder_cache: Mutex::new(None),
             scan_cache: Mutex::new(ScanCache::default()),
+            head_budget: Mutex::new(ScanCache::default()),
+            scan_dirty: std::sync::atomic::AtomicBool::new(false),
         })
     }
 }
@@ -322,17 +334,28 @@ impl MailProvider for AccountProvider {
     #[tracing::instrument(target = "dakia_server::provider_io", skip_all, fields(account_key = %crate::telemetry::key(&self.imap.config.account_id), request_key = %crate::telemetry::request_key(), folder_key = %crate::telemetry::key(folder), purpose = "arrival_check", request_kind = "head"))]
     async fn head(&self, folder: &str, after: Option<&HeadCheckpoint>) -> Result<HeadPage> {
         // Revalidate epoch on the wire even after a checkpoint-persistence crash.
-        self.lock_scan_cache("head")
-            .await?
-            .uncached(|| retry_read(|| self.imap.head(folder, after)))
-            .await
+        if folder.eq_ignore_ascii_case("INBOX") {
+            self.head_budget
+                .lock()
+                .await
+                .uncached(|| retry_read(|| self.imap.head(folder, after)))
+                .await
+        } else {
+            self.lock_scan_cache("head")
+                .await?
+                .uncached(|| retry_read(|| self.imap.head(folder, after)))
+                .await
+        }
     }
     #[tracing::instrument(target = "dakia_server::provider_io", skip_all, fields(account_key = %crate::telemetry::key(&self.imap.config.account_id), request_key = %crate::telemetry::request_key(), folder_key = %crate::telemetry::key(folder), purpose = "arrival_listener", request_kind = "wait_for_change"))]
     async fn wait_for_change(&self, folder: &str, max_wait: std::time::Duration) -> Result<bool> {
         tracing::info!(target: "dakia_server::provider_io", operation = "idle", "provider_io");
         let changed = self.imap.wait_for_change(folder, max_wait).await?;
         if changed {
-            self.scan_cache.lock().await.clear();
+            // Wake arrivals immediately even while archive verification owns
+            // the metadata cache. Its next checkout clears any in-flight page.
+            self.scan_dirty
+                .store(true, std::sync::atomic::Ordering::Release);
         }
         Ok(changed)
     }

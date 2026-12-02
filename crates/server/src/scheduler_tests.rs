@@ -172,9 +172,11 @@ async fn executor_stalled_account_does_not_block_other_account_or_request_head()
     let job = tokio::spawn(crate::executor::run(app.clone()));
     wait_pages(&slow, 1, 3).await;
     wait_pages(&fast, 3, 3).await; // Sent and INBOX each receive a head turn.
-    assert_eq!(fast.head_calls.load(Ordering::SeqCst), 2);
+    assert!((2..=3).contains(&fast.head_calls.load(Ordering::SeqCst)),
+        "both arrival folders run; a superseded observation may retry");
     assert_eq!(slow.visited.lock().await.len(), 1);
-    assert_eq!(fast.maximum.load(Ordering::SeqCst), 1);
+    assert!(fast.maximum.load(Ordering::SeqCst) <= 2,
+        "one arrival read and one historical worker per account");
     let lane = app.mail.sync_lane(&second).await;
     let guard = tokio::time::timeout(Duration::from_secs(1), lane.lock())
         .await

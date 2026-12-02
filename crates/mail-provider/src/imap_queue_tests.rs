@@ -453,3 +453,48 @@ async fn cancelled_handshake_keeps_cooldown_without_holding_connection_gate() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn arrival_connection_is_bounded_reused_and_independent_of_archive_backfill_and_reader() {
+    use crate::test_common::{command, credentials, imap_login, Fixture};
+    let f = Fixture::new().await;
+    let provider = ImapProvider::new(f.config(Security::Tls), credentials())
+        .unwrap()
+        .with_root(native_tls::Certificate::from_der(&f.cert).unwrap())
+        .unwrap();
+    let background = provider.lane.lock().await;
+    let reader = provider.read_lane.lock().await;
+    let idle = provider.idle_lane.lock().await;
+    let server = tokio::spawn(async move {
+        let mut wire = f.accept(false, false).await;
+        imap_login(&mut wire, false).await;
+        for _ in 0..2 {
+            command(
+                &mut wire,
+                "EXAMINE \"INBOX\"",
+                "* OK [UIDVALIDITY 17] epoch\r\n$TAG OK examined\r\n",
+            )
+            .await;
+            command(&mut wire, "UID SEARCH ALL", "* SEARCH\r\n$TAG OK found\r\n").await;
+        }
+        // This fixture accepts one socket and serves both heads on it.
+        // A per-request socket would leave the second read unserved.
+    });
+    for _ in 0..2 {
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), provider.head("INBOX", None))
+                .await
+                .unwrap()
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+    }
+    drop((background, reader, idle));
+    server.await.unwrap();
+    let arrival = provider.arrival_lane.lock().await;
+    assert!(arrival.is_some());
+    drop(arrival);
+    provider.retire();
+    assert!(provider.arrival_lane.lock().await.is_none());
+}

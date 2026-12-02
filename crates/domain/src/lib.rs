@@ -190,7 +190,15 @@ dto!(Operation {
     status: OperationStatus,
     revision: u32
 });
-dto!(InboxFreshness { last_scanned_at: Option<i64>, refreshing: bool });
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
+#[ts(export, export_to = "../../../packages/api-types/src/generated/")]
+pub struct InboxFreshness {
+    pub last_scanned_at: Option<i64>,
+    pub refreshing: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub last_successful_sync_at: Option<i64>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
 #[ts(export, export_to = "../../../packages/api-types/src/generated/")]
 pub struct AccountCoverage {

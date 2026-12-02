@@ -141,6 +141,12 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
         }
         let (scan, verified) = match app.mail.prepare_scan(&app.store, a, &folder).await {
             Ok(result) => result,
+            Err(error) if error.1 == "provider_observation_superseded" => {
+                // A concurrent arrival/mutation won the commit race. Retry
+                // within the existing finite worker budget, without an outage.
+                progressed = true;
+                break;
+            }
             Err(error) => {
                 // A failed cheap check must consume its turn too, rather than
                 // pinning the scheduler to a single failing folder.
@@ -200,6 +206,9 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
                 if folder.eq_ignore_ascii_case("INBOX") {
                     app.store.inbox_refresh_result(a, None).await?;
                 }
+            }
+            Err(error) if error.1 == "provider_observation_superseded" => {
+                progressed = true;
             }
             Err(error) => {
                 if folder.eq_ignore_ascii_case("INBOX") {

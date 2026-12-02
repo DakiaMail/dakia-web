@@ -91,3 +91,22 @@ async fn limited_scan_freshness_expiry_conflicts_errors_and_pruning_are_independ
     assert!(store.inbox_rows(&a, None, None).await.unwrap().is_empty());
     assert!(store.scan_state(&a, "INBOX").await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn successful_sync_time_survives_stale_status_and_restart_without_completing_history() {
+    let (dir, store, user, a, _) = fixture().await;
+    store.scan_state(&a, "INBOX").await.unwrap();
+    store.inbox_refresh_result(&a, None).await.unwrap();
+    let success = store.inbox_coverage(&a).await.unwrap();
+    let at = success.inbox.unwrap().last_successful_sync_at.unwrap();
+    assert_eq!(success.state, CoverageState::Pending);
+    store
+        .inbox_refresh_result(&a, Some("provider_unavailable"))
+        .await
+        .unwrap();
+    let reopened = Store::open(dir.path(), [31; 32]).await.unwrap();
+    let account = reopened.authorize(&user, a.id()).await.unwrap();
+    let stale = reopened.inbox_coverage(&account).await.unwrap();
+    assert_eq!(stale.state, CoverageState::Error);
+    assert_eq!(stale.inbox.unwrap().last_successful_sync_at, Some(at));
+}

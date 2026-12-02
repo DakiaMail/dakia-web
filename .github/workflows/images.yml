@@ -57,7 +57,7 @@ jobs:
       - run: cargo test --workspace --locked
       - run: npm test
       - run: npm run build
-      - run: npm run test:browser --workspace @dakia/web -- foreground-reads.spec.ts
+      - run: npm run test:browser --workspace @dakia/web -- foreground-reads.spec.ts calendar.spec.ts
         env:
           CHROME_PATH: /usr/bin/google-chrome
       - run: npm run test:browser --workspace @dakia/web -- --config playwright.personal-first.config.ts

@@ -1,9 +1,13 @@
 //! Production orchestration and SQLite with a controlled provider boundary.
 //! All addresses, bodies, accounts and failures are disposable fixtures.
 use super::*;
+#[path = "calendar_pipeline_tests.rs"]
+mod calendar_pipeline_tests;
 use dakia_mail_provider::MailProvider;
 #[path = "classification_pipeline_tests.rs"]
 mod classification_pipeline_tests;
+#[path = "foreground_content_tests.rs"]
+mod foreground_content_tests;
 #[path = "full_text_tests.rs"]
 mod full_text_tests;
 #[path = "rules_pipeline_tests.rs"]
@@ -14,8 +18,6 @@ mod search_preview_tests;
 mod sender_cleanup_pipeline_tests;
 #[path = "unsubscribe_pipeline_tests.rs"]
 mod unsubscribe_pipeline_tests;
-#[path = "foreground_content_tests.rs"]
-mod foreground_content_tests;
 
 struct Controlled {
     base: Arc<InboxProvider>,

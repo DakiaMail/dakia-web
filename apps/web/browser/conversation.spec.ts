@@ -234,7 +234,7 @@ for (const [name, width, height, dark] of [
     await page.keyboard.press("ArrowDown");
     const menu = page.getByRole("menu", { name: "Message actions", exact: true });
     await expect(menu.getByRole("menuitem", { name: "Reply", exact: true })).toBeFocused();
-    await expect(menu.getByRole("menuitem")).toHaveCount(3);
+    await expect(menu.getByRole("menuitem")).toHaveCount(4);
     await page.screenshot({ path: testInfo.outputPath(`${name}-menu.png`), fullPage: true });
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);

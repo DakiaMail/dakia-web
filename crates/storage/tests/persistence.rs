@@ -156,6 +156,7 @@ async fn operation_dedup_reordering_and_manual_category_survive_refresh() {
     let stable = s.message_id(&a, "gmail:12345").await.unwrap();
     assert_eq!(stable, s.message_id(&a, "gmail:12345").await.unwrap());
     let content = MessageContent {
+        calendar_sources: None,
         reply_to: vec![],
         detected_language: None,
         message_id: None,

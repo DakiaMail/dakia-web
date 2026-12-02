@@ -27,7 +27,9 @@
     "squire-rte": "2.4.10",
     "react": "19.1.1",
     "react-dom": "19.1.1",
-    "@dakia/ui": "file:../../packages/ui"
+    "@dakia/ui": "file:../../packages/ui",
+    "ical.js": "2.2.1",
+    "@js-temporal/polyfill": "0.5.1"
   },
   "devDependencies": {
     "@types/node": "22.19.0",

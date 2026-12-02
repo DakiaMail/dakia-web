@@ -14,6 +14,16 @@ Automated has filters for Transactions, Orders, Shipping, Invitations, Codes, Fl
 
 Use **More actions** in a message to correct Personal/Automated, remember or forget a sender preference for that mailbox, edit detected types, or change attention. An individual message correction takes priority over a sender preference. Classification runs on your server with local rules. Detection is best effort, especially outside English; see the [classification reference](personal-first-classification.md).
 
+## Email to calendar
+
+Open an individual message’s **More → Add to calendar**, or choose **Review** beside a clear **Event found** suggestion. Edit the title, dates, time zone, location, meeting link and description, then **Download ICS** or **Open in Google Calendar**. The draft has no guests and does not send invitations or RSVP. Opening Google Calendar sends the reviewed fields to Google; finish saving there. Dakia cannot confirm the save or check for existing events.
+
+Calendar MIME parts and `.ics` attachments are read with bounded local parsing. Equivalent copies are combined. Without a usable invite, English month-name dates with an explicit year or ISO dates, a colon-formatted time range, and a named IANA zone can prefill the draft from the visible body. Missing, relative or ambiguous dates need manual entry. DST gaps and repeated hours block export until corrected; no browser zone is assumed.
+
+Review source details when several events, conflicting times, revisions, cancellations or recurrence are present. **Source and original invite** retains the organizer’s original calendar file. Personal copies do not follow organizer updates. Recurring or cancelled invites require explicit confirmation to copy one occurrence; series rules are not silently copied. Dakia cannot establish which message is the latest invite across a mailbox. A stable export UID helps repeat imports, but calendar clients can still create duplicates.
+
+See [calendar behavior and validation](testing/email-to-calendar.md) for limits and verification coverage.
+
 ## Needs attention
 
 Important items can surface above every inbox tab, including when they are Automated. **Needs attention** in the sidebar gives them a separate view. Examples include verification codes, flight changes, and payment problems. Where Dakia finds useful details, copy a code or open a labelled link directly from the list.

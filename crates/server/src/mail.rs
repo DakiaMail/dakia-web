@@ -1083,6 +1083,14 @@ impl MailRuntime {
         let lane = self.content_lane(a, id, foreground).await;
         let _guard = lane.lock().await;
         if let Some(mut c) = store.cached_content(a, id).await? {
+            // Upgrade legacy calendar metadata from the already saved raw message.
+            if c.calendar_sources.is_none() {
+                if let Some(raw) = store.cached_raw(a, id).await? {
+                    c.calendar_sources = mail_parser::MessageParser::default()
+                        .parse(&raw)
+                        .map(|parsed| crate::calendar::sources(&raw, &parsed));
+                }
+            }
             // Re-evaluate legacy cached documents too, without fetching or mutating mail.
             c.detected_language = self.languages.detect(a.id(), id, &c.text, &c.html);
             return Ok(c);
@@ -1169,6 +1177,7 @@ impl MailRuntime {
             });
         }
         let mut content = MessageContent {
+            calendar_sources: Some(crate::calendar::sources(raw, &parsed)),
             reply_to: parsed
                 .reply_to()
                 .map(|v| {

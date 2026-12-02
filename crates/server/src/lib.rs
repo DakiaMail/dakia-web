@@ -1,3 +1,4 @@
+mod calendar;
 pub mod diagnostics;
 mod discovery;
 pub mod executor;

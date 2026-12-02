@@ -20,6 +20,12 @@ Recent folders and message bodies can remain saved in this browser. Signing out 
 
 Received HTML is sanitized and isolated. Remote images follow your per-browser privacy preferences and use the server's image proxy. Loading an image can still contact its sender's image host from your server, including tracking URLs. Following a link opens its destination and is subject to that site's privacy practices.
 
+## Calendar drafts
+
+Email-to-calendar detection uses bounded MIME data from the message already loaded on your Dakia server and deterministic parsing in your browser. It does not scan your mailbox, fetch calendar resources, call an external model, or connect a calendar account. Review drafts stay in memory and are discarded when closed. Existing message-cache rules still apply to calendar MIME data.
+
+Downloading a personal ICS file does not send data to a calendar provider. **Open in Google Calendar** transmits the reviewed event fields to Google when clicked. Generated personal copies contain no guests, organizer, invitation method, alarms or remote attachments. Downloading an **original invite** retains its original scheduling data, including any guests; opening/importing it in another app follows that app’s behavior. Dakia does not send RSVPs or invitations.
+
 ## Connections beyond your mail provider
 
 Google and Microsoft sign-in contact those providers when you connect or reconnect a mailbox. OIDC installations also contact their identity provider for Dakia login.

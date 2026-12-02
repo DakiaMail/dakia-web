@@ -275,9 +275,16 @@ dto!(ModelJob {
     status: JobStatus,
     deadline: String
 });
+dto!(CalendarSource {
+    text: String,
+    source: String
+});
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
 #[ts(export, export_to = "../../../packages/api-types/src/generated/")]
 pub struct MessageContent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub calendar_sources: Option<Vec<CalendarSource>>,
     pub message: Message,
     pub text: String,
     pub html: String,

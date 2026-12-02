@@ -1,5 +1,5 @@
 import { messageContent } from "./messageContent";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, CornerUpRight, FileText, MoreHorizontal, Reply, ReplyAll } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton } from "@dakia/ui";
@@ -9,6 +9,7 @@ import { KeyHint } from "./KeyboardHints";
 import { ErrorNotice } from "./ui";
 import { Translation } from "./Translation";
 import { MailDetails } from "./MailDetails";
+import { CalendarReview, CalendarSuggestion } from "./calendar/CalendarReview";
 import { Unsubscribe } from "./Unsubscribe";
 
 import type { ReplyMode } from "./reply";
@@ -104,6 +105,15 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
   const sender = self ? "You" : message.sender.name || message.sender.email || "Unknown sender";
   const region = useId();
   const [headersOpen, setHeadersOpen] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  const [calendar, setCalendar] = useState<MessageContent | null>(null);
+  async function reviewCalendar() {
+    setReplyError(null);
+    try {
+      const metadata = content.data || await client.fetchQuery(messageContent(message.account_id, message.id, client));
+      setCalendar({ ...metadata, message });
+    } catch (error) { setReplyError(error); }
+  }
   const [replyError, setReplyError] = useState<unknown>(null);
   async function reply(mode: ReplyMode) {
     setReplyError(null);
@@ -113,7 +123,7 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
     } catch (error) { setReplyError(error); }
   }
   const addresses = (values: Address[]) => values.map(a => a.name ? `${a.name} <${a.email}>` : a.email).join(", ");
-  return <section className={`conversation-message ${expanded ? "expanded" : "collapsed"}`} aria-label={`Message from ${sender}`}>
+  return <section ref={section} className={`conversation-message ${expanded ? "expanded" : "collapsed"}`} aria-label={`Message from ${sender}`}>
     <header className="conversation-summary">
       {expanded ? <>
         <span className="conversation-sender"><b dir="auto">{sender}</b></span>
@@ -128,9 +138,10 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
       </button>
       <div className="conversation-message-actions">
         <IconButton label="Reply" disabled={content.isFetching} onClick={() => void reply("reply")}><Reply size={16} /></IconButton>
-        <DropdownMenu label="Message actions" trigger={<IconButton label="More message actions" disabled={content.isFetching}><MoreHorizontal size={16} /></IconButton>}>
+        <DropdownMenu label="Message actions" trigger={<IconButton label="More message actions"><MoreHorizontal size={16} /></IconButton>}>
           <DropdownMenuItem label="Reply" icon={<Reply />} onClick={() => void reply("reply")} shortcutHint={message.id === props.selected.id ? <KeyHint keys="R" /> : undefined} />
           <DropdownMenuItem label="Reply all" icon={<ReplyAll />} onClick={() => void reply("all")} shortcutHint={message.id === props.selected.id ? <KeyHint keys="Shift+R" /> : undefined} />
+          <DropdownMenuItem label="Add to calendar" onClick={() => void reviewCalendar()} />
           <DropdownMenuItem label="Forward" icon={<CornerUpRight />} onClick={() => void reply("forward")} shortcutHint={message.id === props.selected.id ? <KeyHint keys="F" /> : undefined} />
         </DropdownMenu>
       </div>
@@ -158,10 +169,12 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
         : <div className="message-body-placeholder" role="status" aria-label="Loading message body"><span /><span /><span /></div>)}
       {expanded && content.data && <>
         <MailDetails message={message} reader />
+        <CalendarSuggestion content={content.data} onReview={() => void reviewCalendar()} />
         <Unsubscribe message={message} account={account} onDraft={props.onDraft} onCleanup={props.onCleanup} />
         <Translation message={message} html={content.data.html} text={content.data.text} detectedLanguage={content.data.detected_language} dark={props.dark} alwaysLoadImages={props.alwaysLoadImages} blockHiddenImages={props.blockHiddenImages} />
         <div className="attachments">{content.data.attachments.map(a => <a title={`Download ${a.filename}`} className="attachment" href={api.download(message.account_id, a.id)} key={a.id} download={a.filename}><FileText size={18} />{a.filename}<small>{Math.ceil(a.size_bytes / 1024)} KB</small></a>)}</div>
       </>}
     </div>
+    {calendar && <CalendarReview content={calendar} onClose={() => setCalendar(null)} restoreFocus={() => section.current?.querySelector<HTMLElement>('[aria-label="More message actions"]') || null} />}
   </section>;
 }

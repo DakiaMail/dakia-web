@@ -55,3 +55,5 @@ export type { SearchMatch } from './generated/SearchMatch';
 export type { SearchMetadata } from './generated/SearchMetadata';
 export type { SearchDegradation } from './generated/SearchDegradation';
 export type { SearchSupplement } from './generated/SearchSupplement';
+
+export type { CalendarSource } from './generated/CalendarSource';

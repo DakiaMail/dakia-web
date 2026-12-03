@@ -111,7 +111,10 @@ impl ImapProvider {
         let mut stage = "checkout";
         let result = self.bounded(async {
             let mut timing = timing::Timing::new();
-            let mut s = self.read_command().await?;
+            // A page also awaits local identity/reference lookups. Keep the
+            // stricter checkout here: a cancelled page (including a local
+            // deadline) discards the session and never retains partial state.
+            let mut s = self.command().await?;
             // Rediscover on the actual authenticated session, not the stored probe.
             stage = "capability";
             timing.stage(1);

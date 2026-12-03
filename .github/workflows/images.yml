@@ -57,6 +57,10 @@ jobs:
       - run: cargo test --workspace --locked
       - run: npm test
       - run: npm run build
+      - name: Check displayed email language and manual translation in Chrome
+        run: npm run test:browser --workspace @dakia/web -- --config playwright.translation.config.ts
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
       - name: Check optimistic archive and quiet inbox recovery
         run: npm run test:browser --workspace @dakia/web -- --config playwright.release.config.ts archive.spec.ts mutation-recovery.spec.ts bulk-archive-pending.spec.ts archive-settlement-cache.spec.ts inbox-readiness.spec.ts inbox-cache.spec.ts sync-freshness.spec.ts
         env:
@@ -77,6 +81,7 @@ jobs:
           name: classification-evidence
           path: |
             apps/web/artifacts/personal-first
+            apps/web/artifacts/translation
             apps/web/test-results
             apps/web/output/playwright
           retention-days: 7

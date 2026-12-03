@@ -33,7 +33,7 @@ it("offers only registered sources, normalized without an Estonian fallback", ()
   const client = new QueryClient();
   const ui = (detectedLanguage: string | null) => <QueryClientProvider client={client}><Translation message={messages[0]} html={content.html} text={content.text} dark={false} detectedLanguage={detectedLanguage} /></QueryClientProvider>;
   const view = render(ui(null));
-  for (const value of [null, "en", "en-US", "en_GB", "xx", "rus", ""]) {
+  for (const value of [null, "en", "en-US", "en_GB", "xx", "rus", "sr-Latn", "zh-Hant", ""]) {
     view.rerender(ui(value));
     expect(screen.queryByLabelText("Translate from")).toBeNull();
   }
@@ -150,4 +150,21 @@ it("aborts a discarded local translation and ignores completion in another accou
   view.rerender(ui("personal"));expect(signal.aborted).toBe(true);
   await act(async()=>{finish("<p>Discarded account translation</p>");});
   expect(screen.queryByTitle("Translated message")).toBeNull();expect(host).not.toHaveBeenCalled();client.clear();
+});
+
+for (const detectedLanguage of [null, "xx", "sr-Latn"]) it(`manual source selection translates locally with detection ${detectedLanguage}`, async () => {
+  policyFixture.mode = "device";
+  const host = vi.spyOn(extraApi, "translate");
+  const local = vi.spyOn(deviceTranslator, "translate").mockResolvedValue("<p>Synthetic translation</p>");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><Translation message={messages[0]} html={content.html} text={content.text} dark={false} detectedLanguage={detectedLanguage} manualRequest={1} /></QueryClientProvider>);
+  expect((screen.getByLabelText("Translate from") as HTMLSelectElement).value).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "Translate to English" }));
+  expect(local).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Translate from"), { target: { value: "de" } });
+  fireEvent.click(screen.getByRole("button", { name: "Translate to English" }));
+  await screen.findByRole("button", { name: "Show original" });
+  expect(local).toHaveBeenCalledWith(expect.any(String), "de", expect.any(String), true, expect.any(AbortSignal), expect.any(Function));
+  expect(host).not.toHaveBeenCalled();
+  client.clear();
 });

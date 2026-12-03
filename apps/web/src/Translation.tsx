@@ -18,13 +18,21 @@ type Props = {
   text: string;
   dark: boolean;
   detectedLanguage?: string | null;
+  manualRequest?: number;
   alwaysLoadImages?: boolean;
   blockHiddenImages?: boolean;
 };
 const languages = registry.models.filter(model => model.target === "en");
 function sourceLanguage(value?: string | null) {
-  const base = value?.trim().toLowerCase().split(/[-_]/)[0];
-  return languages.some(model => model.source === base) ? base! : null;
+  if (!value || !/^[a-z]{2}(?:-|$)/i.test(value)) return null;
+  try {
+    const tag = new Intl.Locale(value);
+    // A regional tag may use the base model. An explicit script must match
+    // that model's default script, rather than silently translating another script.
+    const model = languages.find(model => model.source === tag.language);
+    if (!model || tag.script && tag.script !== new Intl.Locale(model.registrySource).maximize().script) return null;
+    return model.source;
+  } catch { return null; }
 }
 export function Translation(props: Props) {
   // Reset before paint, including same-ID body revisions and account switches.
@@ -42,6 +50,7 @@ function TranslationBody({
   text,
   dark,
   source,
+  manualRequest = 0,
   alwaysLoadImages = true,
   blockHiddenImages = false,
 }: Props & { source: string | null }) {
@@ -53,6 +62,11 @@ function TranslationBody({
   const [download, setDownload] = useState<DownloadProgress | null>(null);
   useEffect(() => () => { controller.current?.abort(); controller.current = null; deviceTranslator.releaseOwner(owner); }, [owner]);
   useEffect(() => { controller.current?.abort(); controller.current = null; deviceTranslator.releaseOwner(owner); setDeviceResult(null); setJob(null); setShow(false); setBusy(false); setDownload(null); }, [policy.data?.mode, owner]);
+  const sourceSelect = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (manualRequest) requestAnimationFrame(() => sourceSelect.current?.focus());
+  }, [manualRequest]);
+  const controls = !!source || manualRequest > 0;
   const [language, setLanguage] = useState(source || "");
   const [job, setJob] = useState<ModelJob | null>(null);
   const [show, setShow] = useState(false);
@@ -119,7 +133,7 @@ function TranslationBody({
     requestAnimationFrame(() => translateButton.current?.focus());
   }
   async function translate() {
-    if (!source || !language || busy || !policy.data || current?.status === "pending" || current?.status === "running") return;
+    if (!language || busy || !policy.data || current?.status === "pending" || current?.status === "running") return;
     if (result) { setShow(!show); return; }
     const abort = new AbortController(); controller.current = abort;
     setBusy(true); setError(undefined);
@@ -155,7 +169,7 @@ function TranslationBody({
           setManuallyLoadImages(true);
           if (allowImages) void imageQuery.refetch();
         }}>{imageQuery.isFetching ? "Loading images…" : imageQuery.error || failedImages > 0 ? "Retry loading images" : "Load images"}</button>}
-        {source && <><select title="Translate from"
+        {controls && <><select ref={sourceSelect} title="Translate from"
           aria-label="Translate from"
           value={language}
           disabled={
@@ -170,13 +184,14 @@ function TranslationBody({
             setShow(false);
           }}
         >
+          <option value="" disabled>Select source language</option>
           {languages.map(({ source: value, sourceName: label }) => (
             <option key={value} value={value}>
               {label}
             </option>
           ))}
         </select>
-        <button ref={translateButton} aria-disabled={busy || !policy.data || current?.status === "pending" || current?.status === "running"} title={result ? show ? "Show original" : "Show translation" : "Translate to English"}
+        <button ref={translateButton} aria-disabled={!language || busy || !policy.data || current?.status === "pending" || current?.status === "running"} title={result ? show ? "Show original" : "Show translation" : "Translate to English"}
           onClick={() => void translate()}
         >
           <Languages size={15} />
@@ -194,7 +209,7 @@ function TranslationBody({
         <div className="translation-download-copy"><span role="status">{download.stage === "downloading" ? `Downloading ${languages.find(m => m.source === language)?.sourceName}` : download.stage === "preparing" ? "Preparing translation…" : "Translating…"}</span>{download.stage === "downloading" && <small>{formatBytes(download.downloaded)} of {formatBytes(download.total)}</small>}</div>
         <button aria-label="Cancel translation" onClick={cancel}>Cancel</button>
       </div>}
-      {policy.isError && source && <p role="alert">Could not load translation preferences. <button onClick={() => void policy.refetch()}>Retry</button></p>}
+      {policy.isError && controls && <p role="alert">Could not load translation preferences. <button onClick={() => void policy.refetch()}>Retry</button></p>}
       <ErrorNotice error={error || progress.error || translated.error} />
 
       {current && ["pending", "running"].includes(current.status) && (

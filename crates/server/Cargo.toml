@@ -37,6 +37,7 @@ scraper = { version = "0.24", default-features = false }
 roxmltree = "0.21"
 semver = "1"
 hickory-resolver = "0.24"
+language-tags = "0.3.2"
 
 [dev-dependencies]
 sqlx.workspace = true

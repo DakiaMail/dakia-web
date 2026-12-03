@@ -1,7 +1,7 @@
 import { messageContent } from "./messageContent";
 import { useEffect, useId, useState, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, CornerUpRight, FileText, MoreHorizontal, Reply, ReplyAll } from "lucide-react";
+import { ChevronDown, CornerUpRight, FileText, Languages, MoreHorizontal, Reply, ReplyAll } from "lucide-react";
 import { Button, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton } from "@dakia/ui";
 import type { Account, Address, Draft, Message, MessageContent } from "@dakia/api-types";
 import { api } from "./api";
@@ -106,6 +106,7 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
   const region = useId();
   const [headersOpen, setHeadersOpen] = useState(false);
   const section = useRef<HTMLElement>(null);
+  const [manualTranslation, setManualTranslation] = useState(0);
   const [calendar, setCalendar] = useState<MessageContent | null>(null);
   async function reviewCalendar() {
     setReplyError(null);
@@ -141,6 +142,7 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
         <DropdownMenu label="Message actions" trigger={<IconButton label="More message actions"><MoreHorizontal size={16} /></IconButton>}>
           <DropdownMenuItem label="Reply" icon={<Reply />} onClick={() => void reply("reply")} shortcutHint={message.id === props.selected.id ? <KeyHint keys="R" /> : undefined} />
           <DropdownMenuItem label="Reply all" icon={<ReplyAll />} onClick={() => void reply("all")} shortcutHint={message.id === props.selected.id ? <KeyHint keys="Shift+R" /> : undefined} />
+          <DropdownMenuItem label="Translate…" icon={<Languages />} onClick={() => { setUserExpanded(true); setManualTranslation(value => value + 1); }} />
           <DropdownMenuItem label="Add to calendar" onClick={() => void reviewCalendar()} />
           <DropdownMenuItem label="Forward" icon={<CornerUpRight />} onClick={() => void reply("forward")} shortcutHint={message.id === props.selected.id ? <KeyHint keys="F" /> : undefined} />
         </DropdownMenu>
@@ -171,7 +173,7 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
         <MailDetails message={message} reader />
         <CalendarSuggestion content={content.data} onReview={() => void reviewCalendar()} />
         <Unsubscribe message={message} account={account} onDraft={props.onDraft} onCleanup={props.onCleanup} />
-        <Translation message={message} html={content.data.html} text={content.data.text} detectedLanguage={content.data.detected_language} dark={props.dark} alwaysLoadImages={props.alwaysLoadImages} blockHiddenImages={props.blockHiddenImages} />
+        <Translation manualRequest={manualTranslation} message={message} html={content.data.html} text={content.data.text} detectedLanguage={content.data.detected_language} dark={props.dark} alwaysLoadImages={props.alwaysLoadImages} blockHiddenImages={props.blockHiddenImages} />
         <div className="attachments">{content.data.attachments.map(a => <a title={`Download ${a.filename}`} className="attachment" href={api.download(message.account_id, a.id)} key={a.id} download={a.filename}><FileText size={18} />{a.filename}<small>{Math.ceil(a.size_bytes / 1024)} KB</small></a>)}</div>
       </>}
     </div>

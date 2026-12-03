@@ -1110,16 +1110,24 @@ impl MailRuntime {
         let lane = self.content_lane(a, id, foreground).await;
         let _guard = lane.lock().await;
         if let Some(mut c) = store.cached_content(a, id).await? {
-            // Upgrade legacy calendar metadata from the already saved raw message.
+            // Upgrade legacy metadata from saved raw MIME only, never fetch it.
+            let raw = store.cached_raw(a, id).await?;
+            let parsed = raw
+                .as_deref()
+                .and_then(|raw| mail_parser::MessageParser::default().parse(raw));
             if c.calendar_sources.is_none() {
-                if let Some(raw) = store.cached_raw(a, id).await? {
-                    c.calendar_sources = mail_parser::MessageParser::default()
-                        .parse(&raw)
-                        .map(|parsed| crate::calendar::sources(&raw, &parsed));
-                }
+                c.calendar_sources = parsed
+                    .as_ref()
+                    .zip(raw.as_deref())
+                    .map(|(parsed, raw)| crate::calendar::sources(raw, parsed));
             }
+            let hint = parsed
+                .as_ref()
+                .and_then(|parsed| crate::language::mime_hint(parsed, !c.html.trim().is_empty()));
             // Re-evaluate legacy cached documents too, without fetching or mutating mail.
-            c.detected_language = self.languages.detect(a.id(), id, &c.text, &c.html);
+            c.detected_language =
+                self.languages
+                    .detect_with_hint(a.id(), id, &c.text, &c.html, hint.as_deref());
             return Ok(c);
         }
         let raw = self
@@ -1133,7 +1141,13 @@ impl MailRuntime {
             Some(self.content_lane(a, id, true).await.lock_owned().await)
         };
         if let Some(mut c) = store.cached_content(a, id).await? {
-            c.detected_language = self.languages.detect(a.id(), id, &c.text, &c.html);
+            let parsed = mail_parser::MessageParser::default().parse(&raw);
+            let hint = parsed
+                .as_ref()
+                .and_then(|parsed| crate::language::mime_hint(parsed, !c.html.trim().is_empty()));
+            c.detected_language =
+                self.languages
+                    .detect_with_hint(a.id(), id, &c.text, &c.html, hint.as_deref());
             return Ok(c);
         }
         self.cache_parsed_content(store, a, id, &raw).await
@@ -1242,9 +1256,14 @@ impl MailRuntime {
             attachments,
         };
 
-        content.detected_language = self
-            .languages
-            .detect(a.id(), id, &content.text, &content.html);
+        let hint = crate::language::mime_hint(&parsed, !content.html.trim().is_empty());
+        content.detected_language = self.languages.detect_with_hint(
+            a.id(),
+            id,
+            &content.text,
+            &content.html,
+            hint.as_deref(),
+        );
         crate::unsubscribe::remember(store, a, id, raw).await?;
         store
             .cache_reader_content(

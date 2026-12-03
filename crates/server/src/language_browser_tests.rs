@@ -17,6 +17,7 @@ async fn serve_translation_fixture(device: bool) {
     }
     let port = if device { 4346 } else { 4336 };
     let mut rows = Vec::new();
+    let mail = crate::mail::MailRuntime::default();
     for label in ["Work", "Personal"] {
         let input = serde_json::from_value(serde_json::json!({
             "email": format!("{}@example.invalid", label.to_lowercase()), "display_name": label, "provider": "imap",
@@ -36,6 +37,13 @@ async fn serve_translation_fixture(device: bool) {
                 "unread":false, "starred":false, "category":null, "category_status":"ready", "revision":1
             })).unwrap();
             let message = store.upsert_message(&a, message).await.unwrap();
+            if let Some(raw) = body.raw.as_deref() {
+                mail.cache_prefetched_body(&store, &a, &message.id, raw.as_bytes())
+                    .await
+                    .unwrap();
+                rows.push(message);
+                continue;
+            }
             let content: MessageContent = serde_json::from_value(serde_json::json!({
                 "message":message, "text":body.text, "html":body.html, "attachments":[], "detected_language":null,
                 "message_id":null, "references":[], "cc":[], "reply_to":[]
@@ -57,7 +65,7 @@ async fn serve_translation_fixture(device: bool) {
         .unwrap();
     let app = crate::App {
         store,
-        mail: crate::mail::MailRuntime::default(),
+        mail,
         config: Arc::new(crate::Config {
             origin: format!("http://127.0.0.1:{port}"),
             issuer: if device {

@@ -15,9 +15,14 @@ for (const width of [390, 1480]) {
         searches++;
         return route.fulfill({ json: { ...mail, pending: phase === "initial" || phase === "refreshing", coverage: accounts.map((a, i) => ({
           account_id: a.id, folder_ids: ["INBOX"],
-          state: phase === "error" && i === 0 ? "error" : phase === "initial" || phase === "refreshing" ? "pending" : i === 0 ? "partial" : "complete",
-          error: phase === "error" && i === 0 ? "provider_unavailable" : null,
-          inbox: { last_scanned_at: phase === "initial" ? null : 1793286000, refreshing: phase === "initial" || phase === "refreshing" },
+          state: phase === "history-error" && i === 0 ? "error" : phase === "initial" || phase === "refreshing" ? "pending" : i === 0 ? "partial" : "complete",
+          error: phase === "history-error" && i === 0 ? "provider_unavailable" : null,
+          inbox: {
+            last_scanned_at: phase === "initial" ? null : 1793286000,
+            last_successful_sync_at: phase === "initial" ? null : 1793286000,
+            refreshing: phase === "initial" || phase === "refreshing",
+            stale: phase === "arrival-stale" && i === 0,
+          },
         })) } });
       }
       return route.fulfill({ json: [] });
@@ -43,7 +48,11 @@ for (const width of [390, 1480]) {
     phase = "refreshing";
     await refresh();
     await expect(button).not.toHaveClass(/is-updating/);
-    phase = "error";
+    phase = "history-error";
+    await refresh();
+    await expect(button).not.toHaveClass(/has-error/);
+    await expect(button).toHaveAccessibleDescription("Refresh mail");
+    phase = "arrival-stale";
     await refresh();
     await expect(button).toHaveClass(/has-error/);
     await expect(button).toHaveAccessibleDescription("Couldn’t update mail. Try refreshing again.");

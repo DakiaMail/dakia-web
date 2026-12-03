@@ -206,3 +206,37 @@ async fn transient_head_failures_back_off_per_account_and_recover_without_advanc
     assert_eq!(provider.head_calls.load(Ordering::SeqCst), 2);
     assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn idle_hint_waits_for_inflight_head_instead_of_waiting_for_poll_cadence() {
+    let (_dir, app, _, a, provider) = paged(true).await;
+    provider.heads.store(true, Ordering::SeqCst);
+    let lane = app.mail.reconciliation_lane(&a).await;
+    let commit = lane.lock().await;
+    let first = tokio::spawn({
+        let (app, a) = (app.clone(), a.clone());
+        async move { app.mail.poll_head(&app.store, &a, "INBOX").await }
+    });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while provider.head_calls.load(Ordering::SeqCst) != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let mut second = tokio::spawn({
+        let (app, a) = (app.clone(), a.clone());
+        async move { app.mail.check_head_from_idle(&app.store, &a, "INBOX").await }
+    });
+    assert!(tokio::time::timeout(Duration::from_millis(50), &mut second)
+        .await
+        .is_err());
+    drop(commit);
+    assert!(first.await.unwrap().unwrap());
+    assert!(tokio::time::timeout(Duration::from_secs(2), second)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap());
+    assert_eq!(provider.head_calls.load(Ordering::SeqCst), 2);
+}

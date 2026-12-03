@@ -70,8 +70,20 @@ impl MailRuntime {
             .entry((a.id().into(), folder.eq_ignore_ascii_case("INBOX")))
             .or_default()
             .clone();
-        let Ok(mut account) = slot.try_lock() else {
-            return Ok(false);
+        let mut account = if interval == 0 {
+            // A real IDLE hint can occur after an in-flight poll observed the
+            // provider, so dropping it would defer fresh mail to fallback polling.
+            // There is only one listener per account; hold at most one waiter.
+            let Ok(account) = tokio::time::timeout(Duration::from_secs(22), slot.lock()).await
+            else {
+                return Ok(false);
+            };
+            account
+        } else {
+            let Ok(account) = slot.try_lock() else {
+                return Ok(false);
+            };
+            account
         };
         let retry = account.entry(folder.into()).or_default();
         if retry.retry_at.is_some_and(|at| at > Instant::now()) {
@@ -154,6 +166,10 @@ impl MailRuntime {
             // Never advance the watermark for discarded observations. Make the
             // same read eligible again after the short coalescing window.
             store.put_provider_document(a, &at_key, "0").await?;
+            tracing::info!(target: "dakia_server::provider_io",
+                operation = "arrival_observation_discarded",
+                inbox = folder.eq_ignore_ascii_case("INBOX"),
+                account_key = crate::diagnostics::correlation(a.id()), "provider_io");
             return Ok(false);
         }
         if page.checkpoint.account_id != a.id() || page.checkpoint.folder != folder {

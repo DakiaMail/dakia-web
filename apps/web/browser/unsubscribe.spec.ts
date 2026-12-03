@@ -57,6 +57,39 @@ for (const mobile of [false, true]) for (const dark of [false, true]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+for (const { width, dark, host } of [
+  { width: 390, dark: false, host: "substack.com" },
+  { width: 320, dark: true, host: "unsubscribe." + "a".repeat(55) + ".example.org" },
+  { width: 1480, dark: false, host: "substack.com" },
+  { width: 1480, dark: true, host: "substack.com" },
+]) {
+  test(`reader styles web unsubscribe beside sender metadata at ${width} ${dark ? "dark" : "light"}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(dark => localStorage.setItem("dakia-theme", dark ? "dark" : "light"), dark);
+    const url = `https://${host}/unsubscribe?token=synthetic`;
+    const mutations = await fixture(page, { kind: "web", url });
+    await open(page);
+    const article = page.getByRole("region", { name: "Message from Maya Chen" });
+    const trigger = article.getByRole("link", { name: `Unsubscribe ${host}` });
+    await expect(trigger).toHaveAttribute("href", url);
+    await expect(trigger).toHaveAttribute("target", "_blank");
+    await expect(trigger).toHaveAttribute("referrerpolicy", "no-referrer");
+    const sender = await article.locator(".conversation-sender").boundingBox();
+    const box = await trigger.boundingBox();
+    expect(sender).not.toBeNull();
+    expect(box).not.toBeNull();
+    expect(Math.abs(sender!.x - box!.x)).toBeLessThanOrEqual(1);
+    expect(box!.height).toBeGreaterThanOrEqual(width <= 600 ? 44 : 32);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    await expect(trigger).toHaveCSS("border-top-width", "1px");
+    await expect(trigger).toHaveCSS("text-decoration-line", "none");
+    await expect(trigger.locator(".unsubscribe-domain")).toHaveCSS("text-overflow", "ellipsis");
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
+    expect(mutations.filter(m => m.path.endsWith("/unsubscribe"))).toHaveLength(0);
+    await article.screenshot({ path: `artifacts/unsubscribe-reader-${width}-${dark ? "dark" : "light"}.png`, animations: "disabled" });
+  });
+}
 test("webpages require an explicit link; mailto sends directly without a composer", async ({ page }) => {
   const mutations = await fixture(page, { kind: "web", url: "https://newsletter.example.org/leave?token=fixture" });
   await open(page);

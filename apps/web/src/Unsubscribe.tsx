@@ -89,7 +89,7 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
     } finally { sending.current = false; setBusy(false); }
   };
   return <div className="unsubscribe">
-    {action?.kind === "web" ? <a href={action.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Unsubscribe <span>{new URL(action.url).hostname}</span></a> : <button title="Unsubscribe" ref={trigger} className="unsubscribe-trigger" disabled={busy} onClick={() => void confirm()}><MailMinus size={15} />Unsubscribe</button>}
+    {action?.kind === "web" ? <a className={lazy ? undefined : "unsubscribe-trigger"} href={action.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{!lazy && <MailMinus size={15} aria-hidden="true" />}Unsubscribe <span className="unsubscribe-domain">{new URL(action.url).hostname}</span></a> : <button title="Unsubscribe" ref={trigger} className="unsubscribe-trigger" disabled={busy} onClick={() => void confirm()}><MailMinus size={15} aria-hidden="true" />Unsubscribe</button>}
     {failure && !open && <><p role="alert" className="error">{failure}</p>{fallback && <button ref={fallbackTrigger} onClick={() => setOpen(true)}>Review unsubscribe page</button>}</>}
     {open && <Modal title={success ? "Unsubscribe request sent" : "Unsubscribe request"} onClose={close} restoreFocus={() => fallbackTrigger.current || trigger.current}>
       <div className="unsubscribe-content">

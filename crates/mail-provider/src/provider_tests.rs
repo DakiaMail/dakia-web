@@ -309,24 +309,30 @@ async fn idle_hint_bypasses_archive_cache_and_defers_cache_invalidation_to_next_
             "* CAPABILITY IMAP4rev1 IDLE\r\n$TAG OK caps\r\n",
         )
         .await;
+        command(
+            &mut wire,
+            "EXAMINE \"INBOX\"",
+            "* 0 EXISTS\r\n* OK [UIDVALIDITY 17] valid\r\n$TAG OK selected\r\n",
+        )
+        .await;
         for exists in 1..=2 {
-            command(
-                &mut wire,
-                "EXAMINE \"INBOX\"",
-                "* 0 EXISTS\r\n* OK [UIDVALIDITY 17] valid\r\n$TAG OK selected\r\n",
-            )
-            .await;
             let idle = line(&mut wire).await;
             let (tag, command) = idle.trim_end().split_once(' ').unwrap();
             assert_eq!(command, "IDLE");
-            reply(&mut wire, "+ idling\r\n* 1 FETCH (FLAGS (\\Seen))\r\n").await;
-            assert!(
-                tokio::time::timeout(Duration::from_millis(30), line(&mut wire))
-                    .await
-                    .is_err(),
-                "flag-only events must not wake the new-message head"
-            );
-            reply(&mut wire, &format!("* {exists} EXISTS\r\n")).await;
+            if exists == 1 {
+                reply(&mut wire, "+ idling\r\n* 1 FETCH (FLAGS (\\Seen))\r\n").await;
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(30), line(&mut wire))
+                        .await
+                        .is_err(),
+                    "flag-only events must not wake the new-message head"
+                );
+                reply(&mut wire, &format!("* {exists} EXISTS\r\n")).await;
+            } else {
+                // A notification during session renewal (before the
+                // continuation) must also trigger a durable head.
+                reply(&mut wire, "* 2 EXISTS\r\n+ idling\r\n").await;
+            }
             assert_eq!(line(&mut wire).await, "DONE\r\n");
             reply(&mut wire, &format!("{tag} OK done\r\n")).await;
         }

@@ -34,6 +34,7 @@ struct Connection {
     capabilities: Option<Vec<String>>,
     account_key: String,
     clean: bool,
+    idle_folder: Option<String>,
 }
 impl std::ops::Deref for Connection {
     type Target = Session<TlsStream<TcpStream>>;
@@ -281,6 +282,7 @@ impl ImapProvider {
                 capabilities: None,
                 account_key: crate::telemetry::key(&self.config.account_id),
                 clean: true,
+                idle_folder: None,
             })
     }
     async fn command(&self) -> Result<CommandLease<'_>> {
@@ -408,7 +410,7 @@ impl ImapProvider {
                 "IDLE wait must be positive and at most 28 minutes",
             ));
         }
-        let (mut lease, mut idle, caps, account_key) = self
+        let (mut lease, mut idle, caps, account_key, unsolicited) = self
             .bounded(async {
                 let mut lease = self.command_lane(&self.idle_lane, "listener", true, false).await?;
                 if !has(&capabilities(&mut lease).await?, "IDLE") {
@@ -418,18 +420,34 @@ impl ImapProvider {
                         "IDLE unsupported; use polling",
                     ));
                 }
-                select(&mut lease, folder, true).await?;
+                if lease.idle_folder.as_deref() != Some(folder) {
+                    select(&mut lease, folder, true).await?;
+                }
                 let Connection { session, capabilities, account_key, .. } =
                     lease.connection.take().unwrap();
+                let unsolicited = session.unsolicited_responses.clone();
                 let mut idle = session.idle();
                 idle.init().await.map_err(imap_error)?;
                 self.connection_backoff.recovered();
                 tracing::info!(target: "dakia_server::provider_io", operation = "idle_wait", account_key = %account_key, "provider_io");
-                Ok((lease, idle, capabilities, account_key))
+                Ok((lease, idle, capabilities, account_key, unsolicited))
             })
             .await?;
         let until = tokio::time::Instant::now() + max_wait;
         let changed = loop {
+            // The library forwards untagged responses arriving during DONE
+            // and before the next IDLE continuation into this channel. Don't
+            // lose an arrival in the short handoff between those commands.
+            let mut pending = false;
+            while let Ok(response) = unsolicited.try_recv() {
+                pending |= matches!(response, async_imap::types::UnsolicitedResponse::Exists(_));
+            }
+            if pending {
+                break true;
+            }
+            if tokio::time::Instant::now() >= until {
+                break false;
+            }
             let response = {
                 let (wait, _stop) = idle.wait_with_timeout(max_wait);
                 tokio::time::timeout_at(until, wait).await
@@ -465,6 +483,7 @@ impl ImapProvider {
             capabilities: caps,
             account_key,
             clean: true,
+            idle_folder: Some(folder.to_owned()),
         });
         lease.recycle();
         Ok(changed)

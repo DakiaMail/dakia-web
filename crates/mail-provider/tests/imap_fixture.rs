@@ -421,6 +421,7 @@ async fn stale_uidvalidity_stops_before_fetch() {
         p.fetch(&reference(), 1024).await.unwrap_err().kind,
         ErrorKind::StaleReference
     );
+    drop(p); // Complete EXAMINE stays reusable until provider retirement.
     server.await.unwrap();
 }
 #[tokio::test]

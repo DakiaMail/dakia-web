@@ -456,27 +456,36 @@ async fn arrival_connection_is_bounded_reused_and_independent_of_archive_backfil
     let server = tokio::spawn(async move {
         let mut wire = f.accept(false, false).await;
         imap_login(&mut wire, false).await;
-        for _ in 0..2 {
+        for (epoch, query) in [
+            (17, Some("UID SEARCH ALL")),
+            (17, None),
+            (18, Some("UID SEARCH ALL")),
+        ] {
             command(
                 &mut wire,
                 "EXAMINE \"INBOX\"",
-                "* OK [UIDVALIDITY 17] epoch\r\n$TAG OK examined\r\n",
+                &format!("* OK [UIDVALIDITY {epoch}] epoch\r\n* OK [UIDNEXT 1] next\r\n$TAG OK examined\r\n"),
             )
             .await;
-            command(&mut wire, "UID SEARCH ALL", "* SEARCH\r\n$TAG OK found\r\n").await;
+            if let Some(query) = query {
+                command(&mut wire, query, "* SEARCH\r\n$TAG OK found\r\n").await;
+            }
         }
-        // This fixture accepts one socket and serves both heads on it.
-        // A per-request socket would leave the second read unserved.
+        // There is no second accept: all three reads reuse this socket.
+        // On unchanged UIDVALIDITY the second read must skip UID SEARCH.
     });
-    for _ in 0..2 {
-        assert!(
-            tokio::time::timeout(Duration::from_secs(2), provider.head("INBOX", None))
-                .await
-                .unwrap()
-                .unwrap()
-                .rows
-                .is_empty()
-        );
+    let mut checkpoint = None;
+    for epoch in [17, 17, 18] {
+        let page = tokio::time::timeout(
+            Duration::from_secs(2),
+            provider.head("INBOX", checkpoint.as_ref()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(page.rows.is_empty());
+        assert_eq!(page.checkpoint.uidvalidity, epoch);
+        checkpoint = Some(page.checkpoint);
     }
     drop((background, reader, idle));
     server.await.unwrap();

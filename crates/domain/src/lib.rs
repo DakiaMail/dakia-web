@@ -194,7 +194,7 @@ dto!(Operation {
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
 #[ts(export, export_to = "../../../packages/api-types/src/generated/")]
 pub struct InboxFreshness {
-    /// New mail has not been confirmed through a sustained arrival-check outage.
+    // New mail has not been confirmed through a sustained arrival-check outage.
     #[serde(default)]
     pub stale: bool,
     pub last_scanned_at: Option<i64>,

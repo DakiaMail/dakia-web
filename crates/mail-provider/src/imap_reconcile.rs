@@ -61,7 +61,7 @@ impl ImapProvider {
         }
         let folder = quote(&checkpoint.folder)?;
         self.bounded(async {
-            let mut s = self.command().await?;
+            let mut s = self.read_command().await?;
             let caps = capabilities(&mut s).await?;
             if !has(&caps, "CONDSTORE") {
                 s.recycle();
@@ -111,6 +111,9 @@ impl ImapProvider {
         let mut stage = "checkout";
         let result = self.bounded(async {
             let mut timing = timing::Timing::new();
+            // A page also awaits local identity/reference lookups. Keep the
+            // stricter checkout here: a cancelled page (including a local
+            // deadline) discards the session and never retains partial state.
             let mut s = self.command().await?;
             // Rediscover on the actual authenticated session, not the stored probe.
             stage = "capability";

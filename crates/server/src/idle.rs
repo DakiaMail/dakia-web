@@ -7,6 +7,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::task::JoinHandle;
 
 const MAX_ACCOUNTS: usize = 32;
+const HINT_COALESCE: Duration = Duration::from_millis(500);
 const RENEW: Duration = Duration::from_secs(20 * 60);
 const DEBOUNCE: Duration = Duration::from_secs(5);
 
@@ -56,16 +57,11 @@ pub async fn run(app: App) {
     }
 }
 
-async fn head(app: &App, a: &AuthorizedAccount) {
-    let result = app.mail.check_head(&app.store, a, "INBOX").await;
-    match result {
-        Ok(true) => {
-            let _ = app.store.inbox_refresh_result(a, None).await;
-        }
-        Err(error) => {
-            let _ = app.store.inbox_refresh_result(a, Some(error.1)).await;
-        }
-        Ok(false) => {}
+async fn head(app: &App, a: &AuthorizedAccount, hint: bool) {
+    if hint {
+        let _ = app.mail.check_head_from_idle(&app.store, a, "INBOX").await;
+    } else {
+        let _ = app.mail.check_head(&app.store, a, "INBOX").await;
     }
 }
 
@@ -73,9 +69,26 @@ async fn listen(app: App, a: AuthorizedAccount, provider: Arc<dyn MailProvider>)
     let mut failures = 0;
     // Recover arrivals missed while offline. A head never finishes/prunes the
     // historical snapshot and initial history remains notification-suppressed.
-    head(&app, &a).await;
+    let mut hint = false;
+    let mut last_hint = None;
     loop {
-        let result = provider.wait_for_change("INBOX", RENEW).await;
+        // Re-enter IDLE while running the durable head on its reserved lane:
+        // the next arrival can be observed while the prior head is committing.
+        let (result, _) = tokio::join!(provider.wait_for_change("INBOX", RENEW), async {
+            let started = std::time::Instant::now();
+            if hint {
+                if let Some(last) = last_hint {
+                    tokio::time::sleep_until(last + HINT_COALESCE).await;
+                }
+                last_hint = Some(tokio::time::Instant::now());
+            }
+            head(&app, &a, hint).await;
+            if hint {
+                tracing::info!(target: "dakia_server::provider_io",
+                        operation = "idle_hint_head", elapsed_ms = started.elapsed().as_millis() as u64,
+                        account_key = crate::diagnostics::correlation(a.id()), "provider_io");
+            }
+        },);
         // Retirement intentionally interrupts IDLE with Authentication. Never
         // mark a newly reconnected account broken because its old socket ended.
         if !app
@@ -94,18 +107,22 @@ async fn listen(app: App, a: AuthorizedAccount, provider: Arc<dyn MailProvider>)
                 .await;
             return;
         };
-        // One bounded wake-up per burst, including duplicate EXISTS/FETCH
-        // hints. Delay also respects the shared head polling budget.
+        hint = matches!(result, Ok(true));
         tokio::time::sleep(delay).await;
-        head(&app, &a).await;
     }
 }
 
 fn retry_delay(result: &p::Result<bool>, failures: &mut u32) -> Option<Duration> {
     match result {
-        Ok(_) => {
+        Ok(changed) => {
             *failures = 0;
-            Some(DEBOUNCE)
+            // Deliver the first hint immediately. Subsequent bursts coalesce
+            // in the concurrent head while the listener is already armed.
+            Some(if *changed {
+                Duration::ZERO
+            } else {
+                Duration::from_secs(1)
+            })
         }
         Err(e) if e.kind == p::ErrorKind::Authentication => None,
         // Servers without IDLE use existing polling; recheck capabilities after
@@ -134,9 +151,12 @@ mod tests {
                     <= Duration::from_secs(300)
             );
         }
-        assert_eq!(retry_delay(&Ok(false), &mut failures), Some(DEBOUNCE));
+        assert_eq!(
+            retry_delay(&Ok(false), &mut failures),
+            Some(Duration::from_secs(1))
+        );
         assert_eq!(failures, 0);
-        assert_eq!(retry_delay(&Ok(true), &mut failures), Some(DEBOUNCE));
+        assert_eq!(retry_delay(&Ok(true), &mut failures), Some(Duration::ZERO));
         assert_eq!(
             retry_delay(
                 &Err(p::error(p::ErrorKind::Unsupported, "fixture")),

@@ -174,3 +174,34 @@ async fn idle_arrival_applies_block_without_a_push_job() {
     listener.abort();
     let _ = listener.await;
 }
+
+#[tokio::test]
+async fn two_idle_arrivals_commit_promptly_while_history_is_busy() {
+    let (_dir, app, _user, a, provider) = paged(false).await;
+    provider.heads.store(true, Ordering::SeqCst);
+    provider.idle_hints.store(true, Ordering::SeqCst);
+    let history = app.mail.sync_lane(&a).await;
+    let _busy_history = history.lock().await;
+    let listener = tokio::spawn(crate::idle::run(app.clone()));
+    for arrival in 0..=2 {
+        provider.arrival_uid.store(arrival, Ordering::SeqCst);
+        tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let checkpoint = app
+                    .store
+                    .provider_document(&a, "sync:head:INBOX")
+                    .await
+                    .unwrap()
+                    .and_then(|raw| serde_json::from_str::<p::HeadCheckpoint>(&raw).ok());
+                if checkpoint.is_some_and(|c| c.uid == 101 + arrival as u32) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("an Inbox arrival must bypass history and the regular polling interval");
+    }
+    listener.abort();
+    let _ = listener.await;
+}

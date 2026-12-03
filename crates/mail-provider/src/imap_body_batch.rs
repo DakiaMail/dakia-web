@@ -1,6 +1,6 @@
 //! Bounded read-only acquisition for small IMAP messages, including Gmail.
 use super::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 impl ImapProvider {
     pub async fn fetch_batch(
@@ -8,6 +8,23 @@ impl ImapProvider {
         references: &[MessageRef],
         max_bytes: u32,
     ) -> Result<Vec<Vec<u8>>> {
+        self.fetch_batch_available(references, max_bytes)
+            .await?
+            .into_iter()
+            .collect::<Option<_>>()
+            .ok_or_else(|| {
+                error(
+                    ErrorKind::Unsupported,
+                    "individual body verification required",
+                )
+            })
+    }
+
+    pub(crate) async fn fetch_batch_available(
+        &self,
+        references: &[MessageRef],
+        max_bytes: u32,
+    ) -> Result<Vec<Option<Vec<u8>>>> {
         if references.is_empty()
             || references.len() > 50
             || max_bytes == 0
@@ -28,7 +45,7 @@ impl ImapProvider {
             uids.push(r.uid);
         }
         self.bounded(async {
-            let mut s = self.command().await?;
+            let mut s = self.read_command().await?;
             if select(&mut s, &first.folder, true).await? != first.uidvalidity {
                 return Err(error(ErrorKind::StaleReference, "UIDVALIDITY changed"));
             }
@@ -38,67 +55,80 @@ impl ImapProvider {
                 .collect::<Vec<_>>()
                 .join(",");
             let mut sizes = HashMap::new();
+            let mut invalid = HashSet::new();
             for f in fetches(&mut s, &sequence, "UID RFC822.SIZE").await? {
                 let Some(uid) = f.uid.filter(|u| uids.contains(u)) else {
                     continue;
                 };
-                let size = f
-                    .size
-                    .ok_or_else(|| error(ErrorKind::Retryable, "message size unavailable"))?;
-                if sizes.insert(uid, size).is_some_and(|old| old != size) {
-                    return Err(error(ErrorKind::Retryable, "conflicting message sizes"));
+                match f.size {
+                    Some(size) if size <= max_bytes.min(65536) => {
+                        if sizes.insert(uid, size).is_some_and(|old| old != size) {
+                            invalid.insert(uid);
+                        }
+                    }
+                    _ => {
+                        invalid.insert(uid);
+                    }
                 }
             }
-            if sizes.len() != uids.len() {
-                return Err(error(ErrorKind::StaleReference, "message size unavailable"));
-            }
-            // A single wire command retains at most 50 * 65,537 literal bytes.
-            // Larger messages use the original individually bounded path.
-            if sizes.values().any(|size| *size > max_bytes.min(65536)) {
-                s.recycle();
-                return Err(error(
-                    ErrorKind::Unsupported,
-                    "large body requires individual fetch",
-                ));
-            }
+            // One oversized, missing or conflicting UID must not make all
+            // of its siblings repeat a SELECT and FETCH individually.
+            let mut bytes_remaining = max_bytes;
+            let requested: Vec<_> = uids
+                .iter()
+                .filter_map(|uid| {
+                    let size = sizes.get(uid).copied()?;
+                    if invalid.contains(uid) || size > bytes_remaining {
+                        return None;
+                    }
+                    bytes_remaining -= size;
+                    Some(*uid)
+                })
+                .collect();
             let mut bodies = HashMap::new();
-            for f in fetches(&mut s, &sequence, "UID BODY.PEEK[]<0.65537>").await? {
-                let Some(uid) = f.uid.filter(|u| uids.contains(u)) else {
-                    continue;
-                };
-                if !f.full_body || f.body_offset.unwrap_or(0) != 0 {
-                    return Err(error(
-                        ErrorKind::Retryable,
-                        "incomplete or conflicting message body",
-                    ));
+            if !requested.is_empty() {
+                let mut retained = 0u32;
+                let requested_sequence = requested
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                for f in fetches(&mut s, &requested_sequence, "UID BODY.PEEK[]<0.65537>").await? {
+                    let Some(uid) = f.uid.filter(|u| requested.contains(u)) else {
+                        continue;
+                    };
+                    if invalid.contains(&uid) {
+                        continue;
+                    }
+                    let body = f.body.filter(|body| {
+                        f.full_body
+                            && f.body_offset.unwrap_or(0) == 0
+                            && body.len() <= 65536
+                            && sizes
+                                .get(&uid)
+                                .is_some_and(|size| body.len() == *size as usize)
+                    });
+                    match body {
+                        Some(body) if bodies.get(&uid).is_some_and(|old| old == &body) => {}
+                        Some(body)
+                            if !bodies.contains_key(&uid)
+                                && retained + body.len() as u32 <= max_bytes =>
+                        {
+                            retained += body.len() as u32;
+                            bodies.insert(uid, body);
+                        }
+                        _ => {
+                            // Gmail's reported size may disagree with the
+                            // body. The individual path can verify its EOF.
+                            invalid.insert(uid);
+                            if let Some(old) = bodies.remove(&uid) {
+                                retained -= old.len() as u32;
+                            }
+                        }
+                    }
                 }
-                let body = f
-                    .body
-                    .ok_or_else(|| error(ErrorKind::StaleReference, "message body unavailable"))?;
-                if body.len() != sizes[&uid] as usize || body.len() > 65536 {
-                    // Gmail can disagree with RFC822.SIZE. Let the individual
-                    // path verify EOF rather than caching a possibly partial body.
-                    return Err(error(
-                        if self.config.kind == ProviderKind::Gmail {
-                            ErrorKind::Unsupported
-                        } else {
-                            ErrorKind::Retryable
-                        },
-                        "incomplete or conflicting message body",
-                    ));
-                }
-                if bodies.get(&uid).is_some_and(|old| old != &body) {
-                    return Err(error(
-                        ErrorKind::Retryable,
-                        "incomplete or conflicting message body",
-                    ));
-                }
-                bodies.insert(uid, body);
             }
-            if bodies.len() != uids.len() {
-                return Err(error(ErrorKind::StaleReference, "message body unavailable"));
-            }
-            let rows = uids.iter().map(|uid| bodies.remove(uid).unwrap()).collect();
+            let rows = uids.iter().map(|uid| bodies.remove(uid)).collect();
             s.recycle();
             Ok(rows)
         })

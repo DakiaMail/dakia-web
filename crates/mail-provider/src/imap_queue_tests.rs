@@ -17,14 +17,8 @@ async fn foreground_bodies_reuse_a_connection_independent_of_background_and_idle
         for uid in [9, 10] {
             command(
                 &mut w,
-                "SELECT \"INBOX\"",
+                "EXAMINE \"INBOX\"",
                 "* OK [UIDVALIDITY 17] valid\r\n$TAG OK selected\r\n",
-            )
-            .await;
-            command(
-                &mut w,
-                &format!("UID SEARCH UID {uid}"),
-                &format!("* SEARCH {uid}\r\n$TAG OK found\r\n"),
             )
             .await;
             command(
@@ -155,14 +149,8 @@ async fn cancelling_a_foreground_body_discards_its_stream_before_the_next_read()
             imap_login(&mut w, false).await;
             command(
                 &mut w,
-                "SELECT \"INBOX\"",
+                "EXAMINE \"INBOX\"",
                 "* OK [UIDVALIDITY 17] valid\r\n$TAG OK selected\r\n",
-            )
-            .await;
-            command(
-                &mut w,
-                "UID SEARCH UID 9",
-                "* SEARCH 9\r\n$TAG OK found\r\n",
             )
             .await;
             command(
@@ -468,27 +456,36 @@ async fn arrival_connection_is_bounded_reused_and_independent_of_archive_backfil
     let server = tokio::spawn(async move {
         let mut wire = f.accept(false, false).await;
         imap_login(&mut wire, false).await;
-        for _ in 0..2 {
+        for (epoch, query) in [
+            (17, Some("UID SEARCH ALL")),
+            (17, None),
+            (18, Some("UID SEARCH ALL")),
+        ] {
             command(
                 &mut wire,
                 "EXAMINE \"INBOX\"",
-                "* OK [UIDVALIDITY 17] epoch\r\n$TAG OK examined\r\n",
+                &format!("* OK [UIDVALIDITY {epoch}] epoch\r\n* OK [UIDNEXT 1] next\r\n$TAG OK examined\r\n"),
             )
             .await;
-            command(&mut wire, "UID SEARCH ALL", "* SEARCH\r\n$TAG OK found\r\n").await;
+            if let Some(query) = query {
+                command(&mut wire, query, "* SEARCH\r\n$TAG OK found\r\n").await;
+            }
         }
-        // This fixture accepts one socket and serves both heads on it.
-        // A per-request socket would leave the second read unserved.
+        // There is no second accept: all three reads reuse this socket.
+        // On unchanged UIDVALIDITY the second read must skip UID SEARCH.
     });
-    for _ in 0..2 {
-        assert!(
-            tokio::time::timeout(Duration::from_secs(2), provider.head("INBOX", None))
-                .await
-                .unwrap()
-                .unwrap()
-                .rows
-                .is_empty()
-        );
+    let mut checkpoint = None;
+    for epoch in [17, 17, 18] {
+        let page = tokio::time::timeout(
+            Duration::from_secs(2),
+            provider.head("INBOX", checkpoint.as_ref()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(page.rows.is_empty());
+        assert_eq!(page.checkpoint.uidvalidity, epoch);
+        checkpoint = Some(page.checkpoint);
     }
     drop((background, reader, idle));
     server.await.unwrap();
@@ -497,4 +494,51 @@ async fn arrival_connection_is_bounded_reused_and_independent_of_archive_backfil
     drop(arrival);
     provider.retire();
     assert!(provider.arrival_lane.lock().await.is_none());
+}
+
+#[tokio::test]
+async fn stale_and_inexact_bodies_do_not_discard_clean_sessions_or_good_batch_siblings() {
+    use crate::test_common::{command, credentials, imap_login, Fixture};
+    let f = Fixture::new().await;
+    let provider = ImapProvider::new(f.config(Security::Tls), credentials())
+        .unwrap()
+        .with_root(native_tls::Certificate::from_der(&f.cert).unwrap())
+        .unwrap();
+    let task = tokio::spawn(async move {
+        let mut wire = f.accept(false, false).await;
+        imap_login(&mut wire, false).await;
+        for epoch in [18, 17] {
+            command(
+                &mut wire,
+                "EXAMINE \"INBOX\"",
+                &format!("* OK [UIDVALIDITY {epoch}] valid\r\n$TAG OK examined\r\n"),
+            )
+            .await;
+        }
+        command(&mut wire, "UID FETCH 9,10,11,12 (UID RFC822.SIZE)",
+            "* 1 FETCH (UID 9 RFC822.SIZE 3)\r\n* 2 FETCH (UID 10 RFC822.SIZE 70000)\r\n* 3 FETCH (UID 11 RFC822.SIZE 4)\r\n$TAG OK sizes\r\n").await;
+        command(&mut wire, "UID FETCH 9,11 (UID BODY.PEEK[]<0.65537>)",
+            "* 1 FETCH (UID 9 BODY[]<0> {3}\r\none)\r\n* 3 FETCH (UID 11 BODY[]<0> {2}\r\nno)\r\n$TAG OK bodies\r\n").await;
+    });
+    let refs: Vec<_> = (9..=12)
+        .map(|uid| MessageRef {
+            graph_id: None,
+            account_id: "fixture-account".into(),
+            folder: "INBOX".into(),
+            uidvalidity: 17,
+            uid,
+        })
+        .collect();
+    assert_eq!(
+        provider.fetch(&refs[0], 1024).await.unwrap_err().kind,
+        ErrorKind::StaleReference
+    );
+    assert_eq!(
+        provider
+            .fetch_batch_available(&refs, 4 * 1024 * 1024)
+            .await
+            .unwrap(),
+        vec![Some(b"one".to_vec()), None, None, None]
+    );
+    task.await.unwrap();
 }

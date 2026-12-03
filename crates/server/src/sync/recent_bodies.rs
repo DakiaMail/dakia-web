@@ -99,17 +99,33 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
     let mut prefetched: Vec<Option<Vec<u8>>> = vec![None; rows.len()];
     // Group by IMAP folder/UIDVALIDITY (or Graph account), preserving a
     // one-to-one correspondence with the ordered, verified batch results.
+    let mut transport_interrupted = false;
     for group in groups.into_values().filter(|g| g.len() >= 2) {
         if started.elapsed() >= Duration::from_secs(2) {
             break;
         }
         let refs: Vec<_> = group.iter().map(|(_, r)| r.clone()).collect();
-        if let Ok(bodies) = provider.fetch_batch(&refs, BATCH_BYTES).await {
-            if bodies.len() == group.len() {
+        match provider.fetch_batch_available(&refs, BATCH_BYTES).await {
+            Ok(bodies) if bodies.len() == group.len() => {
+                tracing::info!(target: "dakia_server::provider_io", operation = "recent_body_batch",
+                    requested = refs.len(), fetched = bodies.iter().flatten().count(), "provider_io");
                 for ((i, _), body) in group.into_iter().zip(bodies) {
-                    prefetched[i] = Some(body);
+                    prefetched[i] = body;
                 }
             }
+            Err(error)
+                if matches!(
+                    error.kind,
+                    p::ErrorKind::Retryable | p::ErrorKind::Authentication
+                ) =>
+            {
+                // A failed wire turn has no verified partial data. Keep its
+                // rows pending, rather than immediately opening more sockets
+                // to retry each of them individually.
+                transport_interrupted = true;
+                break;
+            }
+            _ => {}
         }
     }
     let mut stored = false;
@@ -122,7 +138,10 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
             app.mail
                 .cache_prefetched_body(&app.store, a, &message.id, &body)
                 .await
-        } else if singles < 4 && (singles == 0 || started.elapsed() < Duration::from_secs(2)) {
+        } else if !transport_interrupted
+            && singles < 4
+            && (singles == 0 || started.elapsed() < Duration::from_secs(2))
+        {
             // Continue past unavailable/oversized mail; retry on the next
             // sweep. Use the normal path for Gmail's alternate references.
             singles += 1;
@@ -149,7 +168,13 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
     }
     state.historical_next = prioritizing;
     // Back off after failures rather than keeping provider recovery busy.
-    state.due = if stored { 0 } else { now.timestamp() + 5 };
+    state.due = if transport_interrupted {
+        now.timestamp() + 30
+    } else if stored {
+        0
+    } else {
+        now.timestamp() + 5
+    };
     save(app, a, &state).await?;
     Ok(stored)
 }

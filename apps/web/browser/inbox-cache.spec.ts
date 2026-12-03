@@ -26,22 +26,29 @@ test("saved inbox renders while refresh is pending, then settles without a diagn
   await expect.poll(() => searches).toBe(2);
 });
 
-for (const state of ["pending", "error"] as const) {
+for (const state of ["pending", "history-error", "arrival-stale"] as const) {
   test(`empty ${state} inbox never claims all caught up`, async ({ page }) => {
     await page.route("**/api/**", route => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/session") return route.fulfill({ json: { user_id: "fixture", csrf_token: "fixture" } });
       if (path === "/api/accounts") return route.fulfill({ json: accounts });
       if (path !== "/api/search" && !path.endsWith("/messages")) return route.fulfill({ json: [] });
-      return route.fulfill({ json: { ...mail, rows: [], pending: state === "pending", coverage: mail.coverage.map(c => ({ ...c, state, error: state === "error" ? "provider_unavailable" : null })) } });
+      return route.fulfill({ json: { ...mail, rows: [], pending: state === "pending", coverage: mail.coverage.map(c => ({
+        ...c,
+        state: state === "pending" ? "pending" : "error",
+        error: state === "history-error" ? "provider_unavailable" : null,
+        inbox: { last_scanned_at: null, last_successful_sync_at: null, refreshing: true, stale: state === "arrival-stale" },
+      })) } });
     });
     await page.goto("/");
     await expect(page.getByText("Checking for mail…", { exact: true })).toBeVisible();
     await expect(page.getByText("All caught up", { exact: true })).toHaveCount(0);
-    await expect(page.locator(".header-refresh-control [role=status]")).toHaveText(state === "pending" ? "Refresh mail" : "Couldn’t update mail. Try refreshing again.");
-    if (state === "error") {
+    await expect(page.locator(".header-refresh-control [role=status]")).toHaveText(state === "arrival-stale" ? "Couldn’t update mail. Try refreshing again." : "Refresh mail");
+    if (state === "arrival-stale") {
       await expect(page.getByRole("status", { name: "Inbox sync status" })).toContainText("Showing saved mail.");
-      await expect(page.getByRole("alert")).toHaveCount(0);
+    } else {
+      await expect(page.getByRole("status", { name: "Inbox sync status" })).toHaveCount(0);
     }
+    await expect(page.getByRole("alert")).toHaveCount(0);
   });
 }

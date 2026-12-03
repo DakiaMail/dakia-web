@@ -111,6 +111,17 @@ pub trait MailProvider: Send + Sync {
     ) -> Result<Vec<Vec<u8>>> {
         Err(error(ErrorKind::Unsupported, "body batching unsupported"))
     }
+    /// Return independently validated bodies; absent entries use the single
+    /// read path. Providers without partial support retain their old batch.
+    async fn fetch_batch_available(
+        &self,
+        references: &[MessageRef],
+        max_bytes: u32,
+    ) -> Result<Vec<Option<Vec<u8>>>> {
+        self.fetch_batch(references, max_bytes)
+            .await
+            .map(|bodies| bodies.into_iter().map(Some).collect())
+    }
     /// Bounded, read-only stable Gmail identity discovery. Not a text search.
     async fn resolve_gmail_message(
         &self,
@@ -362,6 +373,14 @@ impl MailProvider for AccountProvider {
     #[tracing::instrument(target = "dakia_server::provider_io", skip_all, fields(account_key = %crate::telemetry::key(&self.imap.config.account_id), request_key = %crate::telemetry::request_key(), request_kind = "fetch"))]
     async fn fetch_batch(&self, references: &[MessageRef], max_bytes: u32) -> Result<Vec<Vec<u8>>> {
         self.imap.fetch_batch(references, max_bytes).await
+    }
+    #[tracing::instrument(target = "dakia_server::provider_io", skip_all, fields(account_key = %crate::telemetry::key(&self.imap.config.account_id), request_key = %crate::telemetry::request_key(), request_kind = "fetch_batch"))]
+    async fn fetch_batch_available(
+        &self,
+        references: &[MessageRef],
+        max_bytes: u32,
+    ) -> Result<Vec<Option<Vec<u8>>>> {
+        self.imap.fetch_batch_available(references, max_bytes).await
     }
     async fn fetch(&self, reference: &MessageRef, max_bytes: u32) -> Result<Vec<u8>> {
         tracing::info!(target: "dakia_server::provider_io", operation = "fetch", "provider_io");

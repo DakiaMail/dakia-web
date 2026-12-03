@@ -8,6 +8,24 @@ pub(crate) const INBOX_PREDICATE: &str = r#"AND instr(upper(json_extract(m.docum
 
 pub(crate) const ATTENTION_PREDICATE: &str = "AND (json_extract(m.document,'$.classification.attention_override')=1 OR json_array_length(m.document,'$.classification.attention')>0)";
 
+// Do not seed this from the legacy last-sync timestamp: historical scans also
+// used to update it. Keep failures and successful arrival observations together.
+pub(crate) const ARRIVAL_HEALTH: &str = "inbox:arrival-health";
+const ARRIVAL_GRACE_SECONDS: i64 = 120;
+
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+pub(crate) struct ArrivalHealth {
+    pub(crate) last_success: Option<i64>,
+    pub(crate) failed_since: Option<i64>,
+}
+
+impl ArrivalHealth {
+    pub(crate) fn stale(&self, now: i64) -> bool {
+        self.failed_since
+            .is_some_and(|at| now.saturating_sub(at) >= ARRIVAL_GRACE_SECONDS)
+    }
+}
+
 impl Store {
     /// Current account-local projection, with date keysets and current intent.
     pub async fn inbox_rows(
@@ -42,7 +60,7 @@ impl Store {
             .seed_inbox_memberships()
             .await
     }
-    pub async fn inbox_refresh_result(
+    pub async fn inbox_scan_result(
         &self,
         a: &AuthorizedAccount,
         error: Option<&str>,
@@ -52,16 +70,20 @@ impl Store {
                 .put_provider_document(a, "inbox:refresh-error", error)
                 .await;
         }
-        self.put_provider_document(
-            a,
-            "inbox:last-success",
-            &chrono::Utc::now().timestamp().to_string(),
-        )
-        .await?;
         let _guard = self.gate.read().await;
         self.account_repository(a)
             .await?
             .clear_provider_document("inbox:refresh-error")
+            .await
+    }
+
+    /// Record the result of a real, committed new-mail check, not a skipped
+    /// poll, a list request, or an Inbox history page.
+    pub async fn inbox_arrival_result(&self, a: &AuthorizedAccount, success: bool) -> Result<()> {
+        let _guard = self.gate.read().await;
+        self.account_repository(a)
+            .await?
+            .inbox_arrival_result(success, chrono::Utc::now().timestamp())
             .await
     }
 }

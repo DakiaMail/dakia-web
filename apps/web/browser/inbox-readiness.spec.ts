@@ -5,13 +5,13 @@ for (const width of [390, 1480]) for (const dark of [false, true]) {
   test(`saved inbox stays usable through stale recovery and reauthentication ${width} ${dark}`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 640 : 900 });
     await page.addInitScript(dark => localStorage.setItem("dakia-theme", dark ? "dark" : "light"), dark);
-    let phase: "fresh" | "slow" | "stale" | "auth" | "network" = "fresh";
+    let phase: "fresh" | "slow" | "stale" | "history" | "auth" | "network" = "fresh";
     let release: (() => void) | undefined;
     let searches = 0;
     await page.route("**/api/**", async route => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/api/session") return route.fulfill({ json: { user_id: "readiness-fixture", csrf_token: "synthetic" } });
-      if (path === "/api/accounts") return route.fulfill({ json: accounts });
+      if (path === "/api/accounts") return route.fulfill({ json: accounts.map(a => ({ ...a, state: phase === "auth" && a.id === "work" ? "reconnect" : a.state })) });
       if (path === "/api/accounts/gmail" || path === "/api/accounts/microsoft") return route.fulfill({ json: { enabled: false } });
       if (path.endsWith("/sync-active")) return route.fulfill({ json: false });
       if (path === "/api/search") {
@@ -20,9 +20,9 @@ for (const width of [390, 1480]) for (const dark of [false, true]) {
         if (phase === "slow" && explicit) await new Promise<void>(resolve => { release = resolve; });
         if (phase === "network") return route.fulfill({ status: 503, json: { code: "provider_unavailable", message: "Routine refresh failed" } });
         return route.fulfill({ json: { ...mail, pending: false, continuation: null, coverage: accounts.map(a => ({
-          account_id: a.id, folder_ids: ["INBOX"], state: a.id === "work" && ["stale", "auth"].includes(phase) ? "error" : "complete",
-          error: a.id !== "work" ? null : phase === "auth" ? "account_reconnect_required" : phase === "stale" ? "provider_unavailable" : null,
-          inbox: { refreshing: false, last_scanned_at: null, last_successful_sync_at: 1796212800 },
+          account_id: a.id, folder_ids: ["INBOX"], state: a.id === "work" && phase === "history" ? "error" : "complete",
+          error: a.id === "work" && phase === "history" ? "provider_unavailable" : null,
+          inbox: { stale: a.id === "work" && phase === "stale", refreshing: false, last_scanned_at: null, last_successful_sync_at: 1796212800 },
         })) } });
       }
       return route.fulfill({ json: [] });
@@ -41,6 +41,13 @@ for (const width of [390, 1480]) for (const dark of [false, true]) {
         await refresh.press("Enter");
       }
     };
+    const refreshResponse = () => Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === "/api/search" && url.searchParams.get("refresh") === "true";
+      }),
+      trigger(),
+    ]);
     const status = page.getByRole("status", { name: "Inbox sync status" });
     await expect(subject).toBeVisible();
     phase = "slow";
@@ -61,8 +68,16 @@ for (const width of [390, 1480]) for (const dark of [false, true]) {
     phase = "fresh";
     await trigger();
     await expect(status).toHaveCount(0);
+    phase = "history";
+    await refreshResponse();
+    await expect(status).toHaveCount(0);
+    await expect(subject).toBeVisible();
+    phase = "network";
+    await refreshResponse();
+    await expect(status).toHaveCount(0);
+    await expect(page.locator(".dakia-toast-stack")).not.toContainText("Routine refresh failed");
     phase = "auth";
-    await trigger();
+    await page.reload();
     const reconnect = page.getByRole("button", { name: "Reconnect Work", exact: true });
     await expect(reconnect).toBeVisible();
     // Follow the actual keyboard order from refresh through compose to reconnect.
@@ -79,13 +94,9 @@ for (const width of [390, 1480]) for (const dark of [false, true]) {
     await page.reload();
     await expect(reconnect).toBeVisible();
     await expect(subject).toBeVisible();
-    phase = "network";
-    await trigger();
-    await expect(status).toContainText("Showing saved mail");
-    await expect(page.locator(".dakia-toast-stack")).not.toContainText("Routine refresh failed");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     phase = "fresh";
-    await trigger();
+    await page.reload();
     await expect(status).toHaveCount(0);
     await expect(subject).toBeVisible();
   });

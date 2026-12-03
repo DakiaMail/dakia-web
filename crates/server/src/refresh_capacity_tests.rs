@@ -168,10 +168,21 @@ async fn transient_head_failures_back_off_per_account_and_recover_without_advanc
     provider.base.fail.store(true, Ordering::SeqCst);
     app.mail.refresh_inbox(&app.store, &a, false).await;
     wait_refresh(&app, &a).await;
-    assert_eq!(
-        app.store.inbox_coverage(&a).await.unwrap().error.as_deref(),
-        Some("provider_unavailable")
+    let retrying = app.store.inbox_coverage(&a).await.unwrap();
+    assert!(
+        retrying.error.is_none(),
+        "arrival failure does not alter history"
     );
+    assert!(
+        !retrying.inbox.unwrap().stale,
+        "one failed check stays quiet"
+    );
+    assert!(app
+        .store
+        .provider_document(&a, "inbox:arrival-health")
+        .await
+        .unwrap()
+        .is_some());
     for _ in 0..20 {
         assert!(!app.mail.check_head(&app.store, &a, "INBOX").await.unwrap());
     }
@@ -186,10 +197,46 @@ async fn transient_head_failures_back_off_per_account_and_recover_without_advanc
     tokio::time::sleep(Duration::from_millis(5050)).await;
     app.mail.refresh_inbox(&app.store, &a, false).await;
     wait_refresh(&app, &a).await;
+    let recovered = app.store.inbox_coverage(&a).await.unwrap().inbox.unwrap();
+    assert!(!recovered.stale);
     assert!(
-        app.store.inbox_coverage(&a).await.unwrap().error.is_none(),
+        recovered.last_successful_sync_at.is_some(),
         "retry does not wait for the ordinary 60-second poll"
     );
     assert_eq!(provider.head_calls.load(Ordering::SeqCst), 2);
     assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn idle_hint_waits_for_inflight_head_instead_of_waiting_for_poll_cadence() {
+    let (_dir, app, _, a, provider) = paged(true).await;
+    provider.heads.store(true, Ordering::SeqCst);
+    let lane = app.mail.reconciliation_lane(&a).await;
+    let commit = lane.lock().await;
+    let first = tokio::spawn({
+        let (app, a) = (app.clone(), a.clone());
+        async move { app.mail.poll_head(&app.store, &a, "INBOX").await }
+    });
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while provider.head_calls.load(Ordering::SeqCst) != 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let mut second = tokio::spawn({
+        let (app, a) = (app.clone(), a.clone());
+        async move { app.mail.check_head_from_idle(&app.store, &a, "INBOX").await }
+    });
+    assert!(tokio::time::timeout(Duration::from_millis(50), &mut second)
+        .await
+        .is_err());
+    drop(commit);
+    assert!(first.await.unwrap().unwrap());
+    assert!(tokio::time::timeout(Duration::from_secs(2), second)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap());
+    assert_eq!(provider.head_calls.load(Ordering::SeqCst), 2);
 }

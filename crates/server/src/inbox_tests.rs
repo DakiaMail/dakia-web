@@ -259,7 +259,7 @@ async fn cache_first_is_fast_during_provider_io_and_respects_intents_and_isolati
     );
     assert_eq!(provider.scans.load(Ordering::SeqCst), 1);
     app.store
-        .inbox_refresh_result(&a, Some("provider_unavailable"))
+        .inbox_scan_result(&a, Some("provider_unavailable"))
         .await
         .unwrap();
     let failed = search(&app, &user, req).await.unwrap();

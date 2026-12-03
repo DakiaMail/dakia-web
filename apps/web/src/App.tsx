@@ -939,10 +939,10 @@ export function App() {
           select={(messages, expanded) => { setMatching(expanded ? { scope: matchingScope, rows: messages } : undefined); setSelection({ scope: selectionScope, view, checked: new Set(messages.map(identity)), anchor: null }); }} />;
   const coverage = mail.data?.pages.at(-1);
   const inboxCoverage = !q && nav === "INBOX" ? coverage : undefined;
-  const inboxIncomplete = !!inboxCoverage?.coverage.some(c => c.state === "error");
+  const inboxStale = !!inboxCoverage?.coverage.some(c => c.inbox?.stale);
   const searchIncomplete = !!q && [...mail.data?.pages || [], ...supplements.pages].some(page => page.coverage.some(c => c.state === "error"));
   const mailError = accounts.error || (!inboxCoverage && mail.error) || supplements.error || error || deepLinkError;
-  const refreshFailed = !!mail.error || inboxIncomplete;
+  const refreshFailed = !!mail.error || inboxStale;
   const updating = manualRefreshing;
   const refreshStatus = refreshFailed
     ? "Couldn’t update mail. Try refreshing again."
@@ -1120,7 +1120,7 @@ export function App() {
               <button title="Compose" className="primary list-compose" aria-label="Compose" onClick={startCompose}><Pencil size={16} /></button>
             </>} />
         </header>
-        {inboxCoverage && <InboxSyncStatus accounts={ready} coverage={inboxCoverage.coverage} failed={!!mail.error} reconnect={a => { setReconnect(a); setSetup(true); }} />}
+        {!q && nav === "INBOX" && <InboxSyncStatus accounts={ready} coverage={inboxCoverage?.coverage ?? []} reconnect={a => { setReconnect(a); setSetup(true); }} />}
         {nav === "INBOX" && !q && <AttentionStrip account={account} ids={ids} overrides={overrides} removed={{...removed,...cleanupRows}} snoozed={snoozedThreads} showAll={() => navigate("Needs attention")} open={message => void open(message)} act={(messages, change) => void act(messages, change)} />}
         <div className="view-toolbar">
           {nav === "INBOX" && !q && <div role="tablist" aria-label="Inbox view" onKeyDown={(event) => {

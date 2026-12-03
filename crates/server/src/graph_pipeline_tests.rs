@@ -396,6 +396,10 @@ async fn graph_delta_import_restart_arrivals_and_removals_preserve_unmentioned_m
         (200,delta(json!([{"id":"a","@removed":{}},{"id":"b","isRead":true,"flag":{"flagStatus":"flagged"}}]),false)),
         (200,delta(json!([{"id":"b","isRead":false,"flag":{"flagStatus":"notFlagged"}}]),false))]);
     tick(&app, &a).await; // Independent arrival bootstrap.
+    let arrival = app.store.inbox_coverage(&a).await.unwrap().inbox.unwrap();
+    assert!(arrival.last_successful_sync_at.is_some());
+    assert!(!arrival.stale);
+    assert!(arrival.last_scanned_at.is_none());
     tick(&app, &a).await; // First import page.
     let b = app
         .store

@@ -1,4 +1,5 @@
 use super::*;
+use crate::inbox::{ArrivalHealth, ARRIVAL_HEALTH};
 type InboxScanCoverage = (Option<i64>, bool, Option<String>, Option<i64>);
 struct ArrivalPolicy<'a> {
     owner: &'a str,
@@ -453,6 +454,42 @@ impl AccountRepository {
             .map(|raw| Ok(serde_json::from_str(&raw)?))
             .collect()
     }
+    pub(crate) async fn inbox_arrival_result(&self, success: bool, at: i64) -> Result<()> {
+        transaction!(self, tx, local, true, {
+            let previous: Option<String> = scalar!(
+                local,
+                tx,
+                "SELECT document FROM provider_documents WHERE key=?",
+                [ARRIVAL_HEALTH],
+                "SELECT document FROM provider_documents WHERE account_id=$1 AND key=$2",
+                [&self.account, ARRIVAL_HEALTH],
+                fetch_optional
+            );
+            let mut health: ArrivalHealth = previous
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?
+                .unwrap_or_default();
+            if success {
+                health.last_success = Some(at);
+                health.failed_since = None;
+            } else if health.failed_since.is_some() {
+                return Ok(());
+            } else {
+                health.failed_since = Some(at);
+            }
+            let document = serde_json::to_string(&health)?;
+            execute!(
+                local, tx,
+                "INSERT INTO provider_documents(key,document) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET document=excluded.document",
+                [ARRIVAL_HEALTH, &document],
+                "INSERT INTO provider_documents(account_id,key,document) VALUES($1,$2,$3) ON CONFLICT(account_id,key) DO UPDATE SET document=excluded.document",
+                [&self.account, ARRIVAL_HEALTH, &document]
+            );
+            tx.commit().await?;
+            Ok(())
+        })
+    }
     pub(crate) async fn inbox_coverage(&self) -> Result<AccountCoverage> {
         transaction!(self, tx, local, false, {
             let row: Option<InboxScanCoverage> = if local {
@@ -463,6 +500,20 @@ impl AccountRepository {
             let (completed, limited, continuation, last_scanned_at) =
                 row.unwrap_or((None, false, None, None));
             let error:Option<String>=scalar!(local,tx,"SELECT document FROM provider_documents WHERE key='inbox:refresh-error'",[],"SELECT document FROM provider_documents WHERE account_id=$1 AND key='inbox:refresh-error'",[&self.account],fetch_optional);
+            let arrival: Option<String> = scalar!(
+                local,
+                tx,
+                "SELECT document FROM provider_documents WHERE key=?",
+                [ARRIVAL_HEALTH],
+                "SELECT document FROM provider_documents WHERE account_id=$1 AND key=$2",
+                [&self.account, ARRIVAL_HEALTH],
+                fetch_optional
+            );
+            let health: ArrivalHealth = arrival
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?
+                .unwrap_or_default();
             Ok(AccountCoverage {
                 account_id: self.account.clone(),
                 folder_ids: vec!["INBOX".into()],
@@ -477,10 +528,8 @@ impl AccountRepository {
                 },
                 error,
                 inbox: Some(InboxFreshness {
-                    last_successful_sync_at: {
-                        let at: Option<String> = scalar!(local,tx,"SELECT document FROM provider_documents WHERE key='inbox:last-success'",[],"SELECT document FROM provider_documents WHERE account_id=$1 AND key='inbox:last-success'",[&self.account],fetch_optional);
-                        at.and_then(|at| at.parse().ok()).or(last_scanned_at)
-                    },
+                    last_successful_sync_at: health.last_success,
+                    stale: health.stale(Utc::now().timestamp()),
                     last_scanned_at,
                     refreshing: completed.is_none() && !(limited && continuation.is_none()),
                 }),

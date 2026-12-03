@@ -289,7 +289,7 @@ pub(crate) async fn tick(
             )
             .await?;
         if folder.name.eq_ignore_ascii_case("INBOX") {
-            app.store.inbox_refresh_result(a, None).await?;
+            app.store.inbox_scan_result(a, None).await?;
         }
         return Ok(true);
     }
@@ -350,14 +350,7 @@ pub(crate) async fn arrivals(
                 .await?;
             return Ok(true);
         }
-        Err(e) => {
-            if e.kind == p::ErrorKind::Authentication {
-                store
-                    .account_state(a, dakia_domain::AccountState::Reconnect)
-                    .await?;
-            }
-            return Err(provider_error(e));
-        }
+        Err(e) => return Err(provider_error(e)),
     };
     let _guard = lane.lock().await;
     if store.event_cursor(a).await? != observed {
@@ -386,6 +379,8 @@ pub(crate) async fn arrivals(
     store
         .put_provider_document(a, "graph:head-wake", &wake.to_string())
         .await?;
-    store.inbox_refresh_result(a, None).await?;
+    if state.next.is_none() {
+        store.inbox_arrival_result(a, true).await?;
+    }
     Ok(true)
 }

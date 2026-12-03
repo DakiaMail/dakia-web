@@ -31,6 +31,17 @@ impl MailRuntime {
         self.check_head_due(store, a, folder, 5).await
     }
 
+    /// A real IDLE notification supersedes the successful poll cooldown, but
+    /// still coalesces with in-flight work and respects transport backoff.
+    pub(crate) async fn check_head_from_idle(
+        &self,
+        store: &Store,
+        a: &AuthorizedAccount,
+        folder: &str,
+    ) -> Result<bool> {
+        self.check_head_due(store, a, folder, 0).await
+    }
+
     pub(crate) async fn poll_head(
         &self,
         store: &Store,
@@ -66,15 +77,37 @@ impl MailRuntime {
         if retry.retry_at.is_some_and(|at| at > Instant::now()) {
             return Ok(false);
         }
+        let result = self.head_if_due(store, a, folder, interval, retry).await;
+        if let Err(error) = &result {
+            if error.1 == "account_reconnect_required" {
+                store.account_state(a, AccountState::Reconnect).await?;
+            } else if folder.eq_ignore_ascii_case("INBOX") {
+                store.inbox_arrival_result(a, false).await?;
+            }
+        }
+        result
+    }
+
+    async fn head_if_due(
+        &self,
+        store: &Store,
+        a: &AuthorizedAccount,
+        folder: &str,
+        interval: i64,
+        retry: &mut HeadRetry,
+    ) -> Result<bool> {
         let provider = self.provider(store, a).await?;
         if let Some(graph) = provider.graph() {
-            let result = crate::graph_sync::arrivals(self, store, a, graph, interval).await;
-            match &result {
-                Ok(true) => *retry = HeadRetry::default(),
-                Err(_) => retry.failed(),
-                _ => {}
+            if folder.eq_ignore_ascii_case("INBOX") {
+                let result = crate::graph_sync::arrivals(self, store, a, graph, interval).await;
+                match &result {
+                    Ok(true) => *retry = HeadRetry::default(),
+                    Err(_) => retry.failed(),
+                    _ => {}
+                }
+                return result;
             }
-            return result;
+            return Ok(false);
         }
         if !provider.supports_head() {
             return Ok(false);
@@ -109,9 +142,6 @@ impl MailRuntime {
                 page
             }
             Err(error) => {
-                if error.kind == p::ErrorKind::Authentication {
-                    store.account_state(a, AccountState::Reconnect).await?;
-                }
                 retry.failed();
                 return Err(provider_error(error));
             }
@@ -154,6 +184,9 @@ impl MailRuntime {
                 &serde_json::to_string(&page.checkpoint).map_err(Error::from)?,
             )
             .await?;
+        if folder.eq_ignore_ascii_case("INBOX") {
+            store.inbox_arrival_result(a, true).await?;
+        }
         Ok(true)
     }
 
@@ -224,6 +257,7 @@ impl MailRuntime {
             tracing::info!(target: "dakia_server::diagnostics", stage = "queued", "inbox refresh started");
             let mut lane_wait_ms = 0;
             let mut stage = "seed_memberships";
+            let mut fallback_check = false;
             let result = async {
                 store.seed_inbox_memberships(&a).await?;
                 stage = "head";
@@ -234,7 +268,6 @@ impl MailRuntime {
                 };
                 if checked {
                     stage = "persist_head";
-                    store.inbox_refresh_result(&a, None).await?;
                     return Ok(());
                 }
                 let provider = runtime.provider(&store, &a).await?;
@@ -243,13 +276,15 @@ impl MailRuntime {
                     return Ok(());
                 }
                 stage = "scan_state";
+                fallback_check = true;
                 let lane = runtime.sync_lane(&a).await;
                 let _sync = lane.lock().await;
                 lane_wait_ms = started.elapsed().as_millis() as u64;
                 let (scan, verified) = runtime.prepare_scan(&store, &a, "INBOX").await?;
                 if verified {
                     stage = "unchanged_snapshot";
-                    store.inbox_refresh_result(&a, None).await?;
+                    store.inbox_scan_result(&a, None).await?;
+                    store.inbox_arrival_result(&a, true).await?;
                     return Ok(());
                 }
                 let Some((generation, continuation)) = scan else {
@@ -257,10 +292,14 @@ impl MailRuntime {
                     return Ok(());
                 };
                 stage = "scan_page";
+                fallback_check = continuation.is_none();
                 runtime
                     .record_snapshot_page(&store, &a, "INBOX", generation, continuation.as_deref())
                     .await?;
-                store.inbox_refresh_result(&a, None).await?;
+                store.inbox_scan_result(&a, None).await?;
+                if fallback_check {
+                    store.inbox_arrival_result(&a, true).await?;
+                }
                 Ok::<_, ApiFailure>(())
             }
             .await;
@@ -277,7 +316,10 @@ impl MailRuntime {
                     let _ = store.reset_scan(&a, "INBOX").await;
                 }
                 // Store only the API's allowlisted code, never provider text.
-                if store.inbox_refresh_result(&a, Some(error.1)).await.is_err() {
+                if matches!(stage, "scan_state" | "scan_page" | "unchanged_snapshot")
+                    && (store.inbox_scan_result(&a, Some(error.1)).await.is_err()
+                        || (fallback_check && store.inbox_arrival_result(&a, false).await.is_err()))
+                {
                     tracing::warn!(target: "dakia_server::diagnostics", stage = "persist_error",
                         "inbox refresh error not persisted");
                 }

@@ -121,11 +121,12 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
                     state.head_turn = false;
                     state.backfill_turn = true;
                     match result {
-                        Ok(_) => {
-                            app.store.inbox_refresh_result(a, None).await?;
-                            progressed = true;
+                        Ok(_) => progressed = true,
+                        Err(error) => {
+                            app.store
+                                .put_provider_document(a, "sync:error", error.1)
+                                .await?
                         }
-                        Err(error) => app.store.inbox_refresh_result(a, Some(error.1)).await?,
                     }
                     break;
                 }
@@ -159,7 +160,7 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
                     0
                 };
                 if folder.eq_ignore_ascii_case("INBOX") {
-                    app.store.inbox_refresh_result(a, Some(error.1)).await?;
+                    app.store.inbox_scan_result(a, Some(error.1)).await?;
                 }
                 app.store
                     .put_provider_document(a, "sync:error", error.1)
@@ -174,7 +175,10 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
             state.unfinished_turns = 0;
             progressed = true;
             if folder.eq_ignore_ascii_case("INBOX") {
-                app.store.inbox_refresh_result(a, None).await?;
+                app.store.inbox_scan_result(a, None).await?;
+                if !provider.supports_head() {
+                    app.store.inbox_arrival_result(a, true).await?;
+                }
             }
             break;
         }
@@ -204,7 +208,10 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
             Ok(()) => {
                 progressed = true;
                 if folder.eq_ignore_ascii_case("INBOX") {
-                    app.store.inbox_refresh_result(a, None).await?;
+                    app.store.inbox_scan_result(a, None).await?;
+                    if !provider.supports_head() && continuation.is_none() {
+                        app.store.inbox_arrival_result(a, true).await?;
+                    }
                 }
             }
             Err(error) if error.1 == "provider_observation_superseded" => {
@@ -212,7 +219,10 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
             }
             Err(error) => {
                 if folder.eq_ignore_ascii_case("INBOX") {
-                    app.store.inbox_refresh_result(a, Some(error.1)).await?;
+                    app.store.inbox_scan_result(a, Some(error.1)).await?;
+                    if !provider.supports_head() && continuation.is_none() {
+                        app.store.inbox_arrival_result(a, false).await?;
+                    }
                 }
                 if error.1 == "provider_reference_changed" {
                     app.store.reset_scan(a, &folder).await?;

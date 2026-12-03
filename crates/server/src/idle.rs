@@ -56,16 +56,11 @@ pub async fn run(app: App) {
     }
 }
 
-async fn head(app: &App, a: &AuthorizedAccount) {
-    let result = app.mail.check_head(&app.store, a, "INBOX").await;
-    match result {
-        Ok(true) => {
-            let _ = app.store.inbox_refresh_result(a, None).await;
-        }
-        Err(error) => {
-            let _ = app.store.inbox_refresh_result(a, Some(error.1)).await;
-        }
-        Ok(false) => {}
+async fn head(app: &App, a: &AuthorizedAccount, hint: bool) {
+    if hint {
+        let _ = app.mail.check_head_from_idle(&app.store, a, "INBOX").await;
+    } else {
+        let _ = app.mail.check_head(&app.store, a, "INBOX").await;
     }
 }
 
@@ -73,7 +68,7 @@ async fn listen(app: App, a: AuthorizedAccount, provider: Arc<dyn MailProvider>)
     let mut failures = 0;
     // Recover arrivals missed while offline. A head never finishes/prunes the
     // historical snapshot and initial history remains notification-suppressed.
-    head(&app, &a).await;
+    head(&app, &a, false).await;
     loop {
         let result = provider.wait_for_change("INBOX", RENEW).await;
         // Retirement intentionally interrupts IDLE with Authentication. Never
@@ -97,7 +92,7 @@ async fn listen(app: App, a: AuthorizedAccount, provider: Arc<dyn MailProvider>)
         // One bounded wake-up per burst, including duplicate EXISTS/FETCH
         // hints. Delay also respects the shared head polling budget.
         tokio::time::sleep(delay).await;
-        head(&app, &a).await;
+        head(&app, &a, matches!(result, Ok(true))).await;
     }
 }
 

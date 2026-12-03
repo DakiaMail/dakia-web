@@ -1,16 +1,15 @@
 import type { Account, AccountCoverage } from "@dakia/api-types";
 
-export function InboxSyncStatus({ accounts, coverage, failed, reconnect }: {
+export function InboxSyncStatus({ accounts, coverage, reconnect }: {
   accounts: Account[];
   coverage: AccountCoverage[];
-  failed: boolean;
   reconnect: (account: Account) => void;
 }) {
   const stale = accounts.flatMap(account => {
     const status = coverage.find(c => c.account_id === account.id);
-    const auth = account.state === "reconnect" || status?.error === "account_reconnect_required";
-    if (!failed && !auth && account.state !== "error" && status?.state !== "error") return [];
-    const last = status?.inbox?.last_successful_sync_at ?? status?.inbox?.last_scanned_at;
+    const auth = account.state === "reconnect";
+    if (!auth && !status?.inbox?.stale) return [];
+    const last = status?.inbox?.last_successful_sync_at;
     const date = last == null ? undefined : new Date(Number(last) * 1000);
     return [{ account, auth, date }];
   });

@@ -43,8 +43,10 @@ for (const layout of [{width:1480,height:980,theme:"light"},{width:390,height:64
   await more.focus(); await page.keyboard.press("Enter");
   await expect(page.getByRole("menuitem",{name:"Add to calendar"})).toBeVisible();
   await page.screenshot({path:info.outputPath("message-menu.png")});
-  // The menu starts at Reply; move through Reply all to Add to calendar.
-  await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
+  // Select by keyboard name so other message actions can be added or reordered.
+  await page.keyboard.press("a");
+  await expect(page.getByRole("menuitem",{name:"Add to calendar",exact:true})).toBeFocused();
+  await page.keyboard.press("Enter");
   const dialog=page.getByRole("dialog",{name:"Review calendar event"}); await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("textbox",{name:"Title",exact:true})).toBeFocused();
   await expect(dialog.getByLabel("Time zone (IANA)")).toHaveValue("Europe/Tallinn");

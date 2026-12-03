@@ -34,7 +34,7 @@ impl ImapProvider {
             return Ok(None);
         }
         self.bounded(async {
-            let mut s = self.command().await?;
+            let mut s = self.read_command().await?;
             let selected = checked(&mut s, &format!("EXAMINE {}", quote(&r.folder)?)).await?;
             if selected.uidvalidity != Some(r.uidvalidity) {
                 return Err(error(

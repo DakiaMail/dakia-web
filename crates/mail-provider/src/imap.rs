@@ -33,6 +33,7 @@ struct Connection {
     session: Session<TlsStream<TcpStream>>,
     capabilities: Option<Vec<String>>,
     account_key: String,
+    clean: bool,
 }
 impl std::ops::Deref for Connection {
     type Target = Session<TlsStream<TcpStream>>;
@@ -46,13 +47,14 @@ impl std::ops::DerefMut for Connection {
     }
 }
 
-// Checkout removes the socket from the pool. Cancellation, deadline and every
-// error drop it; only explicit successful completion returns a clean stream.
+// Checkout removes the socket from the pool. In-flight cancellation or a
+// framing failure drops it; only a proven command boundary is reusable.
 struct CommandLease<'a> {
     retired: &'a std::sync::atomic::AtomicBool,
     backoff: &'a ConnectionBackoff,
     slot: tokio::sync::MutexGuard<'a, Option<(std::time::Instant, Connection)>>,
     connection: Option<Connection>,
+    read_only: bool,
 }
 impl std::ops::Deref for CommandLease<'_> {
     type Target = Connection;
@@ -68,11 +70,30 @@ impl std::ops::DerefMut for CommandLease<'_> {
 impl CommandLease<'_> {
     fn recycle(mut self) {
         self.backoff.recovered();
-        if !self.retired.load(std::sync::atomic::Ordering::Acquire) {
+        self.return_clean();
+    }
+
+    fn return_clean(&mut self) {
+        if !self.retired.load(std::sync::atomic::Ordering::Acquire)
+            && self.connection.as_ref().is_some_and(|s| s.clean)
+        {
             *self.slot = Some((std::time::Instant::now(), self.connection.take().unwrap()));
         }
     }
 }
+
+impl Drop for CommandLease<'_> {
+    fn drop(&mut self) {
+        // Read-only jobs can fail local validation after consuming a full
+        // reply. Keep the aligned session, but never a pending wire command.
+        // Writes require explicit success and are never replayed here.
+        if self.read_only {
+            self.return_clean();
+        }
+    }
+}
+
+const COMMAND_IDLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// Background, foreground body, arrivals, and IDLE lanes per account instance.
 /// At most four authenticated connections; arrivals cannot queue behind backfill. The server
@@ -85,7 +106,7 @@ pub struct ImapProvider {
     lane: Mutex<Option<(std::time::Instant, Connection)>>,
     read_lane: Mutex<Option<(std::time::Instant, Connection)>>,
     arrival_lane: Mutex<Option<(std::time::Instant, Connection)>>,
-    idle_lane: Mutex<()>,
+    idle_lane: Mutex<Option<(std::time::Instant, Connection)>>,
     connection_backoff: ConnectionBackoff,
     reconcile_batch: std::sync::atomic::AtomicUsize,
     tls: native_tls::TlsConnector,
@@ -107,7 +128,7 @@ impl ImapProvider {
             lane: Mutex::new(None),
             read_lane: Mutex::new(None),
             arrival_lane: Mutex::new(None),
-            idle_lane: Mutex::new(()),
+            idle_lane: Mutex::new(None),
             connection_backoff: ConnectionBackoff::default(),
             reconcile_batch: std::sync::atomic::AtomicUsize::new(50),
             tls,
@@ -127,9 +148,6 @@ impl ImapProvider {
         tokio::time::timeout(self.config.timeout, f)
             .await
             .map_err(|_| error(ErrorKind::Retryable, "IMAP operation deadline exceeded"))?
-    }
-    async fn connect(&self) -> Result<Connection> {
-        self.connect_on(false).await
     }
     async fn connect_on(&self, foreground: bool) -> Result<Connection> {
         // Shared by command and IDLE lanes. The permit also backs off cancelled
@@ -262,27 +280,36 @@ impl ImapProvider {
                 session,
                 capabilities: None,
                 account_key: crate::telemetry::key(&self.config.account_id),
+                clean: true,
             })
     }
     async fn command(&self) -> Result<CommandLease<'_>> {
-        self.command_on(false).await
+        self.command_lane(&self.lane, "background", false, false)
+            .await
+    }
+    async fn read_command(&self) -> Result<CommandLease<'_>> {
+        self.command_lane(&self.lane, "background", false, true)
+            .await
     }
     async fn command_on(&self, foreground: bool) -> Result<CommandLease<'_>> {
-        let lane = if foreground {
-            &self.read_lane
+        if foreground {
+            self.command_lane(&self.read_lane, "reader", true, true)
+                .await
         } else {
-            &self.lane
-        };
-        self.command_lane(lane, foreground).await
+            self.read_command().await
+        }
     }
     async fn command_lane<'a>(
         &'a self,
         lane: &'a Mutex<Option<(std::time::Instant, Connection)>>,
+        name: &'static str,
         foreground: bool,
+        read_only: bool,
     ) -> Result<CommandLease<'a>> {
         let started = std::time::Instant::now();
         let mut slot = lane.lock().await;
-        tracing::info!(target: "dakia_server::provider_io", operation = "command_checkout", foreground,
+        tracing::info!(target: "dakia_server::provider_io", operation = "command_checkout", lane = name,
+            account_key = %crate::telemetry::key(&self.config.account_id),
             wait_ms = started.elapsed().as_millis() as u64, "mail command lane");
         if self.retired.load(std::sync::atomic::Ordering::Acquire) {
             slot.take();
@@ -292,24 +319,35 @@ impl ImapProvider {
             ));
         }
         let connection = match slot.take() {
-            Some((at, connection)) if at.elapsed() < std::time::Duration::from_secs(60) => {
-                tracing::info!(target: "dakia_server::provider_io", account_key = %crate::telemetry::key(&self.config.account_id), reused = true, "imap_connection");
+            Some((at, connection)) if at.elapsed() < COMMAND_IDLE_LIMIT => {
+                tracing::info!(target: "dakia_server::provider_io", account_key = %connection.account_key, lane = name, reused = true, "imap_connection");
                 connection
             }
-            _ => self.connect_on(foreground).await?,
+            expired => {
+                tracing::info!(target: "dakia_server::provider_io", account_key = %crate::telemetry::key(&self.config.account_id),
+                    lane = name, reason = if expired.is_some() { "expired" } else { "empty" }, "imap_checkout_connect");
+                drop(expired);
+                self.connect_on(foreground).await?
+            }
         };
         Ok(CommandLease {
             retired: &self.retired,
             backoff: &self.connection_backoff,
             slot,
             connection: Some(connection),
+            read_only,
         })
     }
     pub fn retire(&self) {
         self.retirement.send_replace(true);
         self.retired
             .store(true, std::sync::atomic::Ordering::Release);
-        for lane in [&self.lane, &self.read_lane, &self.arrival_lane] {
+        for lane in [
+            &self.lane,
+            &self.read_lane,
+            &self.arrival_lane,
+            &self.idle_lane,
+        ] {
             if let Ok(mut slot) = lane.try_lock() {
                 slot.take();
             }
@@ -320,7 +358,7 @@ impl ImapProvider {
     }
     pub async fn probe(&self) -> Result<Probe> {
         self.bounded(async {
-            let mut s = self.command().await?;
+            let mut s = self.read_command().await?;
             let capabilities = capabilities(&mut s).await?;
             if self.config.kind == ProviderKind::Gmail && !has(&capabilities, "X-GM-EXT-1") {
                 return Err(error(
@@ -370,40 +408,65 @@ impl ImapProvider {
                 "IDLE wait must be positive and at most 28 minutes",
             ));
         }
-        let _guard = self
-            .bounded(async { Ok(self.idle_lane.lock().await) })
-            .await?;
-        let mut idle = self
+        let (mut lease, mut idle, caps, account_key) = self
             .bounded(async {
-                let mut s = self.connect().await?;
-                if !has(&capabilities(&mut s).await?, "IDLE") {
+                let mut lease = self.command_lane(&self.idle_lane, "listener", true, false).await?;
+                if !has(&capabilities(&mut lease).await?, "IDLE") {
+                    lease.recycle();
                     return Err(error(
                         ErrorKind::Unsupported,
                         "IDLE unsupported; use polling",
                     ));
                 }
-                select(&mut s, folder, true).await?;
-                let mut idle = s.session.idle();
+                select(&mut lease, folder, true).await?;
+                let Connection { session, capabilities, account_key, .. } =
+                    lease.connection.take().unwrap();
+                let mut idle = session.idle();
                 idle.init().await.map_err(imap_error)?;
                 self.connection_backoff.recovered();
-                tracing::info!(target: "dakia_server::provider_io", operation = "idle_wait", "provider_io");
-                Ok(idle)
+                tracing::info!(target: "dakia_server::provider_io", operation = "idle_wait", account_key = %account_key, "provider_io");
+                Ok((lease, idle, capabilities, account_key))
             })
             .await?;
-        let response = {
-            let (wait, _stop) = idle.wait_with_timeout(max_wait);
-            tokio::time::timeout(max_wait, wait).await
+        let until = tokio::time::Instant::now() + max_wait;
+        let changed = loop {
+            let response = {
+                let (wait, _stop) = idle.wait_with_timeout(max_wait);
+                tokio::time::timeout_at(until, wait).await
+            };
+            match response {
+                Ok(Ok(async_imap::extensions::idle::IdleResponse::NewData(response))) => {
+                    match response.parsed() {
+                        Response::MailboxData(MailboxDatum::Exists(_)) => break true,
+                        Response::Data {
+                            status: Status::Bye,
+                            ..
+                        } => {
+                            return Err(error(ErrorKind::Retryable, "IDLE connection interrupted"));
+                        }
+                        // Flag changes and expunges are reconciled on the
+                        // normal bounded cadence, not treated as new mail.
+                        _ => continue,
+                    }
+                }
+                Ok(Ok(async_imap::extensions::idle::IdleResponse::Timeout)) | Err(_) => {
+                    break false
+                }
+                _ => return Err(error(ErrorKind::Retryable, "IDLE connection interrupted")),
+            }
         };
-        let changed = match response {
-            Ok(Ok(async_imap::extensions::idle::IdleResponse::NewData(_))) => true,
-            Ok(Ok(async_imap::extensions::idle::IdleResponse::Timeout)) | Err(_) => false,
-            _ => return Err(error(ErrorKind::Retryable, "IDLE connection interrupted")),
-        };
-        self.bounded(async {
-            idle.done().await.map_err(imap_error)?;
-            Ok(())
-        })
-        .await?;
+        let session = self
+            .bounded(async { idle.done().await.map_err(imap_error) })
+            .await?;
+        // Return only after matching tagged DONE completion. Cancellation and
+        // socket/command failures leave the reserved listener slot empty.
+        lease.connection = Some(Connection {
+            session,
+            capabilities: caps,
+            account_key,
+            clean: true,
+        });
+        lease.recycle();
         Ok(changed)
     }
     /// Full metadata reconciliation is the portable delta fallback, not just a
@@ -426,7 +489,7 @@ impl ImapProvider {
             search = format!("CHARSET UTF-8 {search}");
         }
         self.bounded(async {
-            let mut s = self.command().await?;
+            let mut s = self.read_command().await?;
             let validity = select(&mut s, folder, true).await?;
             if let Some(t) = continuation {
                 if t.account_id != self.config.account_id || t.folder != folder || t.query != *query
@@ -519,7 +582,9 @@ impl ImapProvider {
         }
         self.bounded(async {
             let mut s = self.command_on(foreground).await?;
-            self.select_ref(&mut s, r).await?;
+            if select(&mut s, &r.folder, true).await? != r.uidvalidity {
+                return Err(error(ErrorKind::StaleReference, "UIDVALIDITY changed"));
+            }
             let uid = r.uid.to_string();
             let sizes = fetches(&mut s, &uid, "UID RFC822.SIZE").await?;
             let mut target_sizes = sizes
@@ -1062,6 +1127,7 @@ fn throttle_response(information: &str) -> bool {
 /// matching tagged OK on EVERY command. No homegrown IMAP parser or codec fork.
 async fn checked(s: &mut Connection, command: &str) -> Result<CommandOutput> {
     let mut metric = crate::telemetry::Wire::new(&s.account_key, command);
+    s.clean = false;
     let tag = s.run_command(command).await.map_err(imap_error)?;
     let mut responses = CommandOutput::default();
     let mut bytes = 0usize;
@@ -1110,6 +1176,14 @@ async fn checked(s: &mut Connection, command: &str) -> Result<CommandOutput> {
                         .is_some_and(throttle_response),
                     _ => false,
                 };
+                s.clean = !throttled
+                    && matches!(
+                        response.parsed(),
+                        Response::Done {
+                            status: Status::No | Status::Bad,
+                            ..
+                        }
+                    );
                 return Err(if throttled {
                     error(ErrorKind::Retryable, "IMAP provider throttled")
                 } else {
@@ -1117,6 +1191,7 @@ async fn checked(s: &mut Connection, command: &str) -> Result<CommandOutput> {
                 });
             }
             responses.capture(response.parsed());
+            s.clean = true;
             metric.complete = true;
             return Ok(responses);
         }
@@ -1144,7 +1219,14 @@ async fn folders(s: &mut Connection) -> Result<Vec<Folder>> {
     Ok(checked(s, "LIST \"\" *").await?.folders)
 }
 async fn select(s: &mut Connection, folder: &str, readonly: bool) -> Result<u32> {
-    checked(
+    Ok(select_info(s, folder, readonly).await?.0)
+}
+async fn select_info(
+    s: &mut Connection,
+    folder: &str,
+    readonly: bool,
+) -> Result<(u32, Option<u32>)> {
+    let output = checked(
         s,
         &format!(
             "{} {}",
@@ -1152,9 +1234,11 @@ async fn select(s: &mut Connection, folder: &str, readonly: bool) -> Result<u32>
             quote(folder)?
         ),
     )
-    .await?
-    .uidvalidity
-    .ok_or_else(|| error(ErrorKind::Unsupported, "missing UIDVALIDITY"))
+    .await?;
+    let validity = output
+        .uidvalidity
+        .ok_or_else(|| error(ErrorKind::Unsupported, "missing UIDVALIDITY"))?;
+    Ok((validity, output.uidnext.filter(|uid| *uid != 0)))
 }
 async fn search_uids(s: &mut Connection, query: &str) -> Result<Vec<u32>> {
     Ok(checked(s, &format!("UID SEARCH {query}")).await?.uids)
@@ -1212,6 +1296,7 @@ struct CommandOutput {
     capabilities: Vec<String>,
     folders: Vec<Folder>,
     uidvalidity: Option<u32>,
+    uidnext: Option<u32>,
     highest_modseq: Option<u64>,
     no_modseq: bool,
     exists: Option<u32>,
@@ -1256,6 +1341,7 @@ impl CommandOutput {
                     .as_deref()
                     .is_some_and(|v| v.to_ascii_uppercase().starts_with("[NOMODSEQ]"));
                 match &outcome.code {
+                    Some(ResponseCode::UidNext(v)) => self.uidnext = Some(*v),
                     Some(ResponseCode::UidValidity(v)) => self.uidvalidity = Some(*v),
                     Some(ResponseCode::HighestModSeq(v)) => self.highest_modseq = Some(*v),
 

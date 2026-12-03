@@ -29,14 +29,8 @@ async fn fetch_section(
         imap_login(&mut wire, false).await;
         command(
             &mut wire,
-            "SELECT \"INBOX\"",
+            "EXAMINE \"INBOX\"",
             "* OK [UIDVALIDITY 17] epoch\r\n$TAG OK selected\r\n",
-        )
-        .await;
-        command(
-            &mut wire,
-            "UID SEARCH UID 9",
-            "* SEARCH 9\r\n$TAG OK found\r\n",
         )
         .await;
         command(
@@ -73,7 +67,8 @@ async fn fetch_section(
     let result = provider
         .fetch(
             &MessageRef {
-                graph_id: None, account_id: "fixture-account".into(),
+                graph_id: None,
+                account_id: "fixture-account".into(),
                 folder: "INBOX".into(),
                 uidvalidity: 17,
                 uid: 9,
@@ -157,14 +152,8 @@ async fn clean_size_rejection_reuses_the_same_authenticated_socket() {
         for _ in 0..2 {
             command(
                 &mut wire,
-                "SELECT \"INBOX\"",
+                "EXAMINE \"INBOX\"",
                 "* OK [UIDVALIDITY 17] epoch\r\n$TAG OK selected\r\n",
-            )
-            .await;
-            command(
-                &mut wire,
-                "UID SEARCH UID 9",
-                "* SEARCH 9\r\n$TAG OK found\r\n",
             )
             .await;
             command(
@@ -205,14 +194,8 @@ async fn gmail_mismatched_size(size: u32, eof_response: &str) -> Result<Vec<u8>>
         imap_login(&mut wire, false).await;
         command(
             &mut wire,
-            "SELECT \"INBOX\"",
+            "EXAMINE \"INBOX\"",
             "* OK [UIDVALIDITY 17] epoch\r\n$TAG OK selected\r\n",
-        )
-        .await;
-        command(
-            &mut wire,
-            "UID SEARCH UID 9",
-            "* SEARCH 9\r\n$TAG OK found\r\n",
         )
         .await;
         command(
@@ -237,7 +220,8 @@ async fn gmail_mismatched_size(size: u32, eof_response: &str) -> Result<Vec<u8>>
     let result = provider
         .fetch(
             &MessageRef {
-                graph_id: None, account_id: "fixture-account".into(),
+                graph_id: None,
+                account_id: "fixture-account".into(),
                 folder: "INBOX".into(),
                 uidvalidity: 17,
                 uid: 9,

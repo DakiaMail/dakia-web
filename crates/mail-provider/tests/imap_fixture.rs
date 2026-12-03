@@ -411,7 +411,7 @@ async fn stale_uidvalidity_stops_before_fetch() {
         imap_login(&mut w, true).await;
         command(
             &mut w,
-            "SELECT \"INBOX\"",
+            "EXAMINE \"INBOX\"",
             "* 1 EXISTS\r\n* OK [UIDVALIDITY 99] reset\r\n$TAG OK selected\r\n",
         )
         .await;

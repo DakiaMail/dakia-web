@@ -229,21 +229,15 @@ async fn body_read_reconnects_after_eof_and_returns_only_complete_second_respons
         let (socket, _) = f.listener.accept().await.unwrap();
         let mut w = BufReader::new(f.acceptor.accept(socket).await.unwrap());
         imap_login(&mut w, false).await;
-        assert!(line(&mut w).await.ends_with("SELECT \"INBOX\"\r\n"));
+        assert!(line(&mut w).await.ends_with("EXAMINE \"INBOX\"\r\n"));
         drop(w);
         let (socket, _) = f.listener.accept().await.unwrap();
         let mut w = BufReader::new(f.acceptor.accept(socket).await.unwrap());
         imap_login(&mut w, false).await;
         command(
             &mut w,
-            "SELECT \"INBOX\"",
+            "EXAMINE \"INBOX\"",
             "* OK [UIDVALIDITY 17] epoch\r\n$TAG OK selected\r\n",
-        )
-        .await;
-        command(
-            &mut w,
-            "UID SEARCH UID 42",
-            "* SEARCH 42\r\n$TAG OK found\r\n",
         )
         .await;
         command(
@@ -315,25 +309,37 @@ async fn idle_hint_bypasses_archive_cache_and_defers_cache_invalidation_to_next_
             "* CAPABILITY IMAP4rev1 IDLE\r\n$TAG OK caps\r\n",
         )
         .await;
-        command(
-            &mut wire,
-            "EXAMINE \"INBOX\"",
-            "* 0 EXISTS\r\n* OK [UIDVALIDITY 17] valid\r\n$TAG OK selected\r\n",
-        )
-        .await;
-        let idle = line(&mut wire).await;
-        let tag = idle.split_once(' ').unwrap().0;
-        reply(&mut wire, "+ idling\r\n* 1 EXISTS\r\n").await;
-        assert_eq!(line(&mut wire).await, "DONE\r\n");
-        reply(&mut wire, &format!("{tag} OK done\r\n")).await;
+        for exists in 1..=2 {
+            command(
+                &mut wire,
+                "EXAMINE \"INBOX\"",
+                "* 0 EXISTS\r\n* OK [UIDVALIDITY 17] valid\r\n$TAG OK selected\r\n",
+            )
+            .await;
+            let idle = line(&mut wire).await;
+            let (tag, command) = idle.trim_end().split_once(' ').unwrap();
+            assert_eq!(command, "IDLE");
+            reply(&mut wire, "+ idling\r\n* 1 FETCH (FLAGS (\\Seen))\r\n").await;
+            assert!(
+                tokio::time::timeout(Duration::from_millis(30), line(&mut wire))
+                    .await
+                    .is_err(),
+                "flag-only events must not wake the new-message head"
+            );
+            reply(&mut wire, &format!("* {exists} EXISTS\r\n")).await;
+            assert_eq!(line(&mut wire).await, "DONE\r\n");
+            reply(&mut wire, &format!("{tag} OK done\r\n")).await;
+        }
     });
-    assert!(tokio::time::timeout(
-        Duration::from_secs(2),
-        provider.wait_for_change("INBOX", Duration::from_secs(1))
-    )
-    .await
-    .unwrap()
-    .unwrap());
+    for _ in 0..2 {
+        assert!(tokio::time::timeout(
+            Duration::from_secs(2),
+            provider.wait_for_change("INBOX", Duration::from_secs(1))
+        )
+        .await
+        .unwrap()
+        .unwrap());
+    }
     assert!(provider
         .scan_dirty
         .load(std::sync::atomic::Ordering::Acquire));

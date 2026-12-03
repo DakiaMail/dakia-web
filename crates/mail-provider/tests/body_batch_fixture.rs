@@ -53,6 +53,12 @@ async fn body_batch_orders_by_requested_uid_and_never_returns_partial_or_wrong_c
             let size = if scenario == "large" { 65537 } else { 7 };
             command(&mut w, "UID FETCH 9,42 (UID RFC822.SIZE)", &format!("* 1 FETCH (UID 42 RFC822.SIZE 7)\r\n* 2 FETCH (UID 9 RFC822.SIZE {size})\r\n$TAG OK done\r\n")).await;
             if scenario == "large" {
+                command(
+                    &mut w,
+                    "UID FETCH 42 (UID BODY.PEEK[]<0.65537>)",
+                    &format!("{}$TAG OK done\r\n", body(42, "BODY[]<0>", "body-42")),
+                )
+                .await;
                 return;
             }
             let mut data = body(99, "BODY[]<0>", "ignored");
@@ -88,11 +94,9 @@ async fn body_batch_orders_by_requested_uid_and_never_returns_partial_or_wrong_c
                 result.unwrap(),
                 vec![b"body-09".to_vec(), b"body-42".to_vec()]
             ),
-            "large" => assert!(matches!(result, Err(e) if e.kind == ErrorKind::Unsupported)),
-            "missing" | "epoch" => {
-                assert!(matches!(result, Err(e) if e.kind == ErrorKind::StaleReference))
-            }
-            _ => assert!(matches!(result, Err(e) if e.kind == ErrorKind::Retryable)),
+            "epoch" => assert!(matches!(result, Err(e) if e.kind == ErrorKind::StaleReference)),
+            "tag" => assert!(matches!(result, Err(e) if e.kind == ErrorKind::Retryable)),
+            _ => assert!(matches!(result, Err(e) if e.kind == ErrorKind::Unsupported)),
         }
         drop(p);
         server.await.unwrap();

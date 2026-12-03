@@ -20,7 +20,7 @@ impl ImapProvider {
             quote(f)?;
         }
         self.bounded(async {
-            let mut s = self.command().await?;
+            let mut s = self.read_command().await?;
             let caps = capabilities(&mut s).await?;
             if !has(&caps, "X-GM-EXT-1") {
                 return Err(error(
@@ -84,16 +84,20 @@ impl ImapProvider {
         }
         self.bounded(async {
             let mut s = if folder.eq_ignore_ascii_case("INBOX") {
-                self.command_lane(&self.arrival_lane, true).await?
+                self.command_lane(&self.arrival_lane, "arrival", true, true).await?
             } else {
-                self.command().await?
+                self.read_command().await?
             };
-            let validity = select(&mut s, folder, true).await?;
+            let (validity, uidnext) = select_info(&mut s, folder, true).await?;
             let after = after.filter(|c| c.uidvalidity == validity);
             // IMAP reverses a range whose lower bound exceeds '*'. Filter locally
             // too; never send MAX+1 or interpret the last old UID as an arrival.
             let mut uids = match after {
-                Some(c) if c.uid == u32::MAX => Vec::new(),
+                // A fresh EXAMINE's UIDNEXT is the predicted assignment for
+                // the next delivered message. An unchanged epoch with no UID
+                // above the watermark needs no SEARCH/FETCH; missing hints
+                // keep the portable SEARCH fallback.
+                Some(c) if head_already_current(c.uid, uidnext) => Vec::new(),
                 Some(c) => search_uids(&mut s, &format!("UID {}:*", c.uid + 1)).await?,
                 None => search_uids(&mut s, "ALL").await?,
             };
@@ -224,5 +228,22 @@ impl ImapProvider {
         }
         rows.sort_by_key(|r| std::cmp::Reverse(r.reference.uid));
         Ok((rows, consumed))
+    }
+}
+
+fn head_already_current(watermark: u32, uidnext: Option<u32>) -> bool {
+    watermark == u32::MAX || uidnext.is_some_and(|next| next == watermark + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_a_current_epoch_uidnext_hint_can_skip_search() {
+        assert!(head_already_current(100, Some(101)));
+        assert!(head_already_current(u32::MAX, None));
+        assert!(!head_already_current(100, Some(102)));
+        assert!(!head_already_current(100, Some(100)));
+        assert!(!head_already_current(100, None));
     }
 }

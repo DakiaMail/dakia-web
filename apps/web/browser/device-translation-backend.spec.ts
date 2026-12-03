@@ -135,3 +135,36 @@ test("corrupt saved weights are replaced before local inference", async({page})=
   const bytes=await page.evaluate(async hash=>{const cache=await caches.open("dakia-translation-packs-v1");return (await (await cache.match(`/api/translation/models/${hash}`))!.arrayBuffer()).byteLength;},hash);
   expect(bytes).toBe(31561787);
 });
+
+
+test("German zero-size layout and manual unknown source use real local inference without host jobs", async ({ page }) => {
+  await setup(page);
+  await policy(page, "device");
+  const rows: Message[] = await (await page.request.get("/__translation/messages")).json();
+  const account = rows[0].account_id;
+  const hostJobs: string[] = [];
+  page.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/translation")) hostJobs.push(request.url()); });
+  await page.goto(`/?account=${account}&message=amazon-zero-layout`);
+  await expect(page.getByLabel("Translate from", { exact: true })).toHaveValue("de");
+  await keyboardActivate(page, 'button[title="Translate to English"]');
+  await expect(page.getByTitle("Translated message")).toBeVisible({ timeout: 150_000 });
+  await expect(page.frameLocator('iframe[title="Translated message"]').locator("body")).toContainText(/documents|project|questions/i);
+  await page.goto(`/?account=${account}&message=short-german`);
+  await expect(page.frameLocator('iframe[title="Message body"]').locator("body")).toContainText("Guten Morgen!");
+  await expect(page.getByLabel("Translate from", { exact: true })).toHaveCount(0);
+  // Reuse the verified local pack with all model requests blocked.
+  await page.route("**/api/translation/models/**", route => route.abort());
+  await page.route("**/*.wasm", route => route.abort());
+  await keyboardActivate(page, 'button[aria-label="More message actions"]');
+  await page.keyboard.press("t");
+  await page.keyboard.press("Enter");
+  const select = page.getByLabel("Translate from", { exact: true });
+  await expect(select).toBeFocused();
+  await page.keyboard.press("g");
+  await expect(select).toHaveValue("de");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTitle("Translated message")).toBeVisible();
+  await expect(page.frameLocator('iframe[title="Translated message"]').locator("body")).toContainText(/good morning/i);
+  expect(hostJobs).toEqual([]);
+});

@@ -2,6 +2,8 @@
 
 Open an email and choose **Translate to English**. Use **Show original** to switch back and **Show translation** to return to the translated version. Translation is available for the source languages supported by the selected mode; an unavailable language or failed download is shown in the reader.
 
+If the prompt is absent or the detected language is wrong, open that message’s **More message actions → Translate…**, choose the source language, then choose **Translate to English**. Opening the menu does not start translation or download a language pack.
+
 The first on-device use downloads the language pack. Later translations can reuse it without another download. Remove saved languages in **Workspace → Translation** when you no longer need them. Browsers may remove packs under storage pressure. Offline translation requires an already-available message, session, and pack; it doesn't provide offline sign-in.
 
 ![An Estonian email translated to English on the device](images/translation.webp)
@@ -22,6 +24,8 @@ The choice applies to everyone on this installation and survives restarts. Other
 ## Reader experience
 
 Translation still starts only when the reader chooses **Translate to English**. The existing source-language selector, original/translation toggle, safe mail renderer and image privacy controls remain in place.
+
+Detection runs locally on the displayed body. Substantive visible text can corroborate or override inherited HTML language declarations; ambiguous mixed content can leave the source unresolved. Valid scoped declarations survive detector abstention. Selected-part Content-Language and unambiguous whole-message Content-Language are weaker fallbacks from already available MIME. Cached mail is re-evaluated without a provider fetch, and offline browser copies still allow manual source selection. BCP 47 scripts are preserved; a script unsupported by the registered model requires manual selection. Whatlang remains the detector.
 
 The first local translation downloads the selected language's public weights and the shared WASM runtime. A circular indicator shows verified/completed bytes and incoming download progress, with a keyboard-reachable cancel action. Preparation and translation use an indeterminate indicator with reduced-motion support. Cancelling returns keyboard focus to the translation button.
 

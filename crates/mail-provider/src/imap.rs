@@ -1195,14 +1195,8 @@ async fn checked(s: &mut Connection, command: &str) -> Result<CommandOutput> {
                         .is_some_and(throttle_response),
                     _ => false,
                 };
-                s.clean = !throttled
-                    && matches!(
-                        response.parsed(),
-                        Response::Done {
-                            status: Status::No | Status::Bad,
-                            ..
-                        }
-                    );
+                // A failed command is not a reusable boundary for Dakia,
+                // even if the server provided a matching tagged rejection.
                 return Err(if throttled {
                     error(ErrorKind::Retryable, "IMAP provider throttled")
                 } else {

@@ -96,6 +96,14 @@ pub struct Metadata {
     pub internal_date: String,
     pub headers: Vec<u8>,
 }
+/// Bounded positive Gmail observations, not a generic mailbox snapshot.
+pub const GMAIL_STARRED_UID_LIMIT: usize = 4096;
+#[derive(Clone, Debug)]
+pub struct GmailStarredPage {
+    pub uidvalidity: u32,
+    pub uids: Vec<u32>,
+    pub rows: Vec<Metadata>,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Folder {
     pub name: String,

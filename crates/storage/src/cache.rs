@@ -8,6 +8,20 @@ pub struct RecentBodyCandidate {
     pub message: Message,
     pub reference: Option<String>,
     pub size: Option<u64>,
+    pub observation: Option<String>,
+    pub primary_blocked: bool,
+    pub retry: Option<RecentBodyRetry>,
+}
+
+/// A failed reader-prefetch attempt, scoped to the exact observed reference.
+/// Once retry_at is reached, the individual fetch path is eligible.
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+pub struct RecentBodyRetry {
+    pub reference: Option<String>,
+    pub observation: Option<String>,
+    pub retry_at: i64,
+    pub expires_at: i64,
+    pub failures: u32,
 }
 
 pub(crate) const STARRED_PREDICATE: &str = "json_extract(document,'$.starred')=1 AND json_array_length(document,'$.folder_ids')>0
@@ -80,10 +94,25 @@ impl Store {
         cutoff: &str,
         cursor: Option<(&str, &str)>,
         newer: bool,
+        now: i64,
     ) -> Result<Vec<RecentBodyCandidate>> {
         self.account_repository(a)
             .await?
-            .recent_cache_rows(cutoff, cursor, newer)
+            .recent_cache_rows(cutoff, cursor, newer, now)
+            .await
+    }
+    pub async fn save_recent_body_progress(
+        &self,
+        a: &AuthorizedAccount,
+        state_key: &str,
+        state: &str,
+        retries: &[(String, RecentBodyRetry)],
+        prune_at: Option<i64>,
+    ) -> Result<()> {
+        let _guard = self.gate.read().await;
+        self.account_repository(a)
+            .await?
+            .save_recent_body_progress(state_key, state, retries, prune_at)
             .await
     }
     pub async fn message_id(&self, a: &AuthorizedAccount, provider_id: &str) -> Result<String> {

@@ -73,6 +73,19 @@ pub trait MailProvider: Send + Sync {
     async fn snapshot_unchanged(&self, _checkpoint: &ModseqCheckpoint) -> Result<bool> {
         Ok(false)
     }
+    fn supports_gmail_starred(&self) -> bool {
+        false
+    }
+    /// Read the positive UID set and headers only for UIDs not yet ingested in
+    /// the same epoch. None requests the portable fallback, not an empty set.
+    async fn gmail_starred_page(
+        &self,
+        _folder: &str,
+        _known_epoch: u32,
+        _known: &[u32],
+    ) -> Result<Option<GmailStarredPage>> {
+        Ok(None)
+    }
     /// Read-only recovery after an uncertain write. Never repeats the mutation.
     async fn verify_mutation(
         &self,
@@ -238,6 +251,20 @@ impl MailProvider for AccountProvider {
     }
     fn account_id(&self) -> &str {
         &self.imap.config.account_id
+    }
+    fn supports_gmail_starred(&self) -> bool {
+        self.imap.config.kind == ProviderKind::Gmail
+    }
+    #[tracing::instrument(target = "dakia_server::provider_io", skip_all, fields(account_key = %crate::telemetry::key(&self.imap.config.account_id), request_key = %crate::telemetry::request_key(), folder_key = %crate::telemetry::key(folder), purpose = "starred", request_kind = "gmail_starred"))]
+    async fn gmail_starred_page(
+        &self,
+        folder: &str,
+        known_epoch: u32,
+        known: &[u32],
+    ) -> Result<Option<GmailStarredPage>> {
+        self.imap
+            .gmail_starred_page(folder, known_epoch, known)
+            .await
     }
     #[tracing::instrument(target = "dakia_server::provider_io", skip_all, fields(account_key = %crate::telemetry::key(&self.imap.config.account_id), request_key = %crate::telemetry::request_key(), request_kind = "probe"))]
     async fn probe(&self) -> Result<Probe> {

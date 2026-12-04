@@ -1,6 +1,28 @@
 //! Gmail references may disappear while the account-wide message ID stays live.
 use super::*;
 impl MailRuntime {
+    pub(crate) async fn known_message_at_reference(
+        &self,
+        store: &Store,
+        a: &AuthorizedAccount,
+        reference: &p::MessageRef,
+    ) -> Result<Option<Message>> {
+        if reference.account_id != a.id() {
+            return Ok(None);
+        }
+        let Some(id) = store
+            .provider_document(a, &reconcile::reference_key(reference))
+            .await?
+        else {
+            return Ok(None);
+        };
+        match store.message(a, &id).await {
+            Ok(message) => Ok(Some(message)),
+            Err(Error::NotFound) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub(super) async fn gmail_raw(
         &self,
         store: &Store,

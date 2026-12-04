@@ -151,6 +151,7 @@ pub(crate) async fn tick_at(
     let mut deferred = 0;
     for ((row, body), missed) in rows.iter().zip(prefetched).zip(batch_missed) {
         let message = &row.message;
+        let mut observation = row.observation.clone();
         let result = if let Some(body) = body {
             app.mail
                 .cache_prefetched_body(&app.store, a, &message.id, &body)
@@ -160,6 +161,15 @@ pub(crate) async fn tick_at(
             && (singles == 0 || started.elapsed() < Duration::from_secs(2))
         {
             singles += 1;
+            // Gmail creates its fence on first access. Capture that fence
+            // before fetching; a concurrent later observation must still wake
+            // the item rather than get absorbed into this failed attempt.
+            if observation.is_none()
+                && row.reference.is_some()
+                && message.provider_id.starts_with("gmail:")
+            {
+                observation = Some(app.store.content_references(a, message).await?.token);
+            }
             app.mail
                 .content_background(&app.store, a, &message.id)
                 .await
@@ -168,7 +178,7 @@ pub(crate) async fn tick_at(
             if missed {
                 // A miss still needs its first individual attempt. Make it
                 // immediately eligible without repeating the batch on restart.
-                retries.push((message.id.clone(), retry(row, at, false)));
+                retries.push((message.id.clone(), retry(row, observation, at, false)));
             }
             can_advance = false;
             continue;
@@ -184,7 +194,7 @@ pub(crate) async fn tick_at(
                 ) =>
             {
                 if missed {
-                    retries.push((message.id.clone(), retry(row, at, false)));
+                    retries.push((message.id.clone(), retry(row, observation, at, false)));
                 }
                 // Retry a provider interruption as a short account pause;
                 // it is not evidence that this message is unavailable.
@@ -192,7 +202,7 @@ pub(crate) async fn tick_at(
                 can_advance = false;
             }
             Err(error) => {
-                retries.push((message.id.clone(), retry(row, at, true)));
+                retries.push((message.id.clone(), retry(row, observation, at, true)));
                 deferred += 1;
                 tracing::info!(target: "dakia_server::diagnostics", message_key = crate::diagnostics::correlation(&message.id), error = error.1, "reader body unavailable");
             }
@@ -215,7 +225,12 @@ pub(crate) async fn tick_at(
     Ok(stored)
 }
 
-fn retry(row: &RecentBodyCandidate, at: i64, failed: bool) -> RecentBodyRetry {
+fn retry(
+    row: &RecentBodyCandidate,
+    observation: Option<String>,
+    at: i64,
+    failed: bool,
+) -> RecentBodyRetry {
     let previous = row.retry.as_ref().map_or(0, |retry| retry.failures);
     let delay = if failed {
         RETRY_AFTER * (1 << previous.min(4))
@@ -224,7 +239,7 @@ fn retry(row: &RecentBodyCandidate, at: i64, failed: bool) -> RecentBodyRetry {
     };
     RecentBodyRetry {
         reference: row.reference.clone(),
-        observation: row.observation.clone(),
+        observation,
         retry_at: at + delay,
         expires_at: at + RETRY_TTL,
         failures: previous.saturating_add(u32::from(failed)),

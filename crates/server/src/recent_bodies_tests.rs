@@ -416,3 +416,140 @@ async fn misses_use_one_batch_then_durable_individual_backoff_without_blocking_f
         .unwrap()
         .is_some());
 }
+
+#[tokio::test]
+async fn gmail_first_stale_reference_waits_for_backoff_or_a_fresh_label() {
+    let (_dir, app, _, a, _) = setup(0, 0).await;
+    let provider = Arc::new(BodyProvider {
+        account: a.id().into(),
+        batches: Mutex::new(vec![]),
+        individual: Mutex::new(vec![]),
+        missing: true.into(),
+    });
+    app.mail
+        .providers
+        .lock()
+        .await
+        .insert(a.id().into(), provider.clone());
+    let now = chrono::Utc::now();
+    let metadata = |folder: &str, uid, message_id| {
+        p::Metadata {
+        reference: p::MessageRef {
+            graph_id: None,
+            account_id: a.id().into(),
+            folder: folder.into(),
+            uidvalidity: 1,
+            uid,
+        },
+        identity: p::Identity::Gmail {
+            account_id: a.id().into(),
+            message_id,
+        },
+        gmail_thread_id: None,
+        labels: vec![],
+        seen: false,
+        starred: false,
+        size: 100,
+        internal_date: (now - chrono::Duration::days(1))
+            .format("%d-%b-%Y %H:%M:%S %z")
+            .to_string(),
+        headers: format!(
+            "From: fixture@example.invalid\r\nSubject: Message {message_id}\r\nMessage-ID: <{message_id}@example.invalid>\r\n\r\n"
+        ).into_bytes(),
+    }
+    };
+    let messages = app
+        .mail
+        .ingest_metadata(
+            &app.store,
+            &a,
+            "INBOX",
+            1,
+            vec![metadata("INBOX", 1, 101), metadata("INBOX", 2, 102)],
+        )
+        .await
+        .unwrap();
+    let stale = messages
+        .iter()
+        .find(|m| m.provider_id == "gmail:102")
+        .unwrap();
+    let healthy = messages
+        .iter()
+        .find(|m| m.provider_id == "gmail:101")
+        .unwrap();
+
+    assert!(crate::sync::recent_bodies::tick_at(&app, &a, now)
+        .await
+        .unwrap());
+    assert!(app
+        .store
+        .cached_content(&a, &healthy.id)
+        .await
+        .unwrap()
+        .is_some());
+    assert_eq!(*provider.individual.lock().await, [("INBOX".into(), 2)]);
+    let cutoff = dakia_storage::recent_body_cutoff(now);
+    let at = now.timestamp();
+    // The failed fetch itself creates a Gmail guard. That is not a new
+    // provider observation and must not cancel the 15-minute backoff.
+    assert!(app
+        .store
+        .recent_cache_rows(&a, &cutoff, None, false, at + 1)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        app.store
+            .recent_cache_rows(&a, &cutoff, None, false, at + 900)
+            .await
+            .unwrap()[0]
+            .message
+            .id,
+        stale.id
+    );
+
+    let observed = app
+        .mail
+        .ingest_metadata_at(
+            &app.store,
+            &a,
+            "All Mail",
+            1,
+            vec![metadata("All Mail", 90, 102)],
+            chrono::Utc::now().timestamp_micros(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(observed[0].id, stale.id);
+    assert_eq!(
+        app.store
+            .recent_cache_rows(&a, &cutoff, None, false, at + 2)
+            .await
+            .unwrap()[0]
+            .message
+            .id,
+        stale.id
+    );
+    let warmed = crate::sync::recent_bodies::tick_at(&app, &a, now + chrono::Duration::seconds(2))
+        .await
+        .unwrap();
+    // Depending on the keyset tie-break, the next turn may wrap the cursor.
+    assert!(
+        warmed
+            || crate::sync::recent_bodies::tick_at(&app, &a, now + chrono::Duration::seconds(3))
+                .await
+                .unwrap()
+    );
+    let content = app
+        .store
+        .cached_content(&a, &stale.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(content.text.trim(), "All Mail body 90");
+    assert_eq!(provider.batches.lock().await.len(), 1);
+    assert_eq!(
+        *provider.individual.lock().await,
+        [("INBOX".into(), 2), ("All Mail".into(), 90)]
+    );
+}

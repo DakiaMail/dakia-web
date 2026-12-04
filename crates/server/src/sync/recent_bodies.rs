@@ -1,6 +1,7 @@
 //! Materialize the reader's rolling 90-day window independently of search.
 use super::*;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use dakia_storage::{RecentBodyCandidate, RecentBodyRetry};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -8,6 +9,8 @@ use std::{
 
 const STATE: &str = "sync:recent-reader-bodies";
 const BATCH_BYTES: u32 = 4 * 1024 * 1024;
+const RETRY_AFTER: i64 = 15 * 60;
+const RETRY_TTL: i64 = 24 * 60 * 60;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Sweep {
@@ -19,18 +22,26 @@ struct Sweep {
 
 #[tracing::instrument(target = "dakia_server::diagnostics", skip_all, fields(account_key = crate::diagnostics::correlation(a.id()), purpose = "recent_reader_bodies"))]
 pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool> {
+    tick_at(app, a, Utc::now()).await
+}
+
+pub(crate) async fn tick_at(
+    app: &App,
+    a: &AuthorizedAccount,
+    now: DateTime<Utc>,
+) -> crate::Result<bool> {
     let lane = app.mail.sync_lane(a).await;
     let Ok(_guard) = lane.try_lock() else {
         return Ok(false);
     };
-    let now = Utc::now();
+    let at = now.timestamp();
     let mut state: Sweep = app
         .store
         .provider_document(a, STATE)
         .await?
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
-    if state.due > now.timestamp() {
+    if state.due > at {
         return Ok(false);
     }
     let cutoff = dakia_storage::recent_body_cutoff(now);
@@ -38,12 +49,10 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
         .before
         .as_ref()
         .map(|(date, id)| (date.as_str(), id.as_str()));
-    // Once the historical cursor has moved, arrivals can land ahead of it.
-    // Give them the next bounded batch, while reserving alternate turns for
-    // historical mail even when new arrivals never stop.
+    // Alternate arrivals ahead of the historical cursor with historical work.
     let fresh = if cursor.is_some() && !state.historical_next {
         app.store
-            .recent_cache_rows(a, &cutoff, cursor, true)
+            .recent_cache_rows(a, &cutoff, cursor, true, at)
             .await?
     } else {
         Vec::new()
@@ -53,24 +62,26 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
         fresh
     } else {
         app.store
-            .recent_cache_rows(a, &cutoff, cursor, false)
+            .recent_cache_rows(a, &cutoff, cursor, false, at)
             .await?
     };
     if rows.is_empty() {
         // Wrap immediately after history drains: newer mail may still need
         // attention. Throttle only an idle scan of the whole window.
-        state.due = if state.before.take().is_some() {
-            0
-        } else {
-            now.timestamp() + 30
-        };
+        let wrapped = state.before.take().is_some();
+        state.due = if wrapped { 0 } else { at + 30 };
         state.historical_next = false;
-        save(app, a, &state).await?;
+        save(app, a, &state, &[], (!wrapped).then_some(at)).await?;
         return Ok(false);
     }
 
     let mut groups: BTreeMap<(bool, String, u32), Vec<(usize, p::MessageRef)>> = BTreeMap::new();
     for (i, row) in rows.iter().enumerate() {
+        // An incomplete batch body is not proof of a stale UID. Put it on the
+        // verified single-reader path, where Gmail can use existing alternatives.
+        if row.retry.is_some() || row.primary_blocked {
+            continue;
+        }
         let reference = row
             .reference
             .as_deref()
@@ -82,8 +93,6 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
                 64 * 1024
             };
             if row.size.is_some_and(|size| size > item_limit) {
-                // A known large message uses the individual path without
-                // causing all of the folder's small bodies to miss the batch.
                 continue;
             }
             let scope = if r.graph_id.is_some() {
@@ -95,44 +104,52 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
         }
     }
     let started = Instant::now();
-    let provider = app.mail.provider(&app.store, a).await?;
     let mut prefetched: Vec<Option<Vec<u8>>> = vec![None; rows.len()];
-    // Group by IMAP folder/UIDVALIDITY (or Graph account), preserving a
-    // one-to-one correspondence with the ordered, verified batch results.
+    let mut batch_missed = vec![false; rows.len()];
     let mut transport_interrupted = false;
-    for group in groups.into_values().filter(|g| g.len() >= 2) {
-        if started.elapsed() >= Duration::from_secs(2) {
-            break;
-        }
-        let refs: Vec<_> = group.iter().map(|(_, r)| r.clone()).collect();
-        match provider.fetch_batch_available(&refs, BATCH_BYTES).await {
-            Ok(bodies) if bodies.len() == group.len() => {
-                tracing::info!(target: "dakia_server::provider_io", operation = "recent_body_batch",
-                    requested = refs.len(), fetched = bodies.iter().flatten().count(), "provider_io");
-                for ((i, _), body) in group.into_iter().zip(bodies) {
-                    prefetched[i] = body;
-                }
-            }
-            Err(error)
-                if matches!(
-                    error.kind,
-                    p::ErrorKind::Retryable | p::ErrorKind::Authentication
-                ) =>
-            {
-                // A failed wire turn has no verified partial data. Keep its
-                // rows pending, rather than immediately opening more sockets
-                // to retry each of them individually.
-                transport_interrupted = true;
+    let mut batches = groups.into_values().filter(|g| g.len() >= 2).peekable();
+    if batches.peek().is_some() {
+        let provider = app.mail.provider(&app.store, a).await?;
+        for group in batches {
+            if started.elapsed() >= Duration::from_secs(2) {
                 break;
             }
-            _ => {}
+            let refs: Vec<_> = group.iter().map(|(_, r)| r.clone()).collect();
+            match provider.fetch_batch_available(&refs, BATCH_BYTES).await {
+                Ok(bodies) if bodies.len() == group.len() => {
+                    tracing::info!(target: "dakia_server::provider_io", operation = "recent_body_batch",
+                        requested = refs.len(), fetched = bodies.iter().flatten().count(), "provider_io");
+                    for ((i, _), body) in group.into_iter().zip(bodies) {
+                        batch_missed[i] = body.is_none();
+                        prefetched[i] = body;
+                    }
+                }
+                Err(error)
+                    if matches!(
+                        error.kind,
+                        p::ErrorKind::Retryable | p::ErrorKind::Authentication
+                    ) =>
+                {
+                    // A transport failure says nothing about individual UIDs.
+                    transport_interrupted = true;
+                    break;
+                }
+                _ => {
+                    for (i, _) in group {
+                        batch_missed[i] = true;
+                    }
+                }
+            }
         }
     }
+
     let mut stored = false;
     let mut last = None;
     let mut singles = 0;
     let mut can_advance = true;
-    for (row, body) in rows.iter().zip(prefetched) {
+    let mut retries = Vec::new();
+    let mut deferred = 0;
+    for ((row, body), missed) in rows.iter().zip(prefetched).zip(batch_missed) {
         let message = &row.message;
         let result = if let Some(body) = body {
             app.mail
@@ -142,21 +159,42 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
             && singles < 4
             && (singles == 0 || started.elapsed() < Duration::from_secs(2))
         {
-            // Continue past unavailable/oversized mail; retry on the next
-            // sweep. Use the normal path for Gmail's alternate references.
             singles += 1;
             app.mail
                 .content_background(&app.store, a, &message.id)
                 .await
                 .map(|_| ())
         } else {
+            if missed {
+                // A miss still needs its first individual attempt. Make it
+                // immediately eligible without repeating the batch on restart.
+                retries.push((message.id.clone(), retry(row, at, false)));
+            }
             can_advance = false;
             continue;
         };
         match result {
             Ok(()) => stored = true,
+            Err(error)
+                if matches!(
+                    error.1,
+                    "account_reconnect_required"
+                        | "provider_unavailable"
+                        | "provider_outcome_unknown"
+                ) =>
+            {
+                if missed {
+                    retries.push((message.id.clone(), retry(row, at, false)));
+                }
+                // Retry a provider interruption as a short account pause;
+                // it is not evidence that this message is unavailable.
+                transport_interrupted = true;
+                can_advance = false;
+            }
             Err(error) => {
-                tracing::info!(target: "dakia_server::diagnostics", message_key = crate::diagnostics::correlation(&message.id), error = error.1, "reader body unavailable")
+                retries.push((message.id.clone(), retry(row, at, true)));
+                deferred += 1;
+                tracing::info!(target: "dakia_server::diagnostics", message_key = crate::diagnostics::correlation(&message.id), error = error.1, "reader body unavailable");
             }
         }
         if can_advance {
@@ -167,24 +205,46 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
         state.before = last;
     }
     state.historical_next = prioritizing;
-    // Back off after failures rather than keeping provider recovery busy.
-    state.due = if transport_interrupted {
-        now.timestamp() + 30
-    } else if stored {
-        0
-    } else {
-        now.timestamp() + 5
-    };
-    save(app, a, &state).await?;
+    state.due = if transport_interrupted { at + 30 } else { 0 };
+    if !retries.is_empty() {
+        tracing::info!(target: "dakia_server::provider_io", operation = "recent_body_retry",
+            individual_pending = retries.len() - deferred, deferred, "provider_io");
+    }
+    // A restart must not advance the historical cursor without its retries.
+    save(app, a, &state, &retries, None).await?;
     Ok(stored)
 }
 
-async fn save(app: &App, a: &AuthorizedAccount, state: &Sweep) -> crate::Result<()> {
+fn retry(row: &RecentBodyCandidate, at: i64, failed: bool) -> RecentBodyRetry {
+    let previous = row.retry.as_ref().map_or(0, |retry| retry.failures);
+    let delay = if failed {
+        RETRY_AFTER * (1 << previous.min(4))
+    } else {
+        0
+    };
+    RecentBodyRetry {
+        reference: row.reference.clone(),
+        observation: row.observation.clone(),
+        retry_at: at + delay,
+        expires_at: at + RETRY_TTL,
+        failures: previous.saturating_add(u32::from(failed)),
+    }
+}
+
+async fn save(
+    app: &App,
+    a: &AuthorizedAccount,
+    state: &Sweep,
+    retries: &[(String, RecentBodyRetry)],
+    prune_at: Option<i64>,
+) -> crate::Result<()> {
     app.store
-        .put_provider_document(
+        .save_recent_body_progress(
             a,
             STATE,
             &serde_json::to_string(state).map_err(dakia_storage::Error::from)?,
+            retries,
+            prune_at,
         )
         .await?;
     Ok(())

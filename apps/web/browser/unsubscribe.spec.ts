@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { accounts, content, page as mail } from "./fixtures";
 import type { UnsubscribeAction } from "../src/Unsubscribe";
 async function fixture(page: Page, action: UnsubscribeAction | null, fail = false) {
@@ -42,8 +43,8 @@ for (const mobile of [false, true]) for (const dark of [false, true]) {
     await expect(image).toBeVisible();
     expect(await image.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
     const logo = await page.request.get("/dakia-icon-512.png");
-    // Exact original PNG used by apps/site/src/site.tsx, not the approximate SVG.
-    expect(createHash("sha256").update(await logo.body()).digest("hex")).toBe("1b003fd4d98cffeb70f3b45606e974227a8028c29f8398a9136c6da083c5c8c2");
+    // Compare the served logo with the current repository asset.
+    expect(createHash("sha256").update(await logo.body()).digest("hex")).toBe(createHash("sha256").update(readFileSync(new URL("../public/dakia-icon-512.png", import.meta.url))).digest("hex"));
     await page.screenshot({ path: `artifacts/branding-${label}.png`, animations: "disabled" });
     if (mobile) await page.getByRole("complementary").getByRole("button", { name: "Close navigation" }).click();
     await open(page);
@@ -56,12 +57,43 @@ for (const mobile of [false, true]) for (const dark of [false, true]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
-test("unsupported webpages never navigate; mailto sends directly without a composer", async ({ page }) => {
+for (const { width, dark, host } of [
+  { width: 390, dark: false, host: "substack.com" },
+  { width: 320, dark: true, host: "unsubscribe." + "a".repeat(55) + ".example.org" },
+  { width: 1480, dark: false, host: "substack.com" },
+  { width: 1480, dark: true, host: "substack.com" },
+]) {
+  test(`reader styles web unsubscribe beside sender metadata at ${width} ${dark ? "dark" : "light"}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(dark => localStorage.setItem("dakia-theme", dark ? "dark" : "light"), dark);
+    const url = `https://${host}/unsubscribe?token=synthetic`;
+    const mutations = await fixture(page, { kind: "web", url });
+    await open(page);
+    const article = page.getByRole("region", { name: "Message from Maya Chen" });
+    const trigger = article.getByRole("link", { name: `Unsubscribe ${host}` });
+    await expect(trigger).toHaveAttribute("href", url);
+    await expect(trigger).toHaveAttribute("target", "_blank");
+    await expect(trigger).toHaveAttribute("referrerpolicy", "no-referrer");
+    const sender = await article.locator(".conversation-sender").boundingBox();
+    const box = await trigger.boundingBox();
+    expect(sender).not.toBeNull();
+    expect(box).not.toBeNull();
+    expect(Math.abs(sender!.x - box!.x)).toBeLessThanOrEqual(1);
+    expect(box!.height).toBeGreaterThanOrEqual(width <= 600 ? 44 : 32);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+    await expect(trigger).toHaveCSS("border-top-width", "1px");
+    await expect(trigger).toHaveCSS("text-decoration-line", "none");
+    await expect(trigger.locator(".unsubscribe-domain")).toHaveCSS("text-overflow", "ellipsis");
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
+    expect(mutations.filter(m => m.path.endsWith("/unsubscribe"))).toHaveLength(0);
+    await article.screenshot({ path: `artifacts/unsubscribe-reader-${width}-${dark ? "dark" : "light"}.png`, animations: "disabled" });
+  });
+}
+test("webpages require an explicit link; mailto sends directly without a composer", async ({ page }) => {
   const mutations = await fixture(page, { kind: "web", url: "https://newsletter.example.org/leave?token=fixture" });
   await open(page);
-  await page.getByRole("button", { name: "Unsubscribe", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("doesn’t support direct unsubscribe");
-  await expect(page.getByRole("link", { name: "Open unsubscribe page" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Unsubscribe newsletter.example.org" })).toHaveAttribute("href", "https://newsletter.example.org/leave?token=fixture");
   expect(mutations.filter(m => m.path.endsWith("/unsubscribe"))).toHaveLength(0);
   await page.route("**/api/**/unsubscribe", route => {
     if (route.request().method() === "GET") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ kind: "mailto", to: "listunsubscribe-synthetic@email.example.org", subject: "Unsubscribe", body: "Please remove me.\n<not markup>" }) });
@@ -115,4 +147,54 @@ test("favicon, touch and install icons are real canonical assets; login is brand
     expect((await response.body()).subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
   }
   await page.screenshot({ path: "artifacts/branding-login-light.png" });
+});
+
+for (const dark of [false, true]) for (const narrow of [false, true]) test(`Substack fallback is deliberate and survives reload ${dark}-${narrow}`, async ({ page }) => {
+  await page.setViewportSize(narrow ? { width: 390, height: 500 } : { width: 1480, height: 980 });
+  await page.addInitScript(dark => localStorage.setItem("dakia-theme", dark ? "dark" : "light"), dark);
+  const action = { kind: "one_click" as const, url: "https://example-publication.substack.com/action/disable_email?token=synthetic" };
+  await fixture(page, action);
+  let status: string | null = null;
+  let writes = 0;
+  await page.route("**/api/**/unsubscribe", route => {
+    if (route.request().method() === "GET") return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...action, attempt_status: status }) });
+    writes++; status = "request_not_confirmed";
+    return route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ code: "unsubscribe_not_confirmed" }) });
+  });
+  // Navigate the actual reader journey with the keyboard.
+  async function tabTo(name: string) {
+    for (let i = 0; i < 300; i++) {
+      if (await page.getByRole("button", { name, exact: true }).evaluateAll(els => els.some(e => e === document.activeElement))) return;
+      await page.keyboard.press("Tab");
+    }
+    throw new Error(`Could not tab to ${name}`);
+  }
+  // The fixture's first message is a button whose accessible name includes sender/subject.
+  for (let i = 0; i < 300; i++) {
+    if (await page.getByRole("button", { name: /Maya Chen/ }).evaluateAll(els => els.some(e => e === document.activeElement))) break;
+    await page.keyboard.press("Tab");
+  }
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Unsubscribe", exact: true })).toBeVisible();
+  await tabTo("Unsubscribe"); await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("wasn’t confirmed");
+  await expect(page.getByRole("link", { name: /Open unsubscribe page/ })).toHaveCount(0);
+  await tabTo("Review unsubscribe page"); await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  const link = dialog.getByRole("link", { name: /Open unsubscribe page/ });
+  await expect(link).toHaveAttribute("href", action.url);
+  await expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
+  await expect(dialog).toContainText("may already have been processed");
+  await expect(page.getByRole("heading", { name: "Unsubscribe request sent" })).toHaveCount(0);
+  expect(await dialog.evaluate(e => e.contains(document.activeElement))).toBe(true);
+  await page.screenshot({ path: `artifacts/substack-fallback-${dark}-${narrow}.png`, animations: "disabled" });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Review unsubscribe page" })).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Review unsubscribe page" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unsubscribe", exact: true })).toBeVisible();
+  await tabTo("Unsubscribe"); await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  expect(writes).toBe(1);
 });

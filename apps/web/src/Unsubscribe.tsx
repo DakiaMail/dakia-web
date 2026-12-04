@@ -29,7 +29,7 @@ export function validAction(value: unknown): value is UnsubscribeAction {
 type Info = UnsubscribeAction & { attempt_status?: string | null };
 function outcomeError(status: string) {
   if (status === "not_sent") return "The unsubscribe request wasn’t sent.";
-  if (status === "request_rejected") return "The sender did not accept the unsubscribe request.";
+  if (status === "request_rejected" || status === "request_not_confirmed") return "The one-click unsubscribe request wasn’t confirmed. No further request will be sent.";
   return "Unsubscribe status is unavailable. No further request will be sent.";
 }
 export function Unsubscribe({ message, account, onCleanup, lazy = false }: { message: Message; account?: Account; onDraft?: (draft: Draft) => void; lazy?: boolean; onCleanup?: (rows: Message[]) => void }) {
@@ -42,6 +42,7 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
+  const fallbackTrigger = useRef<HTMLButtonElement>(null);
   const sending = useRef(false);
   const action = validAction(info.data) ? info.data : null;
   const cached = useQuery({ queryKey: ["sender-mail", message.account_id, message.id], queryFn: ({ signal }) => api.senderMail(message, signal), enabled: busy || open, retry: false, staleTime: 0, refetchOnWindowFocus: false });
@@ -49,7 +50,8 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
   const success = done || status === "request_accepted";
   const failure = busy ? "" : error || (status && status !== "request_accepted" ? outcomeError(status) : "");
   if (!action && !lazy) return null;
-  const close = () => { if (busy) return false; setOpen(false); requestAnimationFrame(() => trigger.current?.focus()); };
+  const fallback = !success && action?.kind === "one_click" && !!failure ? action.url : null;
+  const close = () => { if (busy) return false; setOpen(false); };
   const confirm = async () => {
     if (sending.current) return;
     sending.current = true;
@@ -83,15 +85,25 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
         recovered = await info.refetch();
       }
       if (recovered.data?.attempt_status === "request_accepted") { setDone(true); setOpen(true); }
-      else setError(outcomeError(recovered.data?.attempt_status || (error instanceof ApiFailure && error.code === "unsubscribe_not_confirmed" ? "request_rejected" : "result_unknown")));
+      else setError(outcomeError(recovered.data?.attempt_status || (error instanceof ApiFailure && error.code === "unsubscribe_request_rejected" ? "request_rejected" : "result_unknown")));
     } finally { sending.current = false; setBusy(false); }
   };
   return <div className="unsubscribe">
-    {action?.kind === "web" ? <a href={action.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Unsubscribe <span>{new URL(action.url).hostname}</span></a> : <button title="Unsubscribe" ref={trigger} className="unsubscribe-trigger" disabled={busy} onClick={() => void confirm()}><MailMinus size={15} />Unsubscribe</button>}
-    {failure && !open && <p role="alert" className="error">{failure}</p>}
-    {open && <Modal title={success ? "Unsubscribe request sent" : "Unsubscribe request"} onClose={close}>
+    {action?.kind === "web" ? <a className={lazy ? undefined : "unsubscribe-trigger"} href={action.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{!lazy && <MailMinus size={15} aria-hidden="true" />}Unsubscribe <span className="unsubscribe-domain">{new URL(action.url).hostname}</span></a> : <button title="Unsubscribe" ref={trigger} className="unsubscribe-trigger" disabled={busy} onClick={() => void confirm()}><MailMinus size={15} aria-hidden="true" />Unsubscribe</button>}
+    {failure && !open && <><p role="alert" className="error">{failure}</p>{fallback && <button ref={fallbackTrigger} onClick={() => setOpen(true)}>Review unsubscribe page</button>}</>}
+    {open && <Modal title={success ? "Unsubscribe request sent" : "Unsubscribe request"} onClose={close} restoreFocus={() => fallbackTrigger.current || trigger.current}>
       <div className="unsubscribe-content">
-      {success ? <>{account && <SenderCleanup message={message} account={account} cached={cached.data} cacheFailed={cached.isError} onClose={rows => { close(); onCleanup?.(rows); }} />}<div className="form-actions"><button title="Done" onClick={close}>Done</button></div></> : <><p role="alert">{failure}</p><button title="Close" onClick={close}>Close</button></>}
+      {success ? <>
+        {account && <SenderCleanup message={message} account={account} cached={cached.data} cacheFailed={cached.isError} onClose={rows => { close(); onCleanup?.(rows); }} />}
+        <div className="form-actions"><button title="Done" onClick={close}>Done</button></div>
+      </> : <>
+        <p role="alert">{failure}</p>
+        {fallback && <p>The request may already have been processed. You can open the sender-provided unsubscribe page to check or finish unsubscribing. Opening it may change your subscription. Dakia cannot verify the result.</p>}
+        <div className="form-actions">
+          {fallback && <a className="button" href={fallback} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open unsubscribe page <span>{new URL(fallback).hostname}</span></a>}
+          <button title="Close" onClick={close}>Close</button>
+        </div>
+      </>}
       </div>
     </Modal>}
   </div>;

@@ -147,6 +147,7 @@ kbd {
 .unsubscribe { margin: 0 0 16px; }
 .unsubscribe-content { padding: 22px; line-height: 1.6; }
 .unsubscribe-content .form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.unsubscribe-content .form-actions a { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
 .unsubscribe-content button, .unsubscribe-content .button { min-height: 44px; }
 .unsubscribe-trigger { display: inline-flex; align-items: center; gap: 6px; color: var(--color-secondary); }
 .sender-cleanup-scope { overflow-wrap: anywhere; }

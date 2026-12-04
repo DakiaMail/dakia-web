@@ -383,7 +383,8 @@ pub(crate) async fn execute(
     // An interrupted process leaves 'attempted', which is deliberately uncertain.
     let outcome = match &result {
         Ok(()) => "request_accepted",
-        Err(ApiFailure(_, "unsubscribe_not_confirmed")) => "request_rejected",
+        Err(ApiFailure(_, "unsubscribe_request_rejected")) => "request_rejected",
+        Err(ApiFailure(_, "unsubscribe_not_confirmed")) => "request_not_confirmed",
         Err(ApiFailure(_, "unsubscribe_unavailable")) => "not_sent",
         Err(_) => "result_unknown",
     };
@@ -448,7 +449,15 @@ async fn send(client: &reqwest::Client, url: Url) -> Result<()> {
     if !response.status().is_success() {
         return Err(ApiFailure(
             StatusCode::BAD_GATEWAY,
-            "unsubscribe_not_confirmed",
+            if response.status().is_client_error()
+                && !matches!(response.status().as_u16(), 405 | 408 | 429)
+            {
+                "unsubscribe_request_rejected"
+            } else {
+                // Redirects, unsupported methods, rate limits and server errors
+                // do not establish that the sender rejected the subscription.
+                "unsubscribe_not_confirmed"
+            },
         ));
     }
     Ok(())
@@ -477,6 +486,25 @@ mod tests {
                 true
             ),
             None
+        );
+    }
+    #[test]
+    fn synthetic_substack_headers_keep_the_official_page_without_one_click() {
+        // Shape only; this opaque value is synthetic, never a real subscriber token.
+        let url = "https://example-publication.substack.com/action/disable_email?token=synthetic";
+        let raw = format!("From: Example <example-publication@substack.com>\r\nList-Unsubscribe: <{url}>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n\r\nSynthetic newsletter");
+        assert_eq!(
+            select(raw.as_bytes(), true),
+            Some(Action::OneClick { url: url.into() })
+        );
+        assert_eq!(
+            select(raw.as_bytes(), false),
+            Some(Action::Web { url: url.into() })
+        );
+        let manual = raw.replace("List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n", "");
+        assert_eq!(
+            select(manual.as_bytes(), true),
+            Some(Action::Web { url: url.into() })
         );
     }
     #[test]
@@ -536,6 +564,11 @@ mod tests {
             )
             .route("/error", post(|| async { StatusCode::BAD_REQUEST }))
             .route(
+                "/unsupported",
+                post(|| async { StatusCode::METHOD_NOT_ALLOWED }),
+            )
+            .route("/limited", post(|| async { StatusCode::TOO_MANY_REQUESTS }))
+            .route(
                 "/server-error",
                 post(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
             )
@@ -577,13 +610,23 @@ mod tests {
         )
         .await
         .is_ok());
-        for path in ["error", "server-error", "redirect"] {
-            assert!(send(
-                &client,
-                Url::parse(&format!("http://{address}/{path}")).unwrap()
-            )
-            .await
-            .is_err());
+        for (path, code) in [
+            ("error", "unsubscribe_request_rejected"),
+            ("server-error", "unsubscribe_not_confirmed"),
+            ("redirect", "unsubscribe_not_confirmed"),
+            ("unsupported", "unsubscribe_not_confirmed"),
+            ("limited", "unsubscribe_not_confirmed"),
+        ] {
+            assert_eq!(
+                send(
+                    &client,
+                    Url::parse(&format!("http://{address}/{path}")).unwrap()
+                )
+                .await
+                .unwrap_err()
+                .1,
+                code
+            );
         }
         assert!(super::post(&format!("https://{address}/ok")).await.is_err());
         let error = send(

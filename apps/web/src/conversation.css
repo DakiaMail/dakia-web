@@ -31,6 +31,33 @@
 .expanded .conversation-chevron { transform: rotate(180deg); }
 .conversation-body { padding: 12px 0 0 32px; }
 .conversation-body[hidden] { display: none; }
+/* Keep app actions aligned with the sender, not the edge-to-edge email body. */
+.conversation-body > .unsubscribe { margin-block: 0 12px; }
+.conversation-body > .unsubscribe > .unsubscribe-trigger {
+  box-sizing: border-box;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--ui-control-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.conversation-body > .unsubscribe > .unsubscribe-trigger:hover { background: var(--color-subtle); }
+.conversation-body > .unsubscribe > .unsubscribe-trigger svg { flex: none; color: var(--color-secondary); }
+.conversation-body .unsubscribe-domain {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-secondary);
+  font-size: 11px;
+  font-weight: 400;
+}
 .conversation-body .mail-body { min-height: 48px; }
 .conversation-body .translation-tools:empty { display: none; }
 .conversation-body .attachments { flex-wrap: wrap; }
@@ -56,5 +83,7 @@
   .conversation-toggle { min-height: var(--ui-touch-target); }
   .conversation-recipient-line .conversation-recipients { min-height: 32px; }
   .conversation-body { padding: 8px 0 0; }
+  .conversation-body > .unsubscribe { margin-inline: 42px 12px; }
+  .conversation-body > .unsubscribe > .unsubscribe-trigger { min-height: 44px; }
   .conversation-action-error { padding: 0 16px; }
 }

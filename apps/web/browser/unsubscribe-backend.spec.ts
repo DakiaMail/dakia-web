@@ -54,4 +54,19 @@ test("one click sends the exact header email once, reload and repeated clicks on
   expect(posts.filter(p => p.endsWith("/one-click-email/unsubscribe"))).toHaveLength(1);
   expect(posts.filter(p => p.endsWith("/one-click-http/unsubscribe"))).toHaveLength(1);
   await expect.poll(async () => (await page.request.get("/fixture-receipts")).json()).toEqual({ smtp_verified: true, smtp_sends: 1, http_requests: 1 });
+  // A real controlled redirect traverses the same server route and durable claim.
+  await page.goto(`/?account=${account}&message=one-click-http-failed`);
+  await trigger.click();
+  await expect(page.getByRole("alert")).toContainText("wasn’t confirmed");
+  const failurePath = `/api/accounts/${account}/messages/one-click-http-failed/unsubscribe`;
+  expect((await (await page.request.get(failurePath)).json()).attempt_status).toBe("request_not_confirmed");
+  await page.getByRole("button", { name: "Review unsubscribe page" }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: /Open unsubscribe page/ })).toHaveAttribute("href", "https://newsletter.example.org/browser-synthetic");
+  await expect(page.getByRole("heading", { name: "Unsubscribe request sent" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.reload(); await trigger.click();
+  await expect(page.getByRole("heading", { name: "Unsubscribe request" , exact: true })).toBeVisible();
+  expect(posts.filter(p => p.endsWith("/one-click-http-failed/unsubscribe"))).toHaveLength(1);
+  await expect.poll(async () => (await page.request.get("/fixture-receipts")).json()).toEqual({ smtp_verified: true, smtp_sends: 1, http_requests: 2 });
+
 });

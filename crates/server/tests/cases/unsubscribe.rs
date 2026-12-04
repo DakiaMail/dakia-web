@@ -188,6 +188,7 @@ async fn unsubscribe_is_owned_csrf_protected_and_claimed_once_without_network() 
     for status in [
         "request_accepted",
         "request_rejected",
+        "request_not_confirmed",
         "not_sent",
         "result_unknown",
         "attempted",

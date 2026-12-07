@@ -21,19 +21,21 @@ export function AttentionStrip({ account, ids, overrides, removed, snoozed, open
   });
   const rows = mailRows([...(attention.data?.pages || []), { rows: Object.values(overrides).filter(m => ids.includes(m.account_id)) }], overrides).filter(m => needsAttention(m, now) && !removed[`${m.account_id}/${m.id}`] && !snoozed[`${m.account_id}/${m.thread_id}`] && m.folder_ids.some(f => f.toUpperCase() === "INBOX"));
   if (!rows.length && !attention.isError) return null;
-  return <section className={`attention-strip${expanded ? " is-expanded" : ""}`} aria-label="Needs attention">
-    <div className="attention-heading"><h2>Needs attention</h2>{(rows.length > 3 || attention.hasNextPage) && <button onClick={showAll}>Show more</button>}</div>
+  return <section className="attention-strip" aria-label="Needs attention">
     <button className="attention-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>
-      <span>Needs attention</span><span className="attention-count">{attention.isError ? "!" : <>{rows.length}{attention.hasNextPage ? "+" : ""}</>}</span><ChevronDown size={16} aria-hidden="true" />
+      <span>{attention.isError && !rows.length ? "Needs attention unavailable" : "Needs attention"}</span>
+      {rows.length > 0 && <span className="attention-count">{rows.length}{attention.hasNextPage ? "+" : ""}</span>}
+      <ChevronDown size={16} aria-hidden="true" />
     </button>
-    <div id={detailsId} className="attention-details">
+    <div id={detailsId} className="attention-details" hidden={!expanded}>
       {attention.isError && <p role="status">Couldn’t update attention items. <button onClick={() => void attention.refetch()}>Try again</button></p>}
       {rows.slice(0, 3).map(m => <div className="attention-item" key={`${m.account_id}/${m.id}`}>
         <button className="attention-open" onClick={() => open(m)}><span>{m.sender.name || m.sender.email}</span><strong>{m.subject || "(No subject)"}</strong><span>{classification(m).attention.filter(a => !a.expires_at || Date.parse(a.expires_at) > now).map(a => a.label).join(" · ") || "Marked for attention"}</span></button>
         <button aria-label={`Dismiss attention for ${m.subject || "message"}`} onClick={event => {
+          const toggle = event.currentTarget.closest('.attention-strip')?.querySelector<HTMLButtonElement>('.attention-toggle');
           const next = event.currentTarget.closest(".attention-item")?.nextElementSibling?.querySelector<HTMLButtonElement>(".attention-open");
           act([m], { kind: "attention", value: false });
-          requestAnimationFrame(() => { if (document.activeElement === document.body) (next?.isConnected ? next : document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]'))?.focus(); });
+          requestAnimationFrame(() => { if (document.activeElement === document.body) (next?.isConnected ? next : toggle?.isConnected ? toggle : document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]'))?.focus(); });
         }}>Dismiss</button>
       </div>)}
       {(rows.length > 3 || attention.hasNextPage) && <button className="attention-more" onClick={showAll}>View all attention items</button>}

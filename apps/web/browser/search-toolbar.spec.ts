@@ -205,7 +205,12 @@ for (const theme of ["light", "dark"]) for (const width of [320, 390]) {
     await expect(page.getByRole("button", { name: "View all attention items" })).toBeVisible();
     await page.keyboard.press("Enter"); await expect(page.locator(".attention-open").first()).toBeHidden();
     await page.setViewportSize({ width: 1480, height: 980 });
-    await expect(toggle).toBeHidden(); await expect(page.locator(".attention-open").first()).toBeVisible();
+    await expect(toggle).toBeVisible(); await expect(page.locator(".attention-open").first()).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Select a message", exact: true })).toBeVisible();
+    await page.screenshot({path: `artifacts/search-toolbar/desktop-compact-inbox-${theme}-${width}.png`, animations: "disabled"});
+    await toggle.focus(); await page.keyboard.press("Space");
+    await expect(toggle).toBeFocused(); await expect(page.locator(".attention-open").first()).toBeVisible();
+    await page.keyboard.press("Space"); await expect(page.locator(".attention-open").first()).toBeHidden();
     await page.setViewportSize({ width, height: 560 });
     await selectAccount(page, accounts[0].id);
     await expect(page.locator('nav[aria-label="Accounts"] button.selected')).toContainText(accounts[0].display_name);
@@ -215,5 +220,30 @@ for (const theme of ["light", "dark"]) for (const width of [320, 390]) {
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `artifacts/search-toolbar/mobile-inbox-${theme}-${width}.png` });
+  });
+}
+
+for (const [theme, width] of [["light", 390], ["dark", 1480]] as const) {
+  test(`compact workspace account controls ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width < 600 ? 560 : 980 });
+    await fixture(page, theme);
+    if (width < 600) await page.getByRole("button", { name: "Open navigation", exact: true }).press("Enter");
+    await page.getByRole("button", { name: "Manage workspace", exact: true }).press("Enter");
+    const workspace = page.getByRole("main", { name: "Workspace management" });
+    await expect(workspace.getByRole("heading", { name: "Workspace", exact: true })).toBeFocused();
+    const account = workspace.getByRole("article", { name: "Work" });
+    await expect(account.getByText("alex@example.com", { exact: true })).toBeVisible();
+    await expect(workspace.getByText("Connected", { exact: true })).toHaveCount(0);
+    const settings = account.getByRole("button", { name: "Mailbox settings" });
+    await settings.focus();
+    await page.keyboard.press("Tab");
+    await expect(account.getByRole("button", { name: "Remove account" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(settings).toBeFocused();
+    await page.screenshot({path: `artifacts/search-toolbar/compact-workspace-${theme}-${width}.png`, animations: "disabled"});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await workspace.getByRole("button", { name: "Back to mail" }).press("Enter");
+    const returnTarget = page.getByRole("button", { name: width < 600 ? "Open navigation" : "Manage workspace", exact: true });
+    await expect(returnTarget).toBeFocused();
   });
 }

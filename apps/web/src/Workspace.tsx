@@ -1,4 +1,4 @@
-import { ArrowLeft, Keyboard, Mail, Plus, Settings2, Shield } from "lucide-react";
+import { ArrowLeft, Keyboard, Plus, Settings2, Shield } from "lucide-react";
 import type { Account } from "@dakia/api-types";
 import { useEffect, useRef, useState } from "react";
 import { SearchSettings } from "./SearchSettings";
@@ -38,13 +38,13 @@ export function Workspace({ updatesFocus = 0, userId, accounts, onBack, onConnec
     <header className="workspace-header"><button title="Back to mail" onClick={onBack}><ArrowLeft size={18} />Back to mail</button></header>
     <div className="workspace-content">
       <h1 ref={heading} tabIndex={-1}>Workspace</h1>
-      <p className="workspace-intro">Your accounts and preferences, in one place.</p>
       <ReleaseSettings userId={userId} focusRequest={updatesFocus} />
       <section aria-labelledby="workspace-accounts">
         <div className="workspace-section-heading"><h2 id="workspace-accounts">Email accounts</h2><button title="Connect account" className="primary" onClick={onConnect}><Plus size={16} />Connect account</button></div>
         <div className="workspace-accounts">
-          {accounts.map((account) => <article className="workspace-account" key={account.id} aria-label={account.display_name}>
-            <div className="workspace-account-identity"><span className="workspace-account-icon"><Mail size={20} /></span><div><h3>{account.display_name}</h3><p>{account.email}</p><small>{account.state === "ready" ? "Connected" : "Needs attention"}</small></div></div>
+          {accounts.map((account) => <article className="workspace-account" key={account.id} aria-label={account.display_name || account.email}>
+            <h3>{account.display_name || account.email}</h3>
+            {account.display_name && account.display_name.toLowerCase() !== account.email.toLowerCase() && <p>{account.email}</p>}
             <div className="workspace-account-actions"><button title="Mailbox settings" onClick={() => onSettings(account)}><Settings2 size={16} />Mailbox settings</button>{account.state !== "ready" && <button title="Reconnect" onClick={() => onReconnect(account)}>Reconnect</button>}<button title="Remove account" className="remove-account-link" onClick={() => onRemove(account)}>Remove account</button></div>
           </article>)}
           {!accounts.length && <p className="workspace-intro">Connect an email account to get started.</p>}

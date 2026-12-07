@@ -1405,18 +1405,17 @@ button.destructive {
 .workspace-header { padding: 18px 28px 0; }
 .workspace-header button { color: var(--color-secondary); }
 .workspace-content { max-width: 840px; margin: 0 auto; padding: 28px 36px 60px; }
-.workspace-content > h1 { font-size: 28px; }
+.workspace-content > h1 { font-size: 28px; margin-bottom: 24px; }
 .workspace-intro { color: var(--color-secondary); line-height: 1.6; margin: 10px 0 32px; }
 .workspace-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .workspace-content h2 { font-size: 16px; letter-spacing: -0.2px; margin: 0; }
 .workspace-accounts { border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; }
 .workspace-account { padding: 22px; }
 .workspace-account + .workspace-account { border-top: 1px solid var(--color-border); }
-.workspace-account-identity { display: flex; gap: 14px; align-items: flex-start; }
 .workspace-account-icon { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 10px; background: var(--color-selected); color: var(--color-accent); }
-.workspace-account h3 { font-size: 14px; margin: 0 0 5px; }
+.workspace-account h3 { font-size: 14px; margin: 0 0 5px; overflow-wrap: anywhere; }
 .workspace-account p { margin: 0 0 7px; color: var(--color-secondary); overflow-wrap: anywhere; }
-.workspace-account-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 14px 0 0 46px; }
+.workspace-account-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0 0; }
 .workspace-account-actions button { min-height: 40px; }
 .workspace-account-actions .remove-account-link { color: var(--color-secondary); }
 .workspace-account-actions .remove-account-link:hover { color: #d34d45; }
@@ -1627,10 +1626,13 @@ body {
 .email-type-filters button { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; border: 1px solid var(--color-border); border-radius: 6px; font-size: 12px; padding: 5px 10px; min-height: 36px; }
 .email-type-filters button svg { flex-shrink: 0; }
 .email-type-filters button[aria-pressed="true"] { background: var(--color-selected); color: var(--color-accent); border-color: var(--color-accent); }
-.attention-strip { flex-shrink: 0; padding: 10px 14px; border-bottom: 1px solid var(--color-border); max-height: 30vh; overflow-y: auto; }
-.attention-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.attention-heading h2 { font-size: 13px; font-weight: 600; margin: 0; }
-.attention-heading button, .attention-item > button, .attention-strip > button { min-height: 32px; font-size: 11px; }
+.attention-strip { flex-shrink: 0; padding: 0 14px; border-bottom: 1px solid var(--color-border); max-height: 30vh; overflow-y: auto; }
+.attention-strip > .attention-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 2px; font-size: 12px; font-weight: 500; color: var(--color-secondary); }
+.attention-toggle > svg { margin-left: auto; }
+.attention-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.attention-count { font-variant-numeric: tabular-nums; }
+.attention-details .attention-more { display: block; min-height: 36px; width: 100%; text-align: left; color: var(--color-accent); font-size: 12px; }
+.attention-item > button { min-height: 32px; font-size: 11px; }
 .attention-item { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--color-border); }
 .attention-item:first-child { border-top: 0; }
 .attention-open { display: grid; grid-template-columns: minmax(88px, 18%) minmax(0, 1fr) minmax(90px, 24%); flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 7px 0; text-align: left; }
@@ -1641,7 +1643,6 @@ body {
  .mailbox .view-toolbar { position: static; height: auto; min-height: 44px; padding: 0 12px; border-bottom: 1px solid var(--color-border); }
  .mailbox:not(.compact-inbox) .view-toolbar [role="tablist"] { display: flex; }
  .mailbox .view-toolbar button[role="tab"] { padding: 0 12px; }
- .attention-strip { padding: 6px 12px; max-height: 24vh; }
  .attention-open { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 7px; }
  .attention-open strong { grid-column: 1 / -1; grid-row: 1; }
  .attention-open span:last-child { text-align: right; }
@@ -1677,7 +1678,6 @@ body {
 /* Search owns the mailbox header; refinements occupy a second row only when needed. */
 .mailbox > .mail-search-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; height: auto; min-height: 64px; padding: 11px 18px; gap: 8px; flex-shrink: 0; overflow: visible; }
 .mail-search-toolbar > .mail-search-input { grid-column: 1; grid-row: 1; min-width: 0; }
-.attention-toggle, .attention-more { display: none; }
 .mail-search-toolbar > .dakia-menu-root, .mail-search-toolbar > .mail-search-filter-trigger { grid-column: 2; grid-row: 1; }
 .mail-search-toolbar > .header-refresh-control { grid-column: 3; grid-row: 1; margin: 0; }
 .mail-search-toolbar > .mail-search-refinements { grid-column: 1 / -1; grid-row: 2; }
@@ -1716,13 +1716,7 @@ body {
   .mail-search-refinements .dakia-button { min-height: 44px; }
   .mail-search-back .mantine-Button-label > span { display: none; }
   .mailbox .attention-strip { padding: 0 16px; max-height: min(38dvh, 260px); }
-  .attention-strip .attention-heading { display: none; }
-  .attention-strip > .attention-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0; font-size: 12px; font-weight: 500; color: var(--color-secondary); }
-  .attention-toggle > svg { margin-left: auto; transition: transform 140ms; }
-  .attention-strip.is-expanded .attention-toggle > svg { transform: rotate(180deg); }
-  .attention-count { font-size: 11px; font-variant-numeric: tabular-nums; background: var(--color-subtle); padding: 2px 6px; border-radius: 4px; }
-  .attention-strip:not(.is-expanded) .attention-details { display: none; }
-  .attention-details .attention-more { display: block; min-height: 44px; width: 100%; text-align: left; color: var(--color-accent); font-size: 12px; }
+  .attention-strip > .attention-toggle, .attention-details .attention-more { min-height: 44px; }
   .attention-details .attention-item > button { min-height: 44px; }
   .mail-search-filter-form input, .mail-search-filter-form select, .dakia-filter-list-search > input { font-size: 16px; min-height: 44px; }
 }

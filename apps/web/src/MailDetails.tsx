@@ -24,10 +24,10 @@ export function MailDetails({ message, reader = false }: { message: Message; rea
           ? "Copy order number" : `Copy ${detail.label.toLowerCase()}`);
       const url = detail.action === "open" ? safeDetailLink(detail.value) : null;
       return <div className="mail-detail" key={i}>
-        {detail.action === "copy" ? <CopyButton className="context-copy" value={detail.value} title={label}>{label}</CopyButton>
+        {reader && detail.action === "copy" && <><span className="detail-label">{label.slice(5)}</span><span className="detail-value" dir="auto">{detail.value}</span></>}
+        {detail.action === "copy" ? <CopyButton aria-label={label} variant={reader ? "tertiary" : "secondary"} className="context-copy" value={detail.value} title={label}>{reader ? "" : label}</CopyButton>
           : url ? <a href={url.href} title={`${detail.label} · ${url.hostname}`} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={14} aria-hidden="true" />{detail.label}<span className="detail-domain">{url.hostname}</span></a>
           : <span>{detail.label}: {detail.value}</span>}
-        {reader && detail.action === "copy" && <span className="detail-value" dir="auto">{detail.value}</span>}
       </div>;
     })}
     {newsletter && <Unsubscribe message={message} lazy />}

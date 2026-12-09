@@ -33,7 +33,6 @@ import {
   ShieldCheck,
   Settings,
   FolderInput,
-  ArrowLeft,
   ChevronDown,
   Clock,
   DraftsIcon,
@@ -1355,11 +1354,10 @@ export function App() {
         </div>}
       </main>
       <section className="reader" aria-label="Reading pane" tabIndex={-1}>
-        <button className="reader-back" title="Back to inbox" aria-label="Back to inbox" onClick={closeReader}><ArrowLeft size={18} /></button>
         {active && !checked.size && messageActions}
         {active && snoozedThreads[`${active.account_id}/${active.thread_id}`] && <p className="snooze-notice">Snoozed until {snoozeTime(snoozedThreads[`${active.account_id}/${active.thread_id}`].until)}</p>}
         {active ? (
-          <Conversation key={identity(active)} selected={active} accounts={accounts.data || []} cleanupRows={cleanupRows}
+          <Conversation onBack={closeReader} key={identity(active)} selected={active} accounts={accounts.data || []} cleanupRows={cleanupRows}
             dark={dark} alwaysLoadImages={alwaysLoadImages} blockHiddenImages={blockHiddenImages} onReply={reply}
             onDraft={(draft) => setCompose({ draft })}
             onCleanup={targets => { clearSelection(); if (active && targets.some(m => identity(m) === identity(active))) closeReader(); }} />

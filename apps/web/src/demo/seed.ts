@@ -1,6 +1,8 @@
 import type { Classification, InboxKind, Account, Attachment, Draft, MailboxSettings, MailRule, MessageContent, ModelJob, Operation, Submission } from "@dakia/api-types";
 import type { CleanupJob } from "../cleanupJobs";
 
+import { flightNotice } from "./flightNotice";
+
 export interface StoredAttachment { meta: Attachment; bytes: Uint8Array }
 export interface DemoState {
   version: 2;
@@ -78,7 +80,8 @@ export function seed(now = Date.now()): DemoState {
   ] as const) {
     const c: Classification = { kind: "automated", status: "ready", types: [type], details: [{ email_type: type, label: id === "code" ? "Code" : "Reference", value, action: "copy" }], attention: [{ label, expires_at: id === "code" ? new Date(now + 15 * 60000).toISOString() : null }], attention_override: null, source: "automatic", policy_revision: "personal-first-1" };
     const message = { ...state.contents[identity("work", "letter-0")].message, id, thread_id: id, provider_id: id, account_id: "personal", sender: { name: id === "code" ? "Example Account" : "North Air", email: `${id}@service.example` }, subject, preview: label, received_at: new Date(now - 60000).toISOString(), unread: true, starred: false, classification: c, category: "transactions", to: [{ email: "alex@morgan.example", name: "Alex Morgan" }] };
-    state.contents[identity("personal", id)] = { message, text: subject, html: paragraphs(subject), attachments: [], message_id: `<${id}@service.example>`, references: [], reply_to: [], cc: [], detected_language: "en" };
+    const body = id === "flight" ? flightNotice(value, new Date(now + 2 * 86400000)) : { text: subject, html: paragraphs(subject) };
+    state.contents[identity("personal", id)] = { message, ...body, attachments: [], message_id: `<${id}@service.example>`, references: [], reply_to: [], cc: [], detected_language: "en" };
     state.automaticClassifications[identity("personal", id)] = structuredClone(c);
   }
   const draft: Draft = { id: "draft-weekend", account_id: "personal", revision: 1, to: [{ name: "Lena Ortiz", email: "lena@ortiz.example" }], cc: [], bcc: [], subject: "Next weekend", text: "Hi Lena,\n\nShall we try the coastal route next weekend?", html: paragraphs("Hi Lena,\n\nShall we try the coastal route next weekend?"), in_reply_to: null, references: [], attachments: [], saved_at: new Date(now - 3600000).toISOString() };

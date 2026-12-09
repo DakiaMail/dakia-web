@@ -1,7 +1,7 @@
 import { messageContent } from "./messageContent";
 import { useEffect, useId, useState, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, CornerUpRight, FileText, Languages, MoreHorizontal, Reply, ReplyAll } from "@dakia/ui/icons";
+import { ArrowLeft, ChevronDown, CornerUpRight, FileText, Languages, MoreHorizontal, Reply, ReplyAll } from "@dakia/ui/icons";
 import { Button, InlineNotice, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton } from "@dakia/ui";
 import type { Account, Address, Draft, Message, MessageContent } from "@dakia/api-types";
 import { api } from "./api";
@@ -17,6 +17,7 @@ import "./conversation.css";
 
 type Props = {
   selected: Message;
+  onBack?: () => void;
   accounts: Account[];
   dark: boolean;
   alwaysLoadImages: boolean;
@@ -72,7 +73,9 @@ export function Conversation(props: Props) {
     seen.add(m.id); return true;
   });
   return <article className="message conversation" aria-label="Conversation">
-    <div className="conversation-title"><h2 dir="auto">{selected.subject || "(No subject)"}</h2>
+    <div className="conversation-title">
+      {props.onBack && <button className="reader-back" aria-label="Back to inbox" onClick={props.onBack}><ArrowLeft size={18} /></button>}
+      <h2 dir="auto">{selected.subject || "(No subject)"}</h2>
     </div>
 
     {thread.isError && !last?.complete && <InlineNotice error action={<Button variant="tertiary" onClick={() => void thread.refetch()}>Retry</Button>}>Couldn’t load the rest of this conversation</InlineNotice>}

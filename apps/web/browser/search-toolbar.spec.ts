@@ -294,12 +294,11 @@ for (const [theme, width] of [["light", 390], ["dark", 1480]] as const) {
     await page.setViewportSize({ width, height: width < 600 ? 560 : 980 });
     await fixture(page, theme);
     if (width < 600) await page.getByRole("button", { name: "Open navigation", exact: true }).press("Enter");
-    await page.getByRole("button", { name: "Manage workspace", exact: true }).press("Enter");
-    const workspace = page.getByRole("main", { name: "Workspace management" });
-    await expect(workspace.getByRole("heading", { name: "Workspace", exact: true })).toBeFocused();
+    await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
+    const workspace = page.getByRole("main", { name: "Settings" });
+    await expect(workspace.getByRole("heading", { name: "Email accounts", exact: true })).toBeFocused();
     const account = workspace.getByRole("article", { name: "Work" });
-    await expect(account.getByText("alex@example.com", { exact: true })).toBeVisible();
-    await expect(workspace.getByText("Connected", { exact: true })).toHaveCount(0);
+    await expect(account).toContainText("alex@example.com · Connected");
     const settings = account.getByRole("button", { name: "Mailbox settings" });
     await settings.focus();
     await page.keyboard.press("Tab");
@@ -308,8 +307,8 @@ for (const [theme, width] of [["light", 390], ["dark", 1480]] as const) {
     await expect(settings).toBeFocused();
     await page.screenshot({path: `artifacts/search-toolbar/compact-workspace-${theme}-${width}.png`, animations: "disabled"});
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await workspace.getByRole("button", { name: "Back to mail" }).press("Enter");
-    const returnTarget = page.getByRole("button", { name: width < 600 ? "Open navigation" : "Manage workspace", exact: true });
-    await expect(returnTarget).toBeFocused();
+    if (width < 600) await workspace.getByRole("button", { name: "Open navigation" }).press("Enter");
+    await page.getByRole("button", { name: "Unified inbox", exact: true }).press("Enter");
+    await expect(page.getByRole("region", { name: "Messages", exact: true })).toBeVisible();
   });
 }

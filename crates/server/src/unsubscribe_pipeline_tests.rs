@@ -321,6 +321,15 @@ async fn browser_unsubscribe_fixture() {
     let (_dir, mut app, user, a, provider, fixture) = sending().await;
     seed(&app, &a, "one-click-email").await;
     seed(&app, &a, "one-click-http").await;
+    seed(&app, &a, "one-click-http-failed").await;
+    app.store
+        .put_provider_document(
+            &a,
+            "unsubscribe-v1:one-click-http-failed",
+            r#"{"kind":"one_click","url":"https://newsletter.example.org/browser-synthetic"}"#,
+        )
+        .await
+        .unwrap();
     app.store
         .put_provider_document(
             &a,
@@ -342,11 +351,8 @@ async fn browser_unsubscribe_fixture() {
         axum::routing::post(move |headers: axum::http::HeaderMap, body: String| {
             let count = count.clone();
             async move {
-                assert_eq!(
-                    count.fetch_add(1, Ordering::SeqCst),
-                    0,
-                    "no duplicate HTTP request"
-                );
+                let request = count.fetch_add(1, Ordering::SeqCst);
+                assert!(request < 2, "no duplicate HTTP request");
                 assert_eq!(headers["content-type"], "application/x-www-form-urlencoded");
                 assert!(
                     !headers.contains_key("cookie")
@@ -354,7 +360,11 @@ async fn browser_unsubscribe_fixture() {
                         && !headers.contains_key("referer")
                 );
                 assert_eq!(body, "List-Unsubscribe=One-Click");
-                StatusCode::NO_CONTENT
+                if request == 0 {
+                    (StatusCode::NO_CONTENT, [("location", "/must-not-follow")])
+                } else {
+                    (StatusCode::FOUND, [("location", "/must-not-follow")])
+                }
             }
         }),
     );

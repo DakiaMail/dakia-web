@@ -94,6 +94,7 @@ for (const status of ["unconfirmed", "failed"] as const) test(`terminal ${status
   await page.goto("/"); await page.getByRole("tab", { name: "All", exact: true }).click();
   await page.locator(".message-row").getByRole("button", { name: "Archive message", exact: true }).focus();
   await page.keyboard.press("Enter");
+  await expect.poll(fixture.writes).toBe(1);
   fixture.settle(status); fixture.online();
   const alert = page.getByRole("alert");
   await expect(alert).toHaveCount(1);

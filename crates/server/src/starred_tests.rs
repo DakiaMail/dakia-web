@@ -9,6 +9,12 @@ struct Stars {
     count: AtomicUsize,
     fetches: AtomicUsize,
     visits: Mutex<Vec<(String, u32)>>,
+    primary: AtomicBool,
+    primary_available: AtomicBool,
+    primary_reads: Mutex<Vec<(String, usize)>>,
+    explicitly_removed: AtomicUsize,
+    verify_available: AtomicBool,
+    verification_count: AtomicUsize,
 }
 #[async_trait]
 impl p::MailProvider for Stars {
@@ -84,6 +90,56 @@ impl p::MailProvider for Stars {
             }),
         })
     }
+    fn supports_gmail_starred(&self) -> bool {
+        self.gmail && self.primary.load(Ordering::SeqCst)
+    }
+    async fn gmail_starred_page(
+        &self,
+        folder: &str,
+        known_epoch: u32,
+        known: &[u32],
+    ) -> p::Result<Option<p::GmailStarredPage>> {
+        if !self.primary_available.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let epoch = self.epoch.load(Ordering::SeqCst) as u32;
+        let removed = self.explicitly_removed.load(Ordering::SeqCst) as u32;
+        let count = self.count.load(Ordering::SeqCst) as u32;
+        let uids: Vec<_> = (1..=count).filter(|uid| *uid != removed).collect();
+        let rows: Vec<_> = uids
+            .iter()
+            .rev()
+            .filter(|uid| known_epoch != epoch || known.binary_search(uid).is_err())
+            .take(50)
+            .map(|uid| self.star_metadata(folder, *uid, true))
+            .collect();
+        self.primary_reads
+            .lock()
+            .await
+            .push((folder.into(), rows.len()));
+        Ok(Some(p::GmailStarredPage {
+            uidvalidity: epoch,
+            uids,
+            rows,
+        }))
+    }
+    async fn resolve_gmail_message(
+        &self,
+        id: u64,
+        folders: &[String],
+    ) -> p::Result<Option<p::Metadata>> {
+        self.verification_count.fetch_add(1, Ordering::SeqCst);
+        if !self.verify_available.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        assert_eq!(folders[0], "[Gmail]/Kõik kirjad");
+        let removed = self.explicitly_removed.load(Ordering::SeqCst) as u64;
+        Ok(Some(self.star_metadata(
+            &folders[0],
+            id as u32,
+            id != removed,
+        )))
+    }
     async fn search(
         &self,
         _: &str,
@@ -118,6 +174,30 @@ impl p::MailProvider for Stars {
         panic!("no filing")
     }
 }
+impl Stars {
+    fn star_metadata(&self, folder: &str, uid: u32, starred: bool) -> p::Metadata {
+        p::Metadata {
+            reference: p::MessageRef {
+                graph_id: None,
+                account_id: self.account.clone(),
+                folder: folder.into(),
+                uidvalidity: self.epoch.load(Ordering::SeqCst) as u32,
+                uid,
+            },
+            identity: p::Identity::Gmail {
+                account_id: self.account.clone(),
+                message_id: u64::from(uid),
+            },
+            gmail_thread_id: Some(u64::from(uid)),
+            labels: vec!["Project A".into(), "Project B".into()],
+            seen: false,
+            starred,
+            size: MIME.len() as u32,
+            internal_date: "29-Oct-2026 00:00:00 +0000".into(),
+            headers: MIME.to_vec(),
+        }
+    }
+}
 async fn install(
     app: &crate::App,
     a: &dakia_storage::AuthorizedAccount,
@@ -132,6 +212,12 @@ async fn install(
         count: AtomicUsize::new(count),
         fetches: AtomicUsize::new(0),
         visits: Mutex::default(),
+        primary: AtomicBool::new(false),
+        primary_available: AtomicBool::new(true),
+        primary_reads: Mutex::default(),
+        explicitly_removed: AtomicUsize::new(0),
+        verify_available: AtomicBool::new(false),
+        verification_count: AtomicUsize::new(0),
     });
     app.mail
         .providers
@@ -486,4 +572,179 @@ async fn snoozed_navigation_is_local_even_when_empty_and_provider_is_offline() {
         .all(|m| !first.rows.iter().any(|old| old.id == m.id)));
     assert!(provider.visits.lock().await.is_empty());
     assert_eq!(provider.fetches.load(Ordering::SeqCst), 0);
+}
+
+async fn gmail_catalogue(
+    app: &crate::App,
+    a: &dakia_storage::AuthorizedAccount,
+    duplicate_flagged: bool,
+) {
+    let mut folders = serde_json::json!([
+        {"name":"INBOX","selectable":true,"attributes":[]},
+        {"name":"Project A","selectable":true,"attributes":[]},
+        {"name":"Project B","selectable":true,"attributes":[]},
+        {"name":"[Gmail]/Kõik kirjad","selectable":true,"attributes":["All"]},
+        {"name":"[Gmail]/Tärniga","selectable":true,"attributes":["\\fLaGgEd"]},
+        {"name":"Not a mailbox","selectable":false,"attributes":["Flagged"]}
+    ]);
+    if duplicate_flagged {
+        folders.as_array_mut().unwrap().push(serde_json::json!({
+            "name":"Ambiguous mailbox","selectable":true,"attributes":["Flagged"]
+        }));
+    }
+    app.store
+        .put_provider_document(
+            a,
+            "sync:folders",
+            &serde_json::json!({
+                "folders":folders,"index":0,"refreshed":0
+            })
+            .to_string(),
+        )
+        .await
+        .unwrap();
+}
+
+async fn set_gmail_timer(
+    app: &crate::App,
+    a: &dakia_storage::AuthorizedAccount,
+    field: &str,
+    value: serde_json::Value,
+) {
+    let raw = app
+        .store
+        .provider_document(a, "sync:starred")
+        .await
+        .unwrap()
+        .unwrap();
+    let mut state: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    state["gmail"][field] = value;
+    app.store
+        .put_provider_document(a, "sync:starred", &state.to_string())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn gmail_starred_localized_uid_delta_preserves_multi_label_archived_unstar_and_open() {
+    let (_dir, mut app, user, a, _) = setup(0, 0).await;
+    let provider = install(&app, &a, true, 73).await;
+    gmail_catalogue(&app, &a, false).await;
+    provider.primary.store(true, Ordering::SeqCst);
+    tick(&app, &a).await.unwrap();
+    tick(&app, &a).await.unwrap();
+    assert_eq!(rows(&app, &a).await.len(), 73);
+    assert_eq!(
+        provider.primary_reads.lock().await.as_slice(),
+        &[
+            ("[Gmail]/Tärniga".into(), 50),
+            ("[Gmail]/Tärniga".into(), 23)
+        ]
+    );
+    assert!(provider.visits.lock().await.is_empty());
+
+    app.mail = MailRuntime::default();
+    app.mail
+        .providers
+        .lock()
+        .await
+        .insert(a.id().into(), provider.clone());
+    set_gmail_timer(&app, &a, "due", 0.into()).await;
+    tick(&app, &a).await.unwrap();
+    assert_eq!(provider.primary_reads.lock().await.last().unwrap().1, 0);
+
+    let original = rows(&app, &a)
+        .await
+        .into_iter()
+        .find(|m| m.provider_id == "gmail:10")
+        .unwrap();
+    assert!(original.folder_ids.contains(&"Project A".into()));
+    assert!(original.folder_ids.contains(&"Project B".into()));
+    provider.explicitly_removed.store(10, Ordering::SeqCst);
+    provider.count.store(74, Ordering::SeqCst);
+    set_gmail_timer(&app, &a, "due", 0.into()).await;
+    tick(&app, &a).await.unwrap();
+    assert_eq!(provider.primary_reads.lock().await.last().unwrap().1, 1);
+    assert!(rows(&app, &a)
+        .await
+        .iter()
+        .any(|m| m.provider_id == "gmail:74"));
+
+    // A successful positive inventory and a no-result confirmation do not clear a flag.
+    set_gmail_timer(&app, &a, "verify_after", "".into()).await;
+    set_gmail_timer(&app, &a, "verify_due", 0.into()).await;
+    for _ in 0..40 {
+        tick(&app, &a).await.unwrap();
+    }
+    assert!(provider.verification_count.load(Ordering::SeqCst) > 0);
+    assert!(app.store.message(&a, &original.id).await.unwrap().starred);
+
+    provider.verify_available.store(true, Ordering::SeqCst);
+    set_gmail_timer(&app, &a, "verify_after", "".into()).await;
+    set_gmail_timer(&app, &a, "verify_due", 0.into()).await;
+    for _ in 0..40 {
+        tick(&app, &a).await.unwrap();
+    }
+    let unstarred = app.store.message(&a, &original.id).await.unwrap();
+    assert!(!unstarred.starred);
+    assert_eq!(
+        unstarred.folder_ids,
+        vec!["Project A", "Project B", "[Gmail]/Kõik kirjad"]
+    );
+    assert!(!rows(&app, &a).await.iter().any(|m| m.id == original.id));
+    let public = search(
+        &app,
+        &user,
+        serde_json::json!({"q":"is:starred","account":a.id()}),
+    )
+    .await
+    .unwrap();
+    assert!(!public.rows.iter().any(|m| m.id == original.id));
+    let opened = app
+        .mail
+        .content(&app.store, &a, &original.id)
+        .await
+        .unwrap();
+    assert_eq!(opened.text.trim(), "Synthetic only");
+    assert!(!opened.message.starred);
+    assert!(provider.visits.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn gmail_starred_epoch_change_and_unavailable_or_ambiguous_role() {
+    let (_dir, app, _, a, _) = setup(0, 0).await;
+    let provider = install(&app, &a, true, 1).await;
+    gmail_catalogue(&app, &a, false).await;
+    provider.primary.store(true, Ordering::SeqCst);
+    tick(&app, &a).await.unwrap();
+    provider.epoch.store(2, Ordering::SeqCst);
+    set_gmail_timer(&app, &a, "due", 0.into()).await;
+    tick(&app, &a).await.unwrap();
+    assert_eq!(provider.primary_reads.lock().await.last().unwrap().1, 1);
+    assert!(rows(&app, &a).await[0].starred);
+
+    provider.primary_available.store(false, Ordering::SeqCst);
+    set_gmail_timer(&app, &a, "due", 0.into()).await;
+    tick(&app, &a).await.unwrap();
+    assert!(provider.visits.lock().await.is_empty());
+    tick(&app, &a).await.unwrap();
+    assert_eq!(provider.visits.lock().await.len(), 1);
+    assert!(rows(&app, &a).await[0].starred);
+
+    gmail_catalogue(&app, &a, true).await;
+    provider.primary_available.store(true, Ordering::SeqCst);
+    tick(&app, &a).await.unwrap();
+    assert_eq!(provider.primary_reads.lock().await.len(), 2);
+    assert_eq!(provider.visits.lock().await.len(), 2);
+}
+
+#[tokio::test]
+async fn ordinary_imap_never_assumes_gmail_flagged_coverage() {
+    let (_dir, app, _, a, _) = setup(0, 0).await;
+    let provider = install(&app, &a, false, 1).await;
+    gmail_catalogue(&app, &a, false).await;
+    provider.primary.store(true, Ordering::SeqCst);
+    tick(&app, &a).await.unwrap();
+    assert!(provider.primary_reads.lock().await.is_empty());
+    assert_eq!(provider.visits.lock().await.len(), 1);
 }

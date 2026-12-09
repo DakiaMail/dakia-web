@@ -34,6 +34,7 @@
 .expanded .conversation-chevron { transform: rotate(180deg); }
 .conversation-body { padding: var(--space-4) 0; }
 .conversation-body[hidden] { display: none; }
+.conversation-recipient-line .unsubscribe-domain { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--ui-font-caption); }
 .conversation-body .mail-body { min-height: 48px; }
 .conversation-body .translation-tools:empty { display: none; }
 .conversation-body .attachments { flex-wrap: wrap; }

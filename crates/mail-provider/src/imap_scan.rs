@@ -1,6 +1,63 @@
 use super::*;
 
 impl ImapProvider {
+    pub async fn gmail_starred_page(
+        &self,
+        folder: &str,
+        known_epoch: u32,
+        known: &[u32],
+    ) -> Result<Option<GmailStarredPage>> {
+        if self.config.kind != ProviderKind::Gmail
+            || known.len() > GMAIL_STARRED_UID_LIMIT
+            || known.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Ok(None);
+        }
+        quote(folder)?;
+        self.bounded(async {
+            let mut s = self.read_command().await?;
+            let validity = match select(&mut s, folder, true).await {
+                Ok(epoch) => epoch,
+                Err(e) if e.kind == ErrorKind::Unsupported => return Ok(None),
+                Err(e) => return Err(e),
+            };
+            let mut uids = search_uids(&mut s, "FLAGGED").await?;
+            uids.retain(|uid| *uid != 0);
+            uids.sort_unstable();
+            uids.dedup();
+            if uids.len() > GMAIL_STARRED_UID_LIMIT || validity == 0 {
+                s.recycle();
+                return Ok(None);
+            }
+            let missing: Vec<_> = uids
+                .iter()
+                .rev()
+                .copied()
+                .filter(|uid| known_epoch != validity || known.binary_search(uid).is_err())
+                .take(50)
+                .collect();
+            let rows = if missing.is_empty() {
+                Vec::new()
+            } else {
+                // A flag can change after SEARCH. Never ingest a raced negative
+                // from the virtual folder; the stable-ID read verifies it later.
+                self.metadata(&mut s, folder, validity, &missing)
+                    .await?
+                    .0
+                    .into_iter()
+                    .filter(|row| row.starred)
+                    .collect()
+            };
+            s.recycle();
+            Ok(Some(GmailStarredPage {
+                uidvalidity: validity,
+                uids,
+                rows,
+            }))
+        })
+        .await
+    }
+
     pub async fn resolve_gmail_message(
         &self,
         message_id: u64,

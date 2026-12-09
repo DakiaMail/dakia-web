@@ -4,6 +4,108 @@ pub(super) async fn contract(a: &AccountRepository, b: &AccountRepository) {
     models(a, b).await;
     notifications(a, b).await;
     references(a, b).await;
+    recent_body_backoff(a, b).await;
+}
+
+async fn recent_body_backoff(a: &AccountRepository, b: &AccountRepository) {
+    let (a, b) = (a.clone(), b.clone());
+    let id = "recent-reader-fixture";
+    let cutoff = "2099-12-01";
+    for store in [&a, &b] {
+        let mut row = message(&store.account, id);
+        row.provider_id = "gmail:7357".into();
+        row.folder_ids = vec!["INBOX".into()];
+        row.received_at = "2099-12-02T03:04:05.000Z".into();
+        store
+            .ingest_messages(vec![row], &[], &[], None)
+            .await
+            .unwrap();
+        store
+            .put_provider_document(&format!("reference:{id}"), "original")
+            .await
+            .unwrap();
+        // Non-JSON documents coexist in both account backends.
+        store
+            .put_provider_document("fixture-unrelated", "not a JSON document")
+            .await
+            .unwrap();
+    }
+    let retry = RecentBodyRetry {
+        reference: Some("original".into()),
+        observation: None,
+        retry_at: 20,
+        expires_at: 40,
+        failures: 1,
+    };
+    let key = "sync:recent-reader-bodies";
+    a.save_recent_body_progress(key, "fixture", &[(id.into(), retry.clone())], None)
+        .await
+        .unwrap();
+    assert_eq!(
+        a.provider_document(key).await.unwrap().as_deref(),
+        Some("fixture")
+    );
+    let candidates = |store: AccountRepository, now| async move {
+        store
+            .recent_cache_rows(cutoff, None, false, now)
+            .await
+            .unwrap()
+    };
+    assert!(!candidates(a.clone(), 19)
+        .await
+        .iter()
+        .any(|r| r.message.id == id));
+    assert!(candidates(b.clone(), 19)
+        .await
+        .iter()
+        .any(|r| r.message.id == id));
+    assert!(candidates(a.clone(), 20).await.iter().any(|r| {
+        r.message.id == id && r.retry.as_ref().is_some_and(|retry| retry.failures == 1)
+    }));
+
+    // A changed UID/folder bypasses even the unexpired backoff.
+    let reference_key = format!("reference:{id}");
+    a.put_provider_document(&reference_key, "new reference")
+        .await
+        .unwrap();
+    assert!(candidates(a.clone(), 19)
+        .await
+        .iter()
+        .any(|r| r.message.id == id && r.retry.is_none()));
+    a.put_provider_document(&reference_key, "original")
+        .await
+        .unwrap();
+    let row = candidates(a.clone(), 20)
+        .await
+        .into_iter()
+        .find(|r| r.message.id == id)
+        .unwrap()
+        .message;
+    // A separately verified observation also unlocks that exact UID early.
+    let observation = a.content_references(&row).await.unwrap();
+    assert!(a
+        .block_content_reference(&row, "original", &observation.token)
+        .await
+        .unwrap());
+    assert!(candidates(a.clone(), 19)
+        .await
+        .iter()
+        .any(|r| { r.message.id == id && r.retry.is_none() && r.primary_blocked }));
+    a.save_recent_body_progress(key, "fixture", &[], Some(40))
+        .await
+        .unwrap();
+    assert!(a
+        .provider_document(&format!("recent-body-retry:{id}"))
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        a.provider_document("fixture-unrelated")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("not a JSON document")
+    );
 }
 
 async fn body_state(

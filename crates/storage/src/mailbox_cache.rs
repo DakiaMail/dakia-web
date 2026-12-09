@@ -165,44 +165,111 @@ impl AccountRepository {
         cutoff: &str,
         cursor: Option<(&str, &str)>,
         newer: bool,
+        now: i64,
     ) -> Result<Vec<RecentBodyCandidate>> {
         let (date, id) = cursor.unwrap_or(("9999", ""));
         let comparison = if newer { ">" } else { "<" };
         scoped!(self, scope, false, {
-            let rows: Vec<(String, Option<String>, Option<String>)> = tuples!(scope,
-                &format!("SELECT m.document,r.document,h.document FROM messages m
+            type Row = (
+                String,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+            );
+            let rows: Vec<Row> = tuples!(scope,
+                &format!("SELECT m.document,r.document,h.document,g.document,p.document FROM messages m
                  LEFT JOIN received_cache c ON c.message_id=m.id
                  LEFT JOIN provider_documents r ON r.key='reference:'||m.id
                  LEFT JOIN provider_documents h ON h.key='thread-headers:'||m.id
+                 LEFT JOIN provider_documents g ON g.key='content:references:'||m.id
+                 LEFT JOIN provider_documents p ON p.key='recent-body-retry:'||m.id
+                     AND json_extract(p.document,'$.reference') IS r.document
+                     AND json_extract(p.document,'$.observation') IS json_extract(g.document,'$.token')
+                     AND json_extract(p.document,'$.expires_at')>?
                  WHERE json_extract(m.document,'$.received_at')>=? AND (json_extract(m.document,'$.received_at'),m.id){comparison}(?,?)
                  AND c.message_id IS NULL AND json_array_length(m.document,'$.folder_ids')>0
+                 AND coalesce(json_extract(p.document,'$.retry_at'),0)<=?
                  ORDER BY json_extract(m.document,'$.received_at') DESC,m.id DESC LIMIT 24"),
-                [cutoff,date,id],
-                &format!("SELECT m.document,r.document,h.document FROM messages m
+                [now,cutoff,date,id,now],
+                &format!("SELECT m.document,r.document,h.document,g.document,p.document FROM messages m
                  LEFT JOIN received_cache c ON c.account_id=m.account_id AND c.message_id=m.id
                  LEFT JOIN provider_documents r ON r.account_id=m.account_id AND r.key='reference:'||m.id
                  LEFT JOIN provider_documents h ON h.account_id=m.account_id AND h.key='thread-headers:'||m.id
+                 LEFT JOIN provider_documents g ON g.account_id=m.account_id AND g.key='content:references:'||m.id
+                 LEFT JOIN provider_documents p ON p.account_id=m.account_id AND p.key='recent-body-retry:'||m.id
+                     AND (CASE WHEN p.key LIKE 'recent-body-retry:%' THEN p.document::jsonb->>'reference' END) IS NOT DISTINCT FROM r.document
+                     AND (CASE WHEN p.key LIKE 'recent-body-retry:%' THEN p.document::jsonb->>'observation' END) IS NOT DISTINCT FROM
+                         (CASE WHEN g.key LIKE 'content:references:%' THEN g.document::jsonb->>'token' END)
+                     AND (CASE WHEN p.key LIKE 'recent-body-retry:%' THEN (p.document::jsonb->>'expires_at')::BIGINT END)>$5
                  WHERE m.account_id=$1 AND m.received_at>=$2 AND (m.received_at,m.id){comparison}($3,$4)
                  AND c.message_id IS NULL AND cardinality(m.folder_ids)>0
+                 AND coalesce(CASE WHEN p.key LIKE 'recent-body-retry:%' THEN (p.document::jsonb->>'retry_at')::BIGINT END,0)<=$5
                  ORDER BY m.received_at DESC,m.id DESC LIMIT 24"),
-                [&scope.account,cutoff,date,id],
+                [&scope.account,cutoff,date,id,now],
                 fetch_all
             );
             rows.into_iter()
-                .map(|(raw, reference, headers)| {
+                .map(|(raw, reference, headers, guard, retry)| {
                     let size = headers
                         .as_deref()
                         .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
                         .and_then(|headers| {
                             headers.get("size").and_then(serde_json::Value::as_u64)
                         });
+                    let guard: Option<ContentReferences> =
+                        guard.as_deref().map(serde_json::from_str).transpose()?;
+                    let primary_blocked = guard
+                        .as_ref()
+                        .zip(reference.as_ref())
+                        .is_some_and(|(guard, reference)| guard.blocked.contains(reference));
                     Ok(RecentBodyCandidate {
                         message: serde_json::from_str(&raw)?,
                         reference,
                         size,
+                        observation: guard.map(|guard| guard.token),
+                        primary_blocked,
+                        retry: retry.as_deref().map(serde_json::from_str).transpose()?,
                     })
                 })
                 .collect::<Result<Vec<_>>>()
+        })
+    }
+
+    pub(crate) async fn save_recent_body_progress(
+        &self,
+        state_key: &str,
+        state: &str,
+        retries: &[(String, RecentBodyRetry)],
+        prune_at: Option<i64>,
+    ) -> Result<()> {
+        scoped!(self, scope, true, {
+            if let Some(now) = prune_at {
+                write!(scope,
+                    "DELETE FROM provider_documents WHERE key IN
+                     (SELECT key FROM provider_documents WHERE key>='recent-body-retry:' AND key<'recent-body-retry;'
+                      AND json_extract(document,'$.expires_at')<=? LIMIT 256)",[now],
+                    r#"DELETE FROM provider_documents WHERE account_id=$1 AND key IN
+                     (SELECT key FROM provider_documents WHERE account_id=$1 AND key COLLATE "C">='recent-body-retry:'
+                      AND key COLLATE "C"<'recent-body-retry;' AND CASE WHEN key LIKE 'recent-body-retry:%' THEN (document::jsonb->>'expires_at')::BIGINT END<=$2 LIMIT 256)"#,
+                    [&scope.account,now]);
+            }
+            let mut docs = Vec::with_capacity(retries.len() + 1);
+            docs.push((state_key.to_owned(), state.to_owned()));
+            for (id, retry) in retries {
+                docs.push((
+                    format!("recent-body-retry:{id}"),
+                    serde_json::to_string(retry)?,
+                ));
+            }
+            for (key, document) in docs {
+                write!(scope,
+                    "INSERT INTO provider_documents(key,document) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET document=excluded.document WHERE document<>excluded.document",
+                    [&key,&document],
+                    "INSERT INTO provider_documents(account_id,key,document) VALUES($1,$2,$3) ON CONFLICT(account_id,key) DO UPDATE SET document=excluded.document WHERE provider_documents.document<>excluded.document",
+                    [&scope.account,&key,&document]);
+            }
+            Ok::<_, Error>(())
         })
     }
     #[cfg(test)]

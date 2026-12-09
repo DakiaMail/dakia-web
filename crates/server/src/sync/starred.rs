@@ -1,6 +1,8 @@
 //! Independent starred discovery and body warming. No provider mutations.
 use super::*;
 use std::collections::BTreeMap;
+#[path = "starred_gmail.rs"]
+mod gmail;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Scan {
@@ -14,6 +16,8 @@ struct StarredState {
     body_after: String,
     body_due: i64,
     error: Option<String>,
+    #[serde(default)]
+    gmail: gmail::State,
 }
 
 pub(crate) async fn coverage(
@@ -30,7 +34,12 @@ pub(crate) async fn coverage(
         account_id: a.id().into(),
         folder_ids: state
             .as_ref()
-            .map(|s| s.scans.keys().cloned().collect())
+            .map(|s| {
+                s.gmail.primary().map_or_else(
+                    || s.scans.keys().cloned().collect(),
+                    |folder| vec![folder.into()],
+                )
+            })
             .unwrap_or_default(),
         inbox: None,
         state: if error.is_some() {
@@ -70,6 +79,29 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<()> 
     state
         .scans
         .retain(|name, _| folders.iter().any(|f| &f.name == name));
+    match gmail::tick(app, a, &folders, &mut state.gmail, now).await? {
+        gmail::Outcome::Fallback => portable_scan(app, a, &folders, &mut state, now).await?,
+        gmail::Outcome::Idle => {}
+        gmail::Outcome::Checked(result) => state.error = result.err().map(|error| error.1.into()),
+    }
+    warm_bodies(app, a, &mut state, now).await?;
+    app.store
+        .put_provider_document(
+            a,
+            "sync:starred",
+            &serde_json::to_string(&state).map_err(dakia_storage::Error::from)?,
+        )
+        .await?;
+    Ok(())
+}
+
+async fn portable_scan(
+    app: &App,
+    a: &AuthorizedAccount,
+    folders: &[p::Folder],
+    state: &mut StarredState,
+    now: i64,
+) -> crate::Result<()> {
     let start = state.index;
     for offset in 0..folders.len() {
         let index = (start + offset) % folders.len();
@@ -114,6 +146,15 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<()> 
         }
         break;
     }
+    Ok(())
+}
+
+async fn warm_bodies(
+    app: &App,
+    a: &AuthorizedAccount,
+    state: &mut StarredState,
+    now: i64,
+) -> crate::Result<()> {
     // A keyset walk includes cached entries: background reads repair missing and old
     // cache formats, overlays current flags, and avoids redundant provider I/O.
     // Advance after failures too so one oversized/offline message cannot starve
@@ -126,17 +167,14 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<()> 
         }
         for message in rows {
             state.body_after = message.id.clone();
-            if let Err(error) = app.mail.content_background(&app.store, a, &message.id).await {
+            if let Err(error) = app
+                .mail
+                .content_background(&app.store, a, &message.id)
+                .await
+            {
                 state.error = Some(error.1.into());
             }
         }
     }
-    app.store
-        .put_provider_document(
-            a,
-            "sync:starred",
-            &serde_json::to_string(&state).map_err(dakia_storage::Error::from)?,
-        )
-        .await?;
     Ok(())
 }

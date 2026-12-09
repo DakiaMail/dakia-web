@@ -49,7 +49,7 @@ export function CalendarReview({ content, onClose, restoreFocus }: { content: Me
     </details>
     {needsConfirmation && <label className="calendar-check"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />{draft.recurring || draft.cancelled ? "I reviewed the warnings and explicitly choose one personal occurrence, even if the original is recurring or cancelled." : "I reviewed the sources, dates, time zone and invite status."}</label>}
 
-    <p className="calendar-muted">Download a calendar file or review and save a copy in Google Calendar.</p>
+    <p className="calendar-muted">Repeated exports may create duplicates in your calendar.</p>
     <div className="calendar-actions"><button disabled={!ready} onClick={() => { downloadCalendar(personalIcs(draft, `${content.message.account_id}/${content.message.id}`)); setStatus("Calendar file downloaded. Open it to import the event."); }}>Download ICS</button>
       {ready ? <a className="calendar-google" href={googleCalendarUrl(draft)} target="_blank" rel="noopener noreferrer" onClick={() => setStatus("Finish saving the event in Google Calendar.")}>Open in Google Calendar</a> : <button disabled>Open in Google Calendar</button>}
     </div><p role="status">{status}</p>

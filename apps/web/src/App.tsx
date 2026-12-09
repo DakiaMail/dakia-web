@@ -1167,9 +1167,7 @@ export function App() {
           <Empty title="Loading mail…" />
         ) : !rows.length && !mail.error && !hasNext && !supplements.isFetching && !paginationStalled ? (
           <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No matches" : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Checking for mail…" : nav === "INBOX" ? view === "personal" ? "No personal mail" : view === "automated" ? "No matching automated mail" : "All caught up" : "All caught up"}>
-            <p>
-              {q ? coverage?.coverage.some(c => c.state !== "complete") ? "Try searching again in a moment." : "Try a different search." : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Your inbox will update as mail arrives." : "New mail will appear here."}
-            </p>
+            {q && <p>{coverage?.coverage.some(c => c.state !== "complete") ? "Try searching again in a moment." : "Try a different search."}</p>}
           </Empty></div>
         ) : (
           <div
@@ -1401,10 +1399,7 @@ export function App() {
             onDraft={(draft) => setCompose({ draft })}
             onCleanup={targets => { clearSelection(); if (active && targets.some(m => identity(m) === identity(active))) closeReader(); }} />
         ) : (
-          <Empty title="A little room to focus">
-            <Mail size={30} />
-            <p>Select a message to read it here.</p>
-          </Empty>
+          <Empty title="Select a message" />
         )}
       </section>
 

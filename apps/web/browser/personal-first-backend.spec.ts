@@ -15,6 +15,9 @@ test("personal-first inbox, independent attention, and durable keyboard correcti
   await expect(page.getByRole("tab",{name:"Personal",exact:true})).toHaveAttribute("aria-selected","true");
   await expect(row(page,0)).toBeVisible(); await expect(row(page,2)).toHaveCount(0);
   const attention=page.getByRole("region",{name:"Needs attention"});
+  const attentionToggle=attention.locator(".attention-toggle");
+  await expect(attentionToggle).toHaveAttribute("aria-expanded","false");
+  await attentionToggle.focus(); await page.keyboard.press("Enter");
   await expect(attention.getByText("Synthetic 3",{exact:true})).toBeVisible(); await expect(attention.getByText("Synthetic 4",{exact:true})).toBeVisible();
   await open(page,0);
   await page.getByRole("button",{name:"More actions",exact:true}).focus();await page.keyboard.press("Enter");

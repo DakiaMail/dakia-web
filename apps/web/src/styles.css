@@ -1610,7 +1610,13 @@ body {
 /* Search owns the mailbox header; refinements occupy a second row only when needed. */
 .mailbox > .mail-search-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; height: auto; min-height: 64px; padding: 11px 18px; gap: var(--space-8); flex-shrink: 0; overflow: visible; }
 .mail-search-toolbar > .mail-search-input { grid-column: 1; grid-row: 1; min-width: 0; }
-.attention-toggle, .attention-more { display: none; }
+  .attention-strip > .attention-toggle { display: flex; align-items: center; gap: var(--space-8); width: 100%; min-height: var(--ui-control-height, 28px); padding: 0; font-size: var(--ui-font-small); font-weight: 500; color: var(--color-secondary); }
+  .attention-toggle > svg { margin-left: auto; transition: transform 140ms; }
+  .attention-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+  .attention-count { font-size: var(--ui-font-caption); font-variant-numeric: tabular-nums; background: var(--color-subtle); padding: var(--space-2) var(--space-6); border-radius: 4px; }
+  .attention-details[hidden] { display: none; }
+  .attention-details .attention-more { display: block; min-height: var(--ui-control-height, 28px); width: 100%; text-align: left; color: var(--color-accent); font-size: var(--ui-font-small); }
+
 .mail-search-toolbar > .mail-search-refinements { grid-column: 1 / -1; grid-row: 2; }
 .mail-search-refinements { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-6); min-width: 0; padding-top: 3px; }
 .mail-search-refinements .dakia-button { min-height: var(--ui-control-height); font-size: var(--ui-font-small); padding: 3px var(--space-6); }
@@ -1641,12 +1647,6 @@ body {
   .mail-search-back .mantine-Button-label > span { display: none; }
   .mailbox .attention-strip { padding: 0 var(--space-16); max-height: min(38dvh, 260px); }
   .attention-strip .attention-heading { display: none; }
-  .attention-strip > .attention-toggle { display: flex; align-items: center; gap: var(--space-8); width: 100%; min-height: var(--ui-touch-target); padding: 0; font-size: var(--ui-font-small); font-weight: 500; color: var(--color-secondary); }
-  .attention-toggle > svg { margin-left: auto; transition: transform 140ms; }
-  .attention-strip.is-expanded .attention-toggle > svg { transform: rotate(180deg); }
-  .attention-count { font-size: var(--ui-font-caption); font-variant-numeric: tabular-nums; background: var(--color-subtle); padding: var(--space-2) var(--space-6); border-radius: 4px; }
-  .attention-strip:not(.is-expanded) .attention-details { display: none; }
-  .attention-details .attention-more { display: block; min-height: var(--ui-touch-target); width: 100%; text-align: left; color: var(--color-accent); font-size: var(--ui-font-small); }
   .attention-details .attention-item > button { min-height: var(--ui-touch-target); }
   .mail-search-filter-form input, .mail-search-filter-form select, .dakia-filter-list-search > input { font-size: var(--ui-font-reading); min-height: var(--ui-touch-target); }
 }

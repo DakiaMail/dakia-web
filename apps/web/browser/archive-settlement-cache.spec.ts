@@ -84,7 +84,8 @@ for (const recovery of ["503", "held then 503"] as const) {
     await expect(page.getByRole("status").filter({ hasText: "Mail action pending verification" })).toHaveCount(0);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(target).toHaveCount(0);
-    await expect(kept).toBeVisible(); await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(kept).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveText("Couldn’t update mail. Showing saved messages.");
     await page.reload();
     await expect(page.getByRole("tab", { name: "All", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(kept).toBeVisible(); await expect(target).toHaveCount(0);

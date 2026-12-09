@@ -81,8 +81,7 @@ for (const width of [390, 1480]) for (const dark of [false, true]) {
     const reconnect = page.getByRole("button", { name: "Reconnect Work", exact: true });
     await expect(reconnect).toBeVisible();
     // Follow the actual keyboard order from refresh through compose to reconnect.
-    if (width <= 600) await page.getByRole("button", { name: "Compose", exact: true }).focus();
-    else await refresh.focus();
+    await page.getByRole("button", { name: "Compose", exact: true }).focus();
     await page.keyboard.press("Tab");
     await expect(reconnect).toBeFocused();
     await reconnect.press("Enter");

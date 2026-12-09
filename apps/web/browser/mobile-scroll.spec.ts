@@ -43,20 +43,22 @@ test("mobile inbox fills the viewport while the last message can clear Compose",
   await expect(last).toBeInViewport();
   const lastBounds = (await last.boundingBox())!;
   const composeBounds = (await compose.boundingBox())!;
-  expect(lastBounds.y + lastBounds.height).toBeLessThanOrEqual(composeBounds.y);
+  const pane = (await list.boundingBox())!;
+  expect(composeBounds.y + composeBounds.height).toBeLessThanOrEqual(pane.y);
+  expect(lastBounds.y + lastBounds.height).toBeLessThanOrEqual(pane.y + pane.height);
 });
 
-test("mobile Workspace scroll stops just after Notifications", async ({ page }) => {
+test("mobile Workspace scroll stops just after the final section", async ({ page }) => {
   await openInbox(page);
   await page.getByRole("button", { name: "Open navigation", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const workspace = page.getByRole("main", { name: "Settings" });
-  const notifications = workspace.getByRole("region", { name: "Notifications", exact: true });
-  await expect(notifications).toBeAttached();
+  const finalSection = workspace.locator(".workspace-content > section").last();
+  await expect(finalSection).toBeAttached();
   await expect(workspace).toHaveCSS("overscroll-behavior-y", "none");
   const end = await workspace.evaluate(el => {
     el.scrollTop = el.scrollHeight;
-    const last = el.querySelector("#workspace-notifications")!.closest("section")!;
+    const last = Array.from(el.querySelectorAll(".workspace-content > section")).at(-1)!;
     return {
       cardGap: el.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom,
       scrollTop: el.scrollTop,
@@ -67,7 +69,7 @@ test("mobile Workspace scroll stops just after Notifications", async ({ page }) 
   expect(end.rootScroll).toBe(0);
   expect(end.cardGap).toBeGreaterThanOrEqual(0);
   expect(end.cardGap).toBeLessThanOrEqual(20);
-  await expect(notifications).toBeInViewport();
+  await expect(finalSection).toBeInViewport();
   await page.mouse.move(120, 650);
   await page.mouse.wheel(0, 960);
   await expect.poll(() => workspace.evaluate(el => [el.scrollTop, document.scrollingElement!.scrollTop]))

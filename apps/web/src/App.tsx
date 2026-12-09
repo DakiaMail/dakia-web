@@ -1149,9 +1149,7 @@ export function App() {
           <Empty title="Loading mail…" />
         ) : !rows.length && !mail.error && !supplements.hasError && !hasNext && !supplements.isFetching && !paginationStalled ? (
           <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No matches" : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Checking for mail…" : nav === "INBOX" ? view === "personal" ? "No personal mail" : view === "automated" ? "No matching automated mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
-            <p>
-              {q ? coverage?.coverage.some(c => c.state !== "complete") ? "Try searching again in a moment." : "Try a different search." : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Your inbox will update as mail arrives." : nav === "INBOX" ? "New mail will appear here." : null}
-            </p>
+            {q && <p>{coverage?.coverage.some(c => c.state !== "complete") ? "Try searching again in a moment." : "Try a different search."}</p>}
           </Empty></div>
         ) : (
           <div
@@ -1362,9 +1360,7 @@ export function App() {
             onDraft={(draft) => setCompose({ draft })}
             onCleanup={targets => { clearSelection(); if (active && targets.some(m => identity(m) === identity(active))) closeReader(); }} />
         ) : (
-          <Empty title="Select a message to read">
-            <Mail size={24} aria-hidden="true" />
-          </Empty>
+          <Empty title="Select a message" />
         )}
       </section>
 

@@ -27,9 +27,16 @@ async function fixture(page:Page){
  return {operations,unsubscribeReads:()=>unsubscribeReads,unsubscribePosts:()=>unsubscribePosts};
 }
 for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,async({page},info)=>{
- await page.setViewportSize({width,height:980});const state=await fixture(page);
- const strip=page.getByRole('region',{name:'Needs attention',exact:true});await expect(strip.locator('.attention-item')).toHaveCount(3);
- await strip.getByRole('button',{name:'Show more',exact:true}).click();
+ await page.setViewportSize({width,height:980});await page.clock.setFixedTime(new Date('2026-11-13T12:00:00Z'));const state=await fixture(page);
+ const strip=page.getByRole('region',{name:'Needs attention',exact:true});
+ const toggle=strip.locator('.attention-toggle');
+ await expect(toggle).toHaveAttribute('aria-expanded','true');
+ await toggle.click();
+ await expect(strip.locator('.attention-item').first()).toBeHidden();
+ await toggle.focus();await page.keyboard.press('Enter');
+ await expect(toggle).toBeFocused();
+ await expect(strip.locator('.attention-item')).toHaveCount(3);
+ await strip.getByRole('button',{name:'View all attention items',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Needs attention',exact:true})).toBeVisible();
  await expect(page.locator('.attention-strip')).toHaveCount(0);await expect(page.getByRole('tablist')).toHaveCount(0);
  await page.getByRole('checkbox',{name:'Select Attention 0',exact:true}).check();await page.getByRole('checkbox',{name:'Select visible',exact:true}).check();
@@ -38,7 +45,7 @@ for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,a
  if(width<700)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
  await page.getByRole('navigation',{name:'Mailboxes',exact:true}).getByRole('button',{name:/Unified inbox/}).click();
  await page.getByRole('tab',{name:'Automated',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
- await expect(page.locator('.detected-types')).toHaveCount(0);await page.getByRole('button',{name:'Code: 937449',exact:true}).click();
+ await expect(page.locator('.detected-types')).toHaveCount(0);await page.getByRole('button',{name:'Copy code',exact:true}).click();
  expect(await page.evaluate(()=>(window as any).copied)).toBe('937449');await expect(page.locator('.conversation-title')).toHaveCount(0);
  await page.getByRole('button',{name:'Transactions',exact:true}).click();await expect(page.getByText('Total: 12,50 €',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Newsletters',exact:true}).click();await expect(page.getByRole('button',{name:'Unsubscribe',exact:true})).toBeVisible();expect(state.unsubscribeReads()).toBe(0);
@@ -48,14 +55,15 @@ for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,a
 
 test('attention ages out after 30 days without hiding ordinary mail or its code',async({page})=>{
  await page.clock.install({time:new Date('2026-11-13T12:00:00Z')});await fixture(page);
- await page.getByRole('region',{name:'Needs attention',exact:true}).getByRole('button',{name:'Show more',exact:true}).click();
+ const strip=page.getByRole('region',{name:'Needs attention',exact:true});
+ await strip.getByRole('button',{name:'View all attention items',exact:true}).click();
  await expect(page.locator('.message-row').first()).toBeVisible();
  await page.clock.setSystemTime(new Date('2026-12-14T12:00:00Z'));await page.clock.runFor(15001);
  await expect(page.locator('.message-row')).toHaveCount(0);
  await page.getByRole('navigation',{name:'Mailboxes',exact:true}).getByRole('button',{name:/Unified inbox/}).click();
  await expect(page.locator('.attention-strip')).toHaveCount(0);
  await page.getByRole('tab',{name:'Automated',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
- await expect(page.getByRole('button',{name:'Code: 937449',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Copy code',exact:true})).toBeVisible();
 });
 
 for(const [width,dark,reduced] of [[390,true,true],[1480,true,false],[1480,false,true]] as const)test(`shared copy button keyboard and motion ${width} ${dark} ${reduced}`,async({page},info)=>{
@@ -63,7 +71,7 @@ for(const [width,dark,reduced] of [[390,true,true],[1480,true,false],[1480,false
  if(dark)await page.addInitScript(()=>localStorage.setItem('dakia-theme','dark'));
  await fixture(page);await page.getByRole('tab',{name:'Automated',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
  await page.evaluate(()=>document.fonts.ready);
- const button=page.getByRole('button',{name:'Code: 937449',exact:true});const before=await button.boundingBox();await button.focus();await page.keyboard.press('Enter');
+ const button=page.getByRole('button',{name:'Copy code',exact:true});const before=await button.boundingBox();await button.focus();await page.keyboard.press('Enter');
  await expect(button).toHaveAttribute('data-copy-state','copied');await expect(button).toBeFocused();await expect(button).toHaveAttribute('title','Copied');
  expect(await page.evaluate(()=>(window as any).copied)).toBe('937449');await expect(page.locator('.conversation-title')).toHaveCount(0);
  const after=await button.boundingBox();expect(after!.width).toBe(before!.width);expect(after!.height).toBe(before!.height);

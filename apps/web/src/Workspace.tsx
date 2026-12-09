@@ -41,8 +41,8 @@ export function Workspace({ updatesFocus = 0, userId, accounts, onOpenNavigation
       <section aria-labelledby="workspace-accounts">
         <div className="workspace-section-heading"><div className="settings-title"><IconButton className="settings-navigation" label="Open navigation" onClick={onOpenNavigation}><Menu size={16} /></IconButton><h2 id="workspace-accounts" ref={heading} tabIndex={-1}>Email accounts</h2></div><Button variant="primary" title="Connect account" onClick={onConnect}><Plus size={16} />Connect account</Button></div>
         <div className="workspace-accounts">
-          {accounts.map((account) => <article className="workspace-account" key={account.id} aria-label={account.display_name}>
-            <div className="settings-account-details"><h3>{account.display_name}</h3><p>{account.email} · {account.state === "ready" ? "Connected" : "Needs attention"}</p></div>
+          {accounts.map((account) => <article className="workspace-account" key={account.id} aria-label={account.display_name || account.email}>
+            <div className="settings-account-details"><h3>{account.display_name || account.email}</h3><p>{account.display_name && account.display_name.toLowerCase() !== account.email.toLowerCase() && `${account.email} · `}{account.state === "ready" ? "Connected" : "Needs attention"}</p></div>
             <div className="workspace-account-actions"><IconButton variant="secondary" label="Mailbox settings" onClick={() => onSettings(account)}><Settings size={14} /></IconButton>{account.state !== "ready" && <Button variant="secondary" title="Reconnect" onClick={() => onReconnect(account)}>Reconnect</Button>}<IconButton label="Remove account" onClick={() => onRemove(account)}><Trash2 size={14} /></IconButton></div>
           </article>)}
           {!accounts.length && <p className="workspace-intro">Connect an email account to get started.</p>}

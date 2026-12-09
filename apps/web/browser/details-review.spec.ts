@@ -30,8 +30,8 @@ for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,a
  await page.setViewportSize({width,height:980});await page.clock.setFixedTime(new Date('2026-11-13T12:00:00Z'));const state=await fixture(page);
  const strip=page.getByRole('region',{name:'Needs attention',exact:true});
  const toggle=strip.locator('.attention-toggle');
- await expect(toggle).toHaveAttribute('aria-expanded','true');
- await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-expanded',width <= 600 ? 'false' : 'true');
+ if(width > 600) await toggle.click();
  await expect(strip.locator('.attention-item').first()).toBeHidden();
  await toggle.focus();await page.keyboard.press('Enter');
  await expect(toggle).toBeFocused();

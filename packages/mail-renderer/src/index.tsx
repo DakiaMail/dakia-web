@@ -181,7 +181,6 @@ export function MailReader({
   const holder = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
-  const [fit, setFit] = useState(true);
   const observedWidth = useRef(0);
   useEffect(() => {
     const measure = () => {
@@ -248,11 +247,10 @@ export function MailReader({
   useEffect(updateFrame, [source, channel]);
   useEffect(() => { lastSize.current = null; setContentWidth(0); }, [source]);
   const wide = available > 0 && contentWidth > available + 1;
-  const layoutWidth = fit && wide ? contentWidth : available;
-  const scale = fit && wide ? available / layoutWidth : 1;
+  const layoutWidth = wide ? contentWidth : available;
+  const scale = wide ? available / layoutWidth : 1;
   return (
     <>
-      {wide && <button type="button" className="mail-size-control" onClick={() => setFit(value => !value)} style={{ font: "inherit", fontSize: 12, margin: "8px 0", padding: "4px 8px" }}>{fit ? "Original size" : "Fit to width"}</button>}
       <div ref={holder} style={{ width: "100%", height: height * scale, overflow: "hidden" }}>
         <iframe
           ref={frame}

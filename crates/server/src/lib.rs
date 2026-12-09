@@ -549,18 +549,28 @@ async fn conversation(
     Query(query): Query<ConversationQuery>,
 ) -> Result<Json<ConversationPage>> {
     let a = app.store.authorize(&user.user, &account).await?;
-    Ok(Json(
-        app.mail
-            .conversation_read(
-                &app.store,
-                &a,
-                &id,
-                query.continuation.as_deref(),
-                query.snapshot,
-                query.refresh,
-            )
-            .await?,
-    ))
+    let result = app
+        .mail
+        .conversation_read(
+            &app.store,
+            &a,
+            &id,
+            query.continuation.as_deref(),
+            query.snapshot,
+            query.refresh,
+        )
+        .await;
+    if let Err(failure) = &result {
+        // Correlate the discovery request without retaining subject, addresses,
+        // cursor values, provider identifiers, bodies, or attachment metadata.
+        tracing::warn!(target: "dakia_server::diagnostics",
+            account_key = diagnostics::correlation(a.id()),
+            message_key = diagnostics::correlation(&id),
+            phase = if query.snapshot { "snapshot" } else if query.continuation.is_some() { "continuation" } else { "discovery" },
+            status = failure.0.as_u16(), code = failure.1,
+            "conversation request failed");
+    }
+    Ok(Json(result?))
 }
 async fn operation(
     State(app): State<App>,

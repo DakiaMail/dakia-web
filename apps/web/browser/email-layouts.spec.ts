@@ -109,13 +109,13 @@ for(const width of [390,1480]) test(`hostile HTML CSS and frame boundary ${width
   expect(imageRequests).toEqual([]);expect(external).toEqual([]);expect(writes).toEqual([]);expect(dialogs).toBe(0);
 });
 
-test('fixed-width mail fits without rewriting tables and can show original size',async({page})=>{
+test('fixed-width mail always fits without rewriting tables',async({page})=>{
   await page.setViewportSize({width:390,height:980});
   const html='<table width="700" style="width:700px"><tr><td style="padding:16px"><a href="https://example.org/fixed" style="display:block;width:660px"><img src="https://images.example.org/banner.png" style="width:660px;height:264px" alt="Banner"></a><p>Fixed-width newsletter</p></td></tr></table>';
   const {frame,external,writes}=await openMail(page,html);
   await page.getByRole('button',{name:'Load images',exact:true}).click();
   await expect(frame.getByAltText('Banner')).toHaveJSProperty('naturalWidth',80);
-  await expect(page.getByRole('button',{name:'Original size',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Original size',exact:true})).toHaveCount(0);
   await expect(frame.locator('table')).toHaveCSS('width','700px');
   const iframe=page.locator('iframe[title="Message body"]');
   await expect.poll(()=>iframe.evaluate(node=>getComputedStyle(node).transform)).not.toBe('none');
@@ -131,17 +131,11 @@ test('fixed-width mail fits without rewriting tables and can show original size'
   const popup=await popupPromise;await popup.waitForLoadState();
   expect(popup.url()).toBe('https://example.org/fixed');
   expect(await popup.evaluate(()=>window.opener===null)).toBe(true);await popup.close();
-  await page.getByRole('button',{name:'Original size',exact:true}).click();
-  const original=(await frame.getByAltText('Banner').boundingBox())!;
-  expect(original.width).toBe(660);expect(original.height).toBe(264);
-  await expect(page.getByRole('button',{name:'Fit to width',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Fit to width',exact:true}).click();
-  await expect.poll(visualWidth).toBeCloseTo(fittedWidth);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await page.setViewportSize({width:1920,height:980});
   await expect(page.getByRole('button',{name:'Original size',exact:true})).toHaveCount(0);
   await page.setViewportSize({width:320,height:980});
-  await expect(page.getByRole('button',{name:'Original size',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Original size',exact:true})).toHaveCount(0);
   expect(external).toEqual([]);expect(writes).toEqual([]);
 });
 

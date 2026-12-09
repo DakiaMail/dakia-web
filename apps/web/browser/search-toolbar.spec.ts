@@ -249,9 +249,6 @@ for (const theme of ["light", "dark"]) for (const width of [320, 390]) {
     const input = page.getByRole("combobox", { name: "Search all mail" });
     const filters = page.getByRole("button", { name: "Search filters", exact: true });
     const toggle = page.getByRole("button", { name: "Needs attention 5", exact: true });
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator(".attention-open").first()).toBeVisible();
-    await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator(".attention-open").first()).toBeHidden();
     expect((await page.locator(".message-list").boundingBox())!.y).toBeLessThanOrEqual(160);

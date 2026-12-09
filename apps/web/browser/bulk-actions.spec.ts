@@ -189,5 +189,5 @@ test("partial failure in same session restores only failed check", async ({ page
   state.settle("work");
   await finished(page);
   await expect(page.getByRole("checkbox", { name: "Select Bulk work", exact: true })).toBeChecked();
-  await expect(page.getByRole("button", { name: "1 selected · Clear" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear selection (1 selected)" })).toBeVisible();
 });

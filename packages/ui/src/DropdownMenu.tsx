@@ -1,3 +1,4 @@
+import { Check, ChevronRight } from "./icons";
 import { Menu, type MenuItemProps } from "@mantine/core";
 import { cloneElement, createContext, forwardRef, useContext, useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEventHandler, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
@@ -13,6 +14,7 @@ export interface DropdownMenuProps {
   disabled?: boolean;
   /** Submenus open on ArrowRight and close on ArrowLeft or Escape. */
   submenu?: boolean;
+  withinPortal?: boolean;
 }
 function unmodified(event: KeyboardEvent) {
   return !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !window.getSelection()?.toString();
@@ -23,7 +25,7 @@ function items(panel: HTMLElement | null) {
 }
 
 /** Mantine supplies positioning, roles and item navigation; this adapter owns app-safe keyboard boundaries and focus return. */
-export function DropdownMenu({ trigger, label, children, disabled = false, submenu = false }: DropdownMenuProps) {
+export function DropdownMenu({ trigger, label, children, disabled = false, submenu = false, withinPortal = true }: DropdownMenuProps) {
   const parent = useContext(MenuContext);
   const [opened, setOpened] = useState(false);
   const triggerRef = useRef<HTMLElement>(null);
@@ -107,8 +109,8 @@ export function DropdownMenu({ trigger, label, children, disabled = false, subme
       onMouseLeave={submenu ? () => { clearTimeout(hoverTimer.current); if (initial.current === "pointer") hoverTimer.current = setTimeout(() => setOpened(false), 180); } : undefined}
       onMouseEnter={submenu ? () => clearTimeout(hoverTimer.current) : undefined}>
       <Menu opened={opened} onChange={value => { if (!disabled) { initial.current = "first"; if (value) search.current = { text: "", at: 0 }; setOpened(value); } }}
-        position={submenu ? "right-start" : "bottom-end"} offset={submenu ? 4 : 5} width={submenu ? 200 : 240}
-        withinPortal trapFocus={false} returnFocus={false} closeOnEscape={false} closeOnClickOutside={false} loop
+        position={submenu ? "right-start" : "bottom-end"} offset={submenu ? 4 : 5} width={submenu ? "var(--ui-submenu-width)" : "var(--ui-menu-width)"}
+        withinPortal={withinPortal} trapFocus={false} returnFocus={false} closeOnEscape={false} closeOnClickOutside={false} loop
         closeOnItemClick={false} withInitialFocusPlaceholder={false} zIndex={35}
         transitionProps={{ duration: 0 }} middlewares={{ flip: true, shift: { padding: 8, crossAxis: true } }} classNames={menuClasses}>
         <Menu.Target ref={triggerRef}>{child}</Menu.Target>
@@ -138,7 +140,7 @@ export const DropdownMenuItem = forwardRef<HTMLButtonElement, DropdownMenuItemPr
   const context = useContext(MenuContext);
   return <Menu.Item {...props} ref={ref} data-menu-label={label} closeMenuOnClick={false}
     renderRoot={rootProps => <button {...rootProps} role={checked === undefined ? "menuitem" : checkRole} aria-checked={checked} />}
-    leftSection={<span className="dakia-menu-icon" aria-hidden="true">{checked ? "✓" : icon}</span>}
+    leftSection={<span className="dakia-menu-icon" aria-hidden="true">{checked ? <Check /> : icon}</span>}
     rightSection={shortcutHint && <span className="dakia-menu-hint" aria-hidden="true">{shortcutHint}</span>}
     onClick={event => { if (closeOnSelect) context?.closeAll(); onClick?.(event); }}>
     {label}
@@ -146,7 +148,7 @@ export const DropdownMenuItem = forwardRef<HTMLButtonElement, DropdownMenuItemPr
 });
 
 export function DropdownSubmenu({ label, icon, disabled, children }: { label: string; icon?: ReactNode; disabled?: boolean; children: ReactNode }) {
-  return <DropdownMenu label={label} submenu disabled={disabled} trigger={<DropdownMenuItem label={label} icon={icon} disabled={disabled} closeOnSelect={false} shortcutHint={<span aria-hidden="true">›</span>} />}>
+  return <DropdownMenu label={label} submenu disabled={disabled} trigger={<DropdownMenuItem label={label} icon={icon} disabled={disabled} closeOnSelect={false} shortcutHint={<ChevronRight size={14} aria-hidden="true" />} />}>
     {children}
   </DropdownMenu>;
 }

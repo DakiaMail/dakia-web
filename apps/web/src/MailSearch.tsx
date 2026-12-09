@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, FilterChip, FilterList, FilterPopover, IconButton, SearchField, type SearchOption } from "@dakia/ui";
-import { ArrowLeft, CalendarDays, ChevronRight, Folder, Mail, Paperclip, Plus, Search, Send, SlidersHorizontal, Type, UserRound, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronRight, Folder, Mail, Paperclip, Plus, Search, Send, SlidersHorizontal, Type, UserRound, X } from "@dakia/ui/icons";
 import type { Account, Message } from "@dakia/api-types";
 import { KeyHint } from "./KeyboardHints";
 import { useSearchSuggestions } from "./SearchSuggestions";
@@ -64,49 +64,49 @@ export function MailSearch({ value, committed, ids, accounts, onChange, onSearch
   const field = filterFields.find(field => field.key === candidate.key)!;
   useEffect(() => { if (editing && !choosing) editorInput.current?.focus(); }, [editing, choosing, candidate.key]);
   return <>
-    <div className="mail-search-input" onFocus={() => setSuggesting(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setSuggesting(false); }}>
-      <SearchField ref={input} className={`search ${committed ? "results-search" : ""}`} label="Search all mail" placeholder="Search mail" searchActionLabel={`Search all mail for “${text}”`}
-        onDismiss={() => document.querySelector<HTMLElement>(".mailbox")?.focus()}
-        value={text} onChange={next => { publish(next); setSuggesting(true); }} onSearch={() => submit()}
-        icon={<Search size={17} />} clearIcon={<X size={15} />} shortcutHint={<KeyHint keys="/" />}
-        options={options} loading={suggestions.loading}
-        status={suggestions.error ? "Quick matches unavailable. Press Enter to search all mail." : !suggestions.rows.length ? "Press Enter to search all mail." : undefined} />
+    <div className="mail-search-input">
+      <div onFocus={() => setSuggesting(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setSuggesting(false); }}>
+        <SearchField ref={input} className={`search ${committed ? "results-search" : ""}`} label="Search all mail" placeholder="Search mail" searchActionLabel={`Search all mail for “${text}”`}
+          onDismiss={() => document.querySelector<HTMLElement>(".mailbox")?.focus()}
+          value={text} onChange={next => { publish(next); setSuggesting(true); }} onSearch={() => submit()}
+          icon={<Search size={17} />} clearIcon={<X size={15} />} shortcutHint={<KeyHint keys="/" />}
+          options={options} loading={suggestions.loading}
+          status={suggestions.error ? "Quick matches unavailable. Press Enter to search all mail." : !suggestions.rows.length ? "Press Enter to search all mail." : undefined} />
+      </div>
+      <FilterPopover opened={editing} onChange={setEditing} label="Search filters" trigger={<IconButton ref={filterButton} className="mail-search-filter-trigger" variant="tertiary" label="Search filters" aria-expanded={editing} onClick={() => editing ? setEditing(false) : edit()}><SlidersHorizontal size={16} /></IconButton>}>
+        {choosing ? <FilterList label="Filter type" searchLabel="Find a filter" searchIcon={<Search size={15} />} trailingIcon={<ChevronRight size={14} />} closeControl={<IconButton label="Close search filters" onClick={() => setEditing(false)}><X size={15} /></IconButton>}
+          items={filterFields.map(field => { const Icon = filterIcons[field.key]; return { value: field.key, label: field.label, icon: <Icon size={15} />,
+            detail: filters.find(filter => filter.key === field.key)?.value }; })}
+          onSelect={key => {
+            const selected = filterFields.find(field => field.key === key)!;
+            if (selected.key === "has") { applyFilter({ key: "has", value: "attachment" }); setEditing(false); return; }
+            setCandidate(filters.find(filter => filter.key === key) || { key: selected.key, value: selected.type === "status" ? "unread" : "" });
+            setChoosing(false);
+          }} /> : <form className="mail-search-filter-form" onSubmit={event => {
+            event.preventDefault();
+            if (!candidate.value.trim()) return;
+            applyFilter({ ...candidate, value: candidate.value.trim() }); setEditing(false);
+          }}>
+          <header><button type="button" className="mail-search-filter-back" aria-label="Back to filter types" onClick={() => setChoosing(true)}><ArrowLeft size={15} /><span>{field.label}</span></button>
+            <IconButton label="Close search filters" onClick={() => setEditing(false)}><X size={16} /></IconButton></header>
+          <label>{field.label}{field.type === "status" ? <select ref={node => { editorInput.current = node; }} data-autofocus aria-label="Status" value={candidate.value || "unread"} onChange={event => setCandidate({ ...candidate, value: event.target.value })}>
+            <option value="unread">Unread</option><option value="read">Read</option><option value="starred">Starred</option>
+          </select> : <input ref={node => { editorInput.current = node; }} data-autofocus aria-label={field.label} type={field.type} required value={candidate.value} maxLength={512}
+            placeholder={field.key === "from" || field.key === "to" ? "Name or email address" : field.key === "subject" ? "Words in the subject" : field.key === "folder" ? "Folder name" : undefined}
+            onChange={event => setCandidate({ ...candidate, value: event.target.value })} />}</label>
+          <Button type="submit" disabled={!candidate.value.trim()}>Apply filter</Button>
+        </form>}
+      </FilterPopover>
     </div>
-    <FilterPopover opened={editing} onChange={setEditing} label="Search filters" trigger={<Button ref={filterButton} className="mail-search-filter-trigger" variant="tertiary" aria-label="Search filters" aria-expanded={editing} onClick={() => editing ? setEditing(false) : edit()} leftSection={<SlidersHorizontal size={16} />}>
-      <span>Filters{filters.length ? ` · ${filters.length}` : ""}</span>
-    </Button>}>
-      {choosing ? <FilterList label="Filter type" searchLabel="Find a filter" searchIcon={<Search size={15} />} trailingIcon={<ChevronRight size={14} />} closeControl={<IconButton label="Close search filters" onClick={() => setEditing(false)}><X size={15} /></IconButton>}
-        items={filterFields.map(field => { const Icon = filterIcons[field.key]; return { value: field.key, label: field.label, icon: <Icon size={15} />,
-          detail: filters.find(filter => filter.key === field.key)?.value }; })}
-        onSelect={key => {
-          const selected = filterFields.find(field => field.key === key)!;
-          if (selected.key === "has") { applyFilter({ key: "has", value: "attachment" }); setEditing(false); return; }
-          setCandidate(filters.find(filter => filter.key === key) || { key: selected.key, value: selected.type === "status" ? "unread" : "" });
-          setChoosing(false);
-        }} /> : <form className="mail-search-filter-form" onSubmit={event => {
-          event.preventDefault();
-          if (!candidate.value.trim()) return;
-          applyFilter({ ...candidate, value: candidate.value.trim() }); setEditing(false);
-        }}>
-        <header><button type="button" className="mail-search-filter-back" aria-label="Back to filter types" onClick={() => setChoosing(true)}><ArrowLeft size={15} /><span>{field.label}</span></button>
-          <IconButton label="Close search filters" onClick={() => setEditing(false)}><X size={16} /></IconButton></header>
-        <label>{field.label}{field.type === "status" ? <select ref={node => { editorInput.current = node; }} data-autofocus aria-label="Status" value={candidate.value || "unread"} onChange={event => setCandidate({ ...candidate, value: event.target.value })}>
-          <option value="unread">Unread</option><option value="read">Read</option><option value="starred">Starred</option>
-        </select> : <input ref={node => { editorInput.current = node; }} data-autofocus aria-label={field.label} type={field.type} required value={candidate.value} maxLength={512}
-          placeholder={field.key === "from" || field.key === "to" ? "Name or email address" : field.key === "subject" ? "Words in the subject" : field.key === "folder" ? "Folder name" : undefined}
-          onChange={event => setCandidate({ ...candidate, value: event.target.value })} />}</label>
-        <Button type="submit" disabled={!candidate.value.trim()}>Apply filter</Button>
-      </form>}
-    </FilterPopover>
     {actions}
     {(filters.length > 0 || !!committed) && <div className="mail-search-refinements" role="group" aria-label="Applied search filters">
-      {committed && <Button variant="tertiary" className="mail-search-back" aria-label={backLabel} title={backLabel} onClick={onBack} leftSection={<ArrowLeft size={14} />}><span>{backLabel}</span></Button>}
+      {committed && !filters.length && <Button variant="tertiary" className="mail-search-back" aria-label={backLabel} title={backLabel} onClick={onBack} leftSection={<ArrowLeft size={14} />}><span>{backLabel}</span></Button>}
       {filters.map(filter => <FilterChip key={filter.key} label={filterLabel(filter)} onEdit={() => edit(filter)} removeIcon={<X size={12} />} onRemove={() => {
         submit(text, filters.filter(item => item.key !== filter.key)); requestAnimationFrame(() => { if (document.activeElement === document.body) filterButton.current?.focus(); });
       }} />)}
       {filters.length > 0 && <>
         <Button className="mail-search-add-filter" variant="tertiary" onClick={() => edit()} leftSection={<Plus size={13} />}>Add filter</Button>
-        <Button variant="tertiary" aria-label="Clear filters" onClick={() => { submit(text, []); requestAnimationFrame(() => { if (document.activeElement === document.body) filterButton.current?.focus(); }); }}>Clear</Button>
+        <Button variant="tertiary" aria-label="Clear filters" onClick={() => { submit(text, []); requestAnimationFrame(() => { if (document.activeElement === document.body) filterButton.current?.focus(); }); }}>Clear filters</Button>
       </>}
     </div>}
   </>;

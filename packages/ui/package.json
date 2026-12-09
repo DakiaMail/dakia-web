@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./icons": "./src/icons.ts",
     "./styles.css": "./src/styles.css"
   },
   "sideEffects": [
@@ -13,7 +14,8 @@
   ],
   "dependencies": {
     "@mantine/core": "8.3.18",
-    "@mantine/hooks": "8.3.18"
+    "@mantine/hooks": "8.3.18",
+    "@primer/octicons-react": "19.15.3"
   },
   "peerDependencies": {
     "react": "^19.1.1",

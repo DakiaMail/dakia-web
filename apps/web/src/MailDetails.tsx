@@ -1,6 +1,6 @@
 import { CopyButton } from "@dakia/ui";
 import type { Message } from "@dakia/api-types";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink } from "@dakia/ui/icons";
 import { classification, safeDetailLink } from "./classification";
 import { Unsubscribe } from "./Unsubscribe";
 

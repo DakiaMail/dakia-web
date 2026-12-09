@@ -32,7 +32,7 @@ for (const width of [390, 1480]) {
     const refresh = async () => {
       if (width <= 600) {
         await page.getByRole("button", { name: "Open navigation" }).click();
-        await page.locator(".sidebar-refresh").click();
+        await page.locator(".sidebar .header-refresh").click();
       } else await button.click();
     };
     await expect(button).not.toHaveClass(/is-updating/);

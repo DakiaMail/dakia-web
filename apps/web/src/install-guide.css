@@ -1,0 +1,11 @@
+/* The install component also renders its mobile sheet inside a shadow root. */
+.dialog-body button.material-button {
+  --text-color-primary: var(--ui-button-primary-text);
+  --text-color-secondary: var(--color-accent);
+  --background-color-primary: var(--ui-button-primary-bg);
+  --background-color-ripple: var(--ui-button-primary-text);
+}
+button:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus-color); outline-offset: -3px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

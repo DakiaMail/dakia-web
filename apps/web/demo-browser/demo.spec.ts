@@ -85,8 +85,8 @@ test("local search, reading, download, translation, unsubscribe, and blocked ext
 
 test("keyboard workspace settings persist and notifications never request permission", async ({ page }) => {
   await page.goto("/");
-  await tabTo(page, "Manage workspace"); await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Workspace", exact: true })).toBeVisible();
+  await tabTo(page, "Settings"); await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await tabTo(page, "Mailbox settings"); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Mailbox settings: Work" });
   await expect(dialog).toBeVisible();
@@ -96,7 +96,7 @@ test("keyboard workspace settings persist and notifications never request permis
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mailbox settings", exact: true }).first()).toBeFocused();
   await page.reload();
-  await tabTo(page, "Manage workspace"); await page.keyboard.press("Enter");
+  await tabTo(page, "Settings"); await page.keyboard.press("Enter");
   await tabTo(page, "Mailbox settings"); await page.keyboard.press("Enter");
   await expect(page.getByRole("combobox", { name: "Archive folder" })).toHaveValue("Projects");
   await page.keyboard.press("Escape");

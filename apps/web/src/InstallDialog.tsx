@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import guideStyles from "./install-guide.css?raw";
 import { useReloadGuard } from "./AppUpdate";
 import { useBackLayer } from "./appHistory";
 import type { PWAInstallElement } from "@khmyznikov/pwa-install";
@@ -29,15 +30,15 @@ export function InstallDialog({ prompt, onClose }: { prompt: Prompt | null; onCl
       element.setAttribute("description", "Your mail, one tap away.");
       element.setAttribute("install-description", "Add Dakia to your home screen.");
       element.setAttribute("icon", "/dakia-icon-192.png");
-      element.styles = { "--tint-color": "#B7432B" };
+      element.styles = { "--tint-color": "var(--dakia-brand)", "--icon-how-to-color": "var(--color-accent)" };
       if (prompt) element.externalPromptEvent = prompt as PWAInstallElement["externalPromptEvent"];
       element.addEventListener("pwa-user-choice-result-event", close);
       element.addEventListener("pwa-install-success-event", close);
       dialog.append(element);
       await element.updateComplete;
-      const accessibilityStyle = document.createElement("style");
-      accessibilityStyle.textContent = "button:focus-visible { outline: 2px solid currentColor !important; outline-offset: 3px; } @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }";
-      element.shadowRoot?.append(accessibilityStyle);
+      const guideStyle = document.createElement("style");
+      guideStyle.textContent = guideStyles;
+      element.shadowRoot?.append(guideStyle);
       // Platform detection is asynchronous; wait for the library's ready event.
       const open = async () => {
         if (stopped) return;
@@ -49,7 +50,7 @@ export function InstallDialog({ prompt, onClose }: { prompt: Prompt | null; onCl
         if (stopped) return;
         const focusFirst = (root: ShadowRoot | Element): HTMLElement | null => {
           for (const child of root.querySelectorAll<HTMLElement>("button, [tabindex], pwa-bottom-sheet")) {
-            if (child.shadowRoot) { child.shadowRoot.append(accessibilityStyle.cloneNode(true)); const nested = focusFirst(child.shadowRoot); if (nested) return nested; }
+            if (child.shadowRoot) { child.shadowRoot.append(guideStyle.cloneNode(true)); const nested = focusFirst(child.shadowRoot); if (nested) return nested; }
             if (child.matches("button, [tabindex]") && child.getBoundingClientRect().height) return child;
           }
           return null;
@@ -67,7 +68,7 @@ export function InstallDialog({ prompt, onClose }: { prompt: Prompt | null; onCl
       dialog.close(); element?.remove();
       requestAnimationFrame(() => {
         if (originalFocus?.isConnected && originalFocus !== document.body) originalFocus.focus();
-        else document.querySelector<HTMLElement>('.workspace-content > h1, .app.reading .reader, .message-list[tabindex], .mailbox')?.focus();
+        else document.querySelector<HTMLElement>('#workspace-accounts, .app.reading .reader, .message-list[tabindex], .mailbox')?.focus();
       });
     };
   }, [prompt, onClose]);

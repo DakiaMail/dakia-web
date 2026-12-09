@@ -1,3 +1,7 @@
+pub(crate) const UI_TOKENS: &str = concat!(
+    include_str!("../../../packages/ui/src/brand.css"),
+    include_str!("../../../packages/ui/src/tokens.css")
+);
 mod calendar;
 pub mod diagnostics;
 mod discovery;

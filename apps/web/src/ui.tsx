@@ -1,5 +1,6 @@
+import { IconButton } from "@dakia/ui";
 import * as Dialog from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import { X } from "@dakia/ui/icons";
 import { useRef, type ReactNode } from "react";
 import { plainKey } from "./keyboard";
 import { useReloadGuard } from "./AppUpdate";
@@ -35,6 +36,7 @@ export function Modal({
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content
+          aria-describedby={undefined}
           ref={content}
           className={`dialog ${wide ? "wide" : ""} ${className}`}
           onOpenAutoFocus={event => {
@@ -48,13 +50,14 @@ export function Modal({
               if (restoreFocus && original?.isConnected) original.scrollIntoView({ block: "nearest" });
               const bounds = original?.getBoundingClientRect();
               if (original && original !== document.body && original.isConnected && bounds && bounds.width > 0 && bounds.height > 0 && bounds.right > 0 && bounds.left < innerWidth && bounds.bottom > 0 && bounds.top < innerHeight && !original.matches(":disabled,[inert]")) original.focus();
-              else document.querySelector<HTMLElement>('.workspace-view .workspace-content > h1, .app.reading .reader, .mailbox .message-list[tabindex], .mailbox')?.focus();
+              else document.querySelector<HTMLElement>('.workspace-view #workspace-accounts, .app.reading .reader, .mailbox .message-list[tabindex], .mailbox')?.focus();
             });
           }}
           onEscapeKeyDown={(event) => {
             // Radix listens in document capture, before recipient input handlers.
             // Nested time pickers and recipient suggestions dismiss before their enclosing draft.
-            if ((event.target instanceof Element && event.target.closest("[data-dakia-date-time]")) || !plainKey(event) || event.repeat ||
+            if ((globalThis.CSS?.supports?.("selector(:open)") && event.target instanceof Element && event.target.closest("select")?.matches(":open")) ||
+              (event.target instanceof Element && event.target.closest('[data-dakia-date-time], [data-dakia-menu-root], [aria-haspopup="menu"][aria-expanded="true"]')) || !plainKey(event) || event.repeat ||
               (event.target instanceof Element && event.target.matches(
                 '[aria-autocomplete="list"][aria-expanded="true"]',
               ))) event.preventDefault();
@@ -63,12 +66,11 @@ export function Modal({
           <header>
             <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close asChild>
-              <button title="Close" aria-label="Close">
-                <X size={18} />
-              </button>
+              <IconButton label="Close">
+                <X size={14} />
+              </IconButton>
             </Dialog.Close>
           </header>
-          <Dialog.Description className="sr-only">{title}</Dialog.Description>
           {children}
         </Dialog.Content>
       </Dialog.Portal>

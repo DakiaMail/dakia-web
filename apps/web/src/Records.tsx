@@ -1,3 +1,4 @@
+import { Button } from "@dakia/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { Account, Draft, Submission } from "@dakia/api-types";
 import { extraApi } from "./extra-api";
@@ -42,7 +43,7 @@ export function DraftList({
                 >
                   <b>{d.subject || "(No subject)"}</b>
                   <span>
-                    {d.to.map((a) => a.email).join(", ") || "No recipients"}
+                    {[...d.to, ...d.cc, ...d.bcc].map((a) => a.email).join(", ") || "No recipients"}
                   </span>
                   <small>{new Date(d.saved_at).toLocaleString()}</small>
                 </button>
@@ -85,10 +86,10 @@ export function ScheduledList({
           <h2>{account.display_name}</h2>
           {rows.map(({ submission: s, subject, to }) => <article className="scheduled-card" key={s.id}>
             <h3>{subject || "(No subject)"}</h3>
-            <p className="scheduled-recipient">To {to.map((a) => a.name || a.email).join(", ") || "No recipients"}</p>
+            {to.length > 0 && <p className="scheduled-recipient">To {to.map((a) => a.name || a.email).join(", ")}</p>}
             <p className="scheduled-time"><time dateTime={s.due_at}>{scheduledTime(s)}</time><span>{s.timezone.replaceAll("_", " ")}</span></p>
             <p className="scheduled-state">{submissionLabel(s)}</p>
-            <button title={["scheduled", "claimed"].includes(s.state) ? "Manage schedule" : "Review delivery"} onClick={() => onSelect(s)}>{["scheduled", "claimed"].includes(s.state) ? "Manage schedule" : "Review delivery"}</button>
+            <Button variant="secondary" title={["scheduled", "claimed"].includes(s.state) ? "Manage schedule" : "Review delivery"} onClick={() => onSelect(s)}>{["scheduled", "claimed"].includes(s.state) ? "Manage schedule" : "Review delivery"}</Button>
           </article>)}
         </section>)}
       </>}

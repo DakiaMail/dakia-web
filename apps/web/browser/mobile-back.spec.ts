@@ -67,7 +67,7 @@ test("Back closes mobile navigation before returning through mailbox and workspa
   await expect(page.locator(".mailbox h1")).toHaveText("Sent");
   await page.goBack(); await expect(page.locator(".mailbox h1")).toHaveText("Inbox");
   await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-  await page.getByRole("button", { name: "Manage workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.locator(".app")).toHaveClass(/workspace-view/);
   await page.goBack(); await expect(page.locator(".app")).not.toHaveClass(/workspace-view/);
 });

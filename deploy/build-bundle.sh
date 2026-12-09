@@ -30,7 +30,7 @@ mkdir -p deploy/bundle/licenses
 cp LICENSE THIRD_PARTY_NOTICES.md deploy/bundle/licenses/
 cp crates/inference/assets/licenses/* deploy/bundle/licenses/
 cp workers/translation/DESKTOP_THIRD_PARTY_NOTICES.md deploy/bundle/licenses/
-cp node_modules/@fontsource/inter/LICENSE deploy/bundle/licenses/Inter-OFL-1.1.txt
+cp node_modules/@fontsource-variable/ibm-plex-sans/LICENSE deploy/bundle/licenses/IBM-Plex-Sans-OFL-1.1.txt
 # Empty the generated assets only, never application data or source.
 python3 -c 'from pathlib import Path; import shutil; p=Path("deploy/bundle/web"); shutil.rmtree(p,ignore_errors=True); shutil.copytree("apps/web/dist",p)'
 python3 -c 'from pathlib import Path; import shutil; [(shutil.rmtree(Path("deploy/bundle")/dst,ignore_errors=True),shutil.copytree(src,Path("deploy/bundle")/dst,ignore=shutil.ignore_patterns("test",".download-*",".model-*"))) for src,dst in [("workers","workers"),("crates/inference/assets/multilingual-e5-small","search-model")]]; [shutil.copy2(p,"deploy/bundle/bin") for p in Path("target/release").glob("libonnxruntime.so*")]'

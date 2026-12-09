@@ -47,8 +47,9 @@ test("personal-first inbox, independent attention, and durable keyboard correcti
 
   for (const [width,height] of [[1480,980],[390,740],[390,480]]) for (const theme of ["light","dark"]) {
     await page.setViewportSize({width:1480,height:980});
-    const themeButton=page.getByRole("button",{name:theme === "dark" ? "Dark theme" : "Light theme",exact:true});
-    if(await themeButton.isVisible()) await themeButton.click();
+    await page.getByRole("button",{name:"Dakia menu"}).click();
+    const themeButton=page.getByRole("menuitem",{name:theme === "dark" ? "Dark theme" : "Light theme",exact:true});
+    if(await themeButton.isVisible()) await themeButton.click(); else await page.keyboard.press("Escape");
     await expect(page.locator("html")).toHaveAttribute("data-theme",theme);
     await page.setViewportSize({width,height});
     await page.screenshot({path:info.outputPath(`inbox-${width}-${height}-${theme}.png`),animations:"disabled"});

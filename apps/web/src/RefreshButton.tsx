@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw } from "@dakia/ui/icons";
 import { plainKey } from "./keyboard";
 
 export function RefreshButton({ updating, failed, status, onRefresh }: {
@@ -30,7 +30,7 @@ export function RefreshButton({ updating, failed, status, onRefresh }: {
         {failed && <span className="refresh-error-mark" aria-hidden="true">!</span>}
       </button>
       <span id={tooltipId} role="tooltip" className={`refresh-tooltip${dismissed ? " dismissed" : ""}`}>{status}</span>
-      <span className="sr-only" role="status">{status}</span>
+      <span className="sr-only" role="status">{updating || failed ? status : ""}</span>
     </div>
   );
 }

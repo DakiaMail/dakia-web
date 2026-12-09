@@ -1,5 +1,5 @@
+import { Button } from "@dakia/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell } from "lucide-react";
 import { extraApi } from "./extra-api";
 import { ApiFailure } from "./api";
 import { localTransport } from "./localTransport";
@@ -22,12 +22,13 @@ export function NotificationSettings() {
   const [permission, setPermission] = useState(supported ? Notification.permission : "default");
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(supported);
+  const checked = useRef(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const refresh = useCallback(async () => {
     if (!supported || busyRef.current) return;
     const current = ++generation.current;
-    setChecking(true);
+    if (!checked.current) setChecking(true);
     try {
       const permission = Notification.permission;
       const registration = await navigator.serviceWorker.getRegistration();
@@ -44,7 +45,7 @@ export function NotificationSettings() {
       setError(error instanceof ApiFailure && error.code === "push_not_configured"
         ? "Notifications aren’t set up on this Dakia server yet."
         : error instanceof Error ? error.message : "Couldn’t check notifications. Try again.");
-    } finally { if (current === generation.current) setChecking(false); }
+    } finally { if (current === generation.current) { checked.current = true; setChecking(false); } }
   }, [supported]);
   useEffect(() => {
     void refresh();
@@ -92,7 +93,6 @@ export function NotificationSettings() {
   }
   const blocked = permission === "denied";
   return <section className="workspace-notifications" aria-labelledby="workspace-notifications">
-    <span className="workspace-account-icon"><Bell size={20} /></span>
     <div><h2 id="workspace-notifications">Notifications</h2>
       <p role="status">{!supported ? localTransport ? "Notifications aren’t available in the demo."
         : /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
@@ -101,9 +101,9 @@ export function NotificationSettings() {
         : checking ? "Checking this device…" : blocked ? "Blocked in your browser or device settings."
         : enabled ? "New-mail notifications are on for this device." : "New-mail notifications are off for this device."}</p>
       {supported && <div className="preference-actions">
-        <button disabled={busy || checking || (!enabled && (blocked || !publicKey))} onClick={() => void run(enabled ? "disable" : "enable")}>{busy ? "Working…" : enabled ? "Disable notifications" : "Enable notifications"}</button>
-        {enabled && !blocked && <button disabled={busy || checking} onClick={() => void run("test")}>Test notification</button>}
-        {(error || blocked) && <button disabled={busy || checking} onClick={() => void refresh()}>Check again</button>}
+        <Button variant="secondary" disabled={busy || checking || (!enabled && (blocked || !publicKey))} onClick={() => void run(enabled ? "disable" : "enable")}>{busy ? "Working…" : enabled ? "Disable notifications" : "Enable notifications"}</Button>
+        {enabled && !blocked && <Button variant="secondary" disabled={busy || checking} onClick={() => void run("test")}>Test notification</Button>}
+        {(error || blocked) && <Button variant="secondary" disabled={busy || checking} onClick={() => void refresh()}>Check again</Button>}
       </div>}
       {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
     </div>

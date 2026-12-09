@@ -34,7 +34,7 @@ for (const width of [390, 1480]) for (const dark of [false, true]) {
       if (width <= 600) {
         await page.getByRole("button", { name: "Open navigation" }).focus();
         await page.keyboard.press("Enter");
-        await page.locator(".sidebar-refresh").focus();
+        await page.locator(".sidebar .header-refresh").focus();
         await page.keyboard.press("Enter");
       } else {
         await refresh.focus();

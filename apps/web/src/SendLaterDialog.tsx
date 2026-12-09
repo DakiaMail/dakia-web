@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Clock3, X } from "lucide-react";
+import { Clock3, X } from "@dakia/ui/icons";
 import { DateTimeDialog } from "./DateTimeDialog";
 import { sendTimeLabel } from "./sendLater";
 

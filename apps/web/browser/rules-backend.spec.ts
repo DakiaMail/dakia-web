@@ -43,7 +43,7 @@ for (const theme of ["light", "dark"]) for (const size of [{ width: 1480, height
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     if (size.width < 600) { await reach(page, page.getByRole("button", { name: "Open navigation", exact: true })); await page.keyboard.press("Enter"); }
-    await reach(page, page.getByRole("button", { name: "Manage workspace", exact: true })); await page.keyboard.press("Enter");
+    await reach(page, page.getByRole("button", { name: "Settings", exact: true })); await page.keyboard.press("Enter");
     const section = page.getByRole("region", { name: "Blocked senders", exact: true });
     await expect(section.getByText("fixture@example.invalid", { exact: true })).toBeVisible();
     await section.scrollIntoViewIfNeeded();
@@ -54,11 +54,11 @@ for (const theme of ["light", "dark"]) for (const size of [{ width: 1480, height
     dialog = page.getByRole("dialog");
     await dialog.screenshot({ animations: "disabled", path: info.outputPath("unblock-confirm.png") });
     await reach(page, dialog.getByRole("button", { name: "Unblock sender", exact: true })); await page.keyboard.press("Enter");
-    await expect(dialog).toHaveCount(0); await expect(page.getByRole("heading", { name: "Workspace", exact: true })).toBeFocused();
+    await expect(dialog).toHaveCount(0); await expect(page.getByRole("heading", { name: "Email accounts", exact: true })).toBeFocused();
     await expect(section.getByText(/No blocked senders/)).toBeVisible(); await page.reload();
     await expect(page.locator(".message-open").first()).toBeVisible();
     if (size.width < 600) { await reach(page, page.getByRole("button", { name: "Open navigation", exact: true })); await page.keyboard.press("Enter"); }
-    await reach(page, page.getByRole("button", { name: "Manage workspace", exact: true })); await page.keyboard.press("Enter");
+    await reach(page, page.getByRole("button", { name: "Settings", exact: true })); await page.keyboard.press("Enter");
     await expect(section.getByText(/No blocked senders/)).toBeVisible();
   });
 }

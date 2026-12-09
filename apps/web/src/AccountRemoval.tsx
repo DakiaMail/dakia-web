@@ -1,3 +1,4 @@
+import { Button } from "@dakia/ui";
 import { useState } from "react";
 import type { Account } from "@dakia/api-types";
 import { api, ApiFailure } from "./api";
@@ -28,8 +29,8 @@ export function AccountRemoval({ account, onClose, onRemoved }: {
       </label>
       <ErrorNotice error={error} />
       <footer>
-        <button title="Keep account" type="button" disabled={busy} onClick={onClose}>Keep account</button>
-        <button title="Remove from Dakia" className="destructive" disabled={busy || confirmation !== account.email}>{busy ? "Removing…" : "Remove from Dakia"}</button>
+        <Button variant="secondary" title="Keep account" type="button" disabled={busy} onClick={onClose}>Keep account</Button>
+        <Button type="submit" tone="danger" variant="primary" title="Remove from Dakia" disabled={busy || confirmation !== account.email}>{busy ? "Removing…" : "Remove from Dakia"}</Button>
       </footer>
     </form>
   </Modal>;

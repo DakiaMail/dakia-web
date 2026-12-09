@@ -1,6 +1,7 @@
+import { renderWithUI } from "./testing/renderWithUI";
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Unsubscribe } from "./Unsubscribe";
 import { messages } from "../browser/fixtures";
@@ -23,7 +24,7 @@ for (const action of [
   vi.stubGlobal("fetch", fetch);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const draft = vi.fn();
-  render(<QueryClientProvider client={client}><Unsubscribe message={messages[0]} onDraft={draft} /></QueryClientProvider>);
+  renderWithUI(<QueryClientProvider client={client}><Unsubscribe message={messages[0]} onDraft={draft} /></QueryClientProvider>);
   const button = await screen.findByRole("button", { name: "Unsubscribe" });
   expect(writes).toHaveLength(0);
   fireEvent.click(button); fireEvent.click(button);
@@ -41,7 +42,7 @@ it("a newsletter row loads unsubscribe metadata only after a click and sends onc
  const action={kind:"one_click",url:"https://example.org/leave"};const writes:unknown[]=[];
  const fetch=vi.fn(async(_url:string,init?:RequestInit)=>{if(init?.method==="POST"){writes.push(JSON.parse(init.body as string));return new Response(null,{status:204});}return new Response(JSON.stringify(action));});
  vi.stubGlobal("fetch",fetch);const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
- render(<QueryClientProvider client={client}><Unsubscribe message={messages[0]} lazy/></QueryClientProvider>);
+ renderWithUI(<QueryClientProvider client={client}><Unsubscribe message={messages[0]} lazy/></QueryClientProvider>);
  const button=screen.getByRole("button",{name:"Unsubscribe"});expect(fetch).not.toHaveBeenCalled();
  fireEvent.click(button);fireEvent.click(button);await screen.findByRole("heading",{name:"Unsubscribe request sent"});
  expect(writes).toEqual([{expected_action:action}]);client.clear();
@@ -49,7 +50,7 @@ it("a newsletter row loads unsubscribe metadata only after a click and sends onc
 it("web unsubscribe remains a domain-labelled link and never sends automatically",async()=>{
  const fetch=vi.fn(async(_url:string,_init?:RequestInit)=>new Response(JSON.stringify({kind:"web",url:"https://example.org/leave"})));
  vi.stubGlobal("fetch",fetch);const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
- render(<QueryClientProvider client={client}><Unsubscribe message={messages[0]} lazy/></QueryClientProvider>);
+ renderWithUI(<QueryClientProvider client={client}><Unsubscribe message={messages[0]} lazy/></QueryClientProvider>);
  fireEvent.click(screen.getByRole("button",{name:"Unsubscribe"}));
  const link=await screen.findByRole("link",{name:"Unsubscribe example.org"});expect(link.getAttribute("href")).toBe("https://example.org/leave");
  expect(fetch.mock.calls.every(args=>!(args[1] as RequestInit|undefined)?.method)).toBe(true);client.clear();

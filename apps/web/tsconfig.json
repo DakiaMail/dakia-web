@@ -13,6 +13,7 @@
     "types": ["vite/client", "vitest/globals", "node"],
     "baseUrl": ".",
     "paths": {
+      "@dakia/ui/icons": ["../../packages/ui/src/icons.ts"],
       "@dakia/ui": ["../../packages/ui/src/index.ts"],
       "@dakia/api-types": ["../../packages/api-types/src/index.ts"],
       "@dakia/mail-renderer": ["../../packages/mail-renderer/src/index.tsx"],

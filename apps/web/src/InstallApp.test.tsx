@@ -1,13 +1,14 @@
+import { renderWithUI } from "./testing/renderWithUI";
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, act } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, act } from "@testing-library/react";
 import { InstallApp, InstallProvider } from "./InstallApp";
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-const renderApp = () => render(<InstallProvider><InstallApp /></InstallProvider>);
+const renderApp = () => renderWithUI(<InstallProvider><InstallApp /></InstallProvider>);
 it("never prompts automatically, uses a captured offer once and handles dismissal", async () => {
   renderApp();
   const prompt = vi.fn(async () => {});

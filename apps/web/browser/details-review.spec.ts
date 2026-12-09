@@ -32,8 +32,8 @@ for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,a
  await strip.getByRole('button',{name:'Show more',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Needs attention',exact:true})).toBeVisible();
  await expect(page.locator('.attention-strip')).toHaveCount(0);await expect(page.getByRole('tablist')).toHaveCount(0);
- await page.getByRole('checkbox',{name:'Select Attention 0',exact:true}).check();await page.getByRole('checkbox',{name:'Select all',exact:true}).check();
- await page.getByRole('button',{name:'Select all messages matching this filter',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'All 53 matching messages are selected.'})).toBeVisible();
+ await page.getByRole('checkbox',{name:'Select Attention 0',exact:true}).check();await page.getByRole('checkbox',{name:'Select visible',exact:true}).check();
+ await page.getByRole('button',{name:'Select all matches',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'53 selected'})).toBeVisible();
  await page.getByRole('button',{name:'Mark unread',exact:true}).click();await expect.poll(()=>state.operations.length).toBe(53);
  if(width<700)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
  await page.getByRole('navigation',{name:'Mailboxes',exact:true}).getByRole('button',{name:/Unified inbox/}).click();

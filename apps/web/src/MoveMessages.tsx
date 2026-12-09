@@ -1,3 +1,4 @@
+import { Button } from "@dakia/ui";
 import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Account, Message } from "@dakia/api-types";
@@ -37,7 +38,7 @@ export function MoveMessages({ messages, accounts, onMove, onClose }: {
         </label>
         {folders[index].error && <button title="Retry folders" type="button" onClick={() => void folders[index].refetch()}>Retry folders</button>}
       </div>)}
-      <button title="Move" className="primary" disabled={!valid}>Move</button>
+      <Button type="submit" variant="primary" title="Move" disabled={!valid}>Move</Button>
     </form>
   </Modal>;
 }

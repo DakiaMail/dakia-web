@@ -22,6 +22,7 @@ for (const width of [320, 390, 1480]) for (const dark of [false, true]) {
     await page.goto("/");
     const button = page.locator(".header-refresh");
     const tooltip = page.getByRole("tooltip");
+    if (width <= 600) await page.getByRole("button", { name: "Open navigation" }).click();
     await expect(button).toBeVisible();
     await expect(page.getByText("A few thoughts on the launch", { exact: true })).toBeVisible();
     await expect(button).not.toHaveClass(/is-updating/);
@@ -30,6 +31,12 @@ for (const width of [320, 390, 1480]) for (const dark of [false, true]) {
     await button.hover();
     await expect(tooltip).toHaveText("Inbox refresh is pending.");
     await expect(tooltip).toBeVisible();
+    const sidebar = page.getByRole("complementary");
+    expect(await sidebar.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    const panel = (await sidebar.boundingBox())!;
+    const tip = (await tooltip.boundingBox())!;
+    expect(tip.x).toBeGreaterThanOrEqual(panel.x);
+    expect(tip.x + tip.width).toBeLessThanOrEqual(panel.x + panel.width);
     await button.focus();
     await expect(button).toHaveAccessibleDescription("Inbox refresh is pending.");
     await page.screenshot({ path: `../../docs/screenshots/refresh/${width}-${dark ? "dark" : "light"}-updating.png` });
@@ -46,6 +53,7 @@ for (const width of [320, 390, 1480]) for (const dark of [false, true]) {
     await page.screenshot({ path: `../../docs/screenshots/refresh/${width}-${dark ? "dark" : "light"}-idle.png` });
     state = "network";
     const previousRequests = requests;
+    if (width <= 600) await page.getByRole("button", { name: "Open navigation" }).click();
     await button.click();
     await expect.poll(() => requests).toBeGreaterThan(previousRequests);
     await expect(button).toHaveClass(/is-updating/);
@@ -56,6 +64,7 @@ for (const width of [320, 390, 1480]) for (const dark of [false, true]) {
     await expect(page.locator(".refresh-error-mark")).toBeVisible();
     await expect(page.locator(".inbox-sync-status")).toBeVisible();
     await page.mouse.move(0, 800);
+    if (width <= 600) await page.getByRole("button", { name: "Open navigation" }).click();
     await button.hover();
     await expect(tooltip).toHaveText("Couldn’t update mail. Try refreshing again.");
     await page.screenshot({ path: `../../docs/screenshots/refresh/${width}-${dark ? "dark" : "light"}-failure.png` });

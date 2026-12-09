@@ -7,12 +7,14 @@ export function RecipientField({
   label,
   value,
   disabled,
+  error,
   onChange,
 }: {
   account: string;
   label: string;
   value: string;
   disabled: boolean;
+  error?: string;
   onChange: (v: string) => void;
 }) {
   const [search, setSearch] = useState("");
@@ -43,6 +45,9 @@ export function RecipientField({
   return (
     <span className="recipient-field">
       <input
+        id={`compose-${label.toLowerCase()}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `recipient-error-${label}` : undefined}
         aria-label={label}
         value={value}
         disabled={disabled}
@@ -82,6 +87,7 @@ export function RecipientField({
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onChange={(e) => onChange(e.target.value)}
       />
+      {error && <span className="recipient-error" role="alert" id={`recipient-error-${label}`}>{error}</span>}
       {open && options.length > 0 && (
         <span
           id={`recipients-${label}`}

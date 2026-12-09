@@ -16,8 +16,8 @@ const row = (page: Page, i: number) => page.locator(".message-row").filter({ has
 async function selected(page: Page, ids: number[]) {
   await expect(page.locator('.message-select input:checked')).toHaveCount(ids.length);
   for (const i of ids) await expect(checkbox(page, i)).toBeChecked();
-  if (ids.length) await expect(page.getByRole("button", { name: `${ids.length} selected · Clear`, exact: true }).or(page.getByRole("button", { name: `Clear selection (${ids.length} selected)`, exact: true })).filter({ visible: true })).toBeVisible();
-  else await expect(page.getByRole("button", { name: /selected · Clear/ })).toHaveCount(0);
+  if (ids.length) await expect(page.getByRole("button", { name: `Clear selection (${ids.length} selected)`, exact: true }).filter({ visible: true })).toBeVisible();
+  else await expect(page.getByRole("button", { name: /Clear selection/ })).toHaveCount(0);
 }
 async function fixture(page: Page, source = initial) {
   let rows = source.map(m => ({ ...m }));
@@ -80,7 +80,7 @@ test("inclusive forward range, stable anchor, reverse range and deselection", as
 test("first Shift-click and clear reset have no stale anchor", async ({ page }) => {
   await fixture(page); await list(page);
   await checkbox(page, 4).click({ modifiers: ["Shift"] }); await selected(page, [4]);
-  await page.getByRole("button", { name: "1 selected · Clear" }).click();
+  await page.getByRole("button", { name: "Clear selection (1 selected)" }).click();
   await checkbox(page, 1).click({ modifiers: ["Shift"] }); await selected(page, [1]);
   await page.locator("h1").click(); await page.keyboard.press("Escape");
   await checkbox(page, 6).click({ modifiers: ["Shift"] }); await selected(page, [6]);
@@ -119,7 +119,7 @@ test("ordinary open anchors Shift-row selection without opening another reader o
   expect(state.operations).toEqual([]);
 });
 
-test("the bulk toolbar stays above the list while a preview is open", async ({ page }) => {
+test("the bulk toolbar floats within the list while a preview is open", async ({ page }) => {
   const state = await fixture(page);
   await page.getByRole("tab", { name: "All", exact: true }).press("Enter");
   await checkbox(page, 2).press("Space");
@@ -132,7 +132,9 @@ test("the bulk toolbar stays above the list while a preview is open", async ({ p
   await checkbox(page, 3).press("Space");
   await expect(toolbar).toBeVisible();
   const bounds = (await toolbar.boundingBox())!;
-  expect(bounds.y + bounds.height).toBeLessThanOrEqual((await messages.boundingBox())!.y);
+  const listBounds = (await messages.boundingBox())!;
+  expect(bounds.y).toBeGreaterThan(listBounds.y);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(listBounds.y + listBounds.height);
   await expect(page.getByRole("region", { name: "Reading pane" }).getByRole("group", { name: "Selected message actions", exact: true })).toHaveCount(0);
 
   await messages.press("Shift+Tab");
@@ -210,7 +212,7 @@ test("virtualized ranges include offscreen loaded messages", async ({ page }) =>
   await checkbox(page, 2).click();
   await page.locator(".message-list").evaluate(el => el.scrollTop = el.scrollHeight);
   await checkbox(page, 98).click({ modifiers: ["Shift"] });
-  await expect(page.getByRole("button", { name: "97 selected · Clear", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear selection (97 selected)", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Mark unread", exact: true }).click();
   await expect.poll(() => state.operations.length).toBe(97);
   expect(state.operations.map(op => `${op.account_id}/${op.target_id}`).sort()).toEqual(many.slice(2, 99).map(key).sort());

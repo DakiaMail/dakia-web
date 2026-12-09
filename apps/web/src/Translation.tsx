@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Languages } from "lucide-react";
+import { Disclosure } from "@dakia/ui";
+import { Languages } from "@dakia/ui/icons";
 import type { Message, ModelJob } from "@dakia/api-types";
 import { MailReader, remoteImageSources, sanitizeMail } from "@dakia/mail-renderer";
 import { api } from "./api";
@@ -202,6 +203,10 @@ function TranslationBody({
             : "Translate to English"}
         </button></>}
       </div>
+      {!!failedImages && !imageQuery.isFetching && <Disclosure label={failedImages === 1 ? "1 image unavailable" : `${failedImages} images unavailable`}>
+        <ul>{[...new Set(Object.values(imageQuery.data?.failed || {}))].map(reason => <li key={reason}>{reason}</li>)}</ul>
+        {!!images && Object.keys(images).length > 0 && <button onClick={() => void imageQuery.refetch()}>Retry loading images</button>}
+      </Disclosure>}
       {busy && download && <div className="translation-download">
         <div className={`translation-progress-ring ${download.stage !== "downloading" ? "is-indeterminate" : ""}`} role="progressbar" aria-label={download.stage === "downloading" ? `Downloading ${languages.find(m => m.source === language)?.sourceName}` : "Preparing translation"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={download.stage === "downloading" && download.total > 0 ? Math.min(100, Math.round(download.downloaded / download.total * 100)) : undefined}>
           <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" pathLength="100" /><circle className="translation-progress-value" cx="20" cy="20" r="16" pathLength="100" strokeDasharray="100" strokeDashoffset={download.stage === "downloading" && download.total ? 100 - download.downloaded / download.total * 100 : 70} /></svg>

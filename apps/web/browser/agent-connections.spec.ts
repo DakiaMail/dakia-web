@@ -36,7 +36,7 @@ for (const { theme, width } of [{ theme: "light", width: 1440 }, { theme: "dark"
 
     await page.goto("/");
     if (width < 600) await page.getByRole("button", { name: "Open navigation" }).click();
-    await page.getByRole("button", { name: "Manage workspace" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     const agents = page.getByRole("region", { name: "Agent connections" });
     const chatgpt = agents.getByRole("radio", { name: "ChatGPT" });
     await expect(chatgpt).toBeChecked();

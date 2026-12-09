@@ -226,34 +226,34 @@ test("reply, reply all, forward, compose and field navigation work without a poi
 
 test("keyboard hints and shortcut opt-out persist, and the shortcut reference is accessible", async ({ page }) => {
   const writes = await fixture(page);
-  await page.getByRole("button", { name: "Manage workspace" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   const hints = page.getByRole("checkbox", { name: "Show extra keyboard hints" });
   await expect(hints).not.toBeChecked();
   await expect(page.locator(".keyboard-hints")).toHaveCount(0);
   await hints.focus(); await page.keyboard.press("Space");
   await expect(hints).toBeChecked();
-  await page.getByRole("button", { name: "Back to mail", exact: true }).click();
+  await page.goBack();
   await expect(page.locator(".keyboard-hints")).toContainText("Next / previous");
   await expect(page.getByRole("button", { name: "Archive", exact: true }).locator("kbd")).toHaveText("E");
   await page.locator(".mailbox").focus(); await page.keyboard.press("?");
   await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" }).getByLabel("Shift+R", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.reload();
-  await page.getByRole("button", { name: "Manage workspace" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await expect(hints).toBeChecked();
   await page.getByRole("checkbox", { name: "Enable mail keyboard shortcuts" }).uncheck();
-  await page.getByRole("button", { name: "Back to mail", exact: true }).click();
+  await page.goBack();
   await page.locator(".mailbox").focus();
   for (const key of ["j", "e", "Delete", "c"]) await page.keyboard.press(key);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(writes).toEqual([]);
   await expect(page.locator(".keyboard-hints")).not.toContainText("Next / previous");
   await page.reload();
-  await page.getByRole("button", { name: "Manage workspace" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("checkbox", { name: "Enable mail keyboard shortcuts" })).not.toBeChecked();
   await hints.focus(); await page.keyboard.press("Space");
   await expect(hints).not.toBeChecked();
-  await page.getByRole("button", { name: "Back to mail", exact: true }).click();
+  await page.goBack();
   await expect(page.locator(".keyboard-hints")).toHaveCount(0);
   await page.reload();
   await expect(page.locator(".keyboard-hints")).toHaveCount(0);
@@ -289,14 +289,14 @@ for (const width of [390, 1280, 1480]) test(`extra keyboard hints fit the reader
 
 test("help returns focus to its opener and search Escape returns to the list", async ({ page }) => {
   await fixture(page);
-  const settings = page.getByRole("button", { name: "Manage workspace", exact: true });
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
   await settings.focus(); await page.keyboard.press("Enter");
   const help = page.getByRole("button", { name: "Keyboard shortcuts", exact: true });
   await help.focus(); await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(help).toBeFocused();
-  await page.getByRole("button", { name: "Back to mail", exact: true }).focus(); await page.keyboard.press("Enter");
+  await page.goBack();
   await page.keyboard.press("/");
   const search = page.getByRole("combobox", { name: "Search all mail" }).filter({ visible: true });
   await expect(search).toBeFocused();

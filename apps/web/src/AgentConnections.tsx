@@ -1,6 +1,7 @@
+import { Button } from "@dakia/ui";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Check, Copy, ExternalLink, Terminal } from "lucide-react";
+import { Bot, Check, Copy, ExternalLink, Terminal } from "@dakia/ui/icons";
 import { request } from "./api";
 import { Modal } from "./ui";
 import claudeLogo from "./assets/claude-spark.svg";
@@ -39,7 +40,6 @@ export function AgentConnections({ userId }: { userId: string }) {
   });
   return <section className="workspace-notifications agent-connections" aria-labelledby="agent-connections-heading">
     <header className="workspace-account-identity">
-      <span className="workspace-account-icon"><Bot size={20} aria-hidden="true" /></span>
       <div>
         <h2 ref={heading} tabIndex={-1} id="agent-connections-heading">Agent connections</h2>
         <p>Connect an AI assistant to your mail and drafts.</p>
@@ -48,7 +48,7 @@ export function AgentConnections({ userId }: { userId: string }) {
     <ClientSetup onCreate={update} />
     <div className="agent-list">
       {connections.isPending && <p role="status">Loading connections…</p>}
-      {connections.isError && <p role="alert">Couldn’t load connections. <button onClick={() => void connections.refetch()}>Try again</button></p>}
+      {connections.isError && <p role="alert">Couldn’t load connections. <Button variant="secondary" onClick={() => void connections.refetch()}>Try again</Button></p>}
       {connections.data?.length === 0 && <p>No active connections.</p>}
       {connections.data?.map(connection => <ConnectionRow
         key={connection.id}
@@ -64,8 +64,8 @@ export function AgentConnections({ userId }: { userId: string }) {
         <p>Apps using this connection will lose access to your mail and drafts.</p>
         {revoke.isError && <p role="alert">Couldn’t revoke the connection. Try again.</p>}
         <footer>
-          <button disabled={revoke.isPending} onClick={() => setRevoking(null)}>Cancel</button>
-          <button className="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate(revoking.id)}>{revoke.isPending ? "Revoking…" : "Revoke connection"}</button>
+          <Button variant="secondary" disabled={revoke.isPending} onClick={() => setRevoking(null)}>Cancel</Button>
+          <Button tone="danger" variant="primary" disabled={revoke.isPending} onClick={() => revoke.mutate(revoking.id)}>{revoke.isPending ? "Revoking…" : "Revoke connection"}</Button>
         </footer>
       </div>
     </Modal>}
@@ -98,13 +98,13 @@ function ConnectionRow({ connection, editing, onEdit, onSave, onRevoke }: {
         <small>{allowed.length ? allowed.join(" · ") : "Mail and drafts"}</small>
       </div>
       <div className="agent-actions">
-        <button ref={editButton} aria-expanded={editing} aria-label={`Edit ${connection.name}`} onClick={() => {
+        <Button variant="secondary" ref={editButton} aria-expanded={editing} aria-label={`Edit ${connection.name}`} onClick={() => {
           if (editing) { finish(); return; }
           save.reset();
           setPermissions(connection);
           onEdit(true);
-        }} disabled={save.isPending}>Edit</button>
-        <button aria-label={`Revoke ${connection.name}`} className="remove-account-link" onClick={event => onRevoke(event.currentTarget)}>Revoke</button>
+        }} disabled={save.isPending}>Edit</Button>
+        <Button tone="danger" variant="tertiary" aria-label={`Revoke ${connection.name}`} className="remove-account-link" onClick={event => onRevoke(event.currentTarget)}>Revoke</Button>
       </div>
     </div>
     {editing && <form className="agent-inline-form" onSubmit={event => {
@@ -115,7 +115,7 @@ function ConnectionRow({ connection, editing, onEdit, onSave, onRevoke }: {
       <label className="agent-checkbox"><input type="checkbox" checked={permissions.allow_send} onChange={event => setPermissions({ ...permissions, allow_send: event.target.checked })} disabled={save.isPending} />Allow sending</label>
       <label className="agent-checkbox"><input type="checkbox" checked={permissions.allow_delete} onChange={event => setPermissions({ ...permissions, allow_delete: event.target.checked })} disabled={save.isPending} />Allow deleting, including permanent deletion</label>
       {save.isError && <p role="alert">Couldn’t save changes. Try again.</p>}
-      <footer><button type="button" disabled={save.isPending} onClick={finish}>Cancel</button><button className="primary" disabled={save.isPending || !permissions.name.trim()}>Save changes</button></footer>
+      <footer><Button variant="secondary" type="button" disabled={save.isPending} onClick={finish}>Cancel</Button><Button type="submit" variant="primary" disabled={save.isPending || !permissions.name.trim()}>Save changes</Button></footer>
     </form>}
   </article>;
 }
@@ -179,7 +179,7 @@ function ClientSetup({ onCreate }: { onCreate: (connection: AgentConnection) => 
       <ManualAccess busy={creatingToken} onBusy={setCreatingToken} onCreate={onCreate} />
     </>}
     <div className="agent-check">
-      <button type="button" onClick={() => check.mutate()} disabled={check.isPending}>Check server URL</button>
+      <Button variant="secondary" type="button" onClick={() => check.mutate()} disabled={check.isPending}>Check server URL</Button>
       <span role="status">{check.isPending ? "Checking…" : check.data ?? ""}</span>
     </div>
   </div>;
@@ -212,10 +212,10 @@ async function checkEndpoint(endpoint: string) {
 function CopyButton({ value, label }: { value: string; label: string }) {
   const [status, setStatus] = useState("");
   return <div className="agent-copy">
-    <button type="button" onClick={async () => {
+    <Button variant="secondary" type="button" onClick={async () => {
       try { await navigator.clipboard.writeText(value); setStatus("Copied"); }
       catch { setStatus("Select and copy the text manually."); }
-    }}>{status === "Copied" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{label}</button>
+    }}>{status === "Copied" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{label}</Button>
     <span role="status">{status}</span>
   </div>;
 }
@@ -230,9 +230,9 @@ function ManualAccess({ busy, onBusy, onCreate }: {
   const [token, setToken] = useState("");
   const [error, setError] = useState(false);
   return <div className="agent-extra">
-    <button type="button" aria-expanded={open} disabled={busy} onClick={() => {
+    <Button variant="secondary" type="button" aria-expanded={open} disabled={busy} onClick={() => {
       setOpen(!open); setName(""); setToken(""); setError(false);
-    }}>{open ? "Close manual setup" : "Use a token instead"}</button>
+    }}>{open ? "Close manual setup" : "Use a token instead"}</Button>
     {open && (token ? <div className="agent-inline-form">
       <p>Add this header to your client. Save it before closing setup.</p>
       <code className="agent-command">{`Authorization: Bearer ${token}`}</code>
@@ -254,7 +254,7 @@ function ManualAccess({ busy, onBusy, onCreate }: {
     }}>
       <label>Connection name<input autoFocus required maxLength={100} autoComplete="off" value={name} onChange={event => setName(event.target.value)} disabled={busy} /></label>
       {error && <p role="alert">Couldn’t confirm creation. Check your connections before trying again.</p>}
-      <footer><button className="primary" disabled={busy || !name.trim()}>{busy ? "Creating…" : "Create token"}</button></footer>
+      <footer><Button type="submit" variant="primary" disabled={busy || !name.trim()}>{busy ? "Creating…" : "Create token"}</Button></footer>
     </form>)}
   </div>;
 }

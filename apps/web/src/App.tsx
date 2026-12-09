@@ -1,7 +1,8 @@
 import { useThreadCounts } from "./useThreadCounts";
+import { AutomatedFilterRail } from "./AutomatedFilterRail";
 import { MatchingSelection } from "./MatchingSelection";
 import { snoozeTime } from "./snoozeTime";
-import { IconButton, Toast, useDakiaColorScheme } from "@dakia/ui";
+import { Button, DropdownMenu, DropdownMenuItem, IconButton, InlineNotice, Toast, useDakiaColorScheme } from "@dakia/ui";
 import { DateTimeDialog } from "./DateTimeDialog";
 import { deviceTranslator } from "./deviceTranslation";
 import { useSearchSupplements } from "./useSearchSupplements";
@@ -30,29 +31,28 @@ import {
   Newspaper,
   Tag,
   ShieldCheck,
+  Settings,
   FolderInput,
-  ArrowUp,
-  ArrowDown,
   ArrowLeft,
   ChevronDown,
   Clock,
-  FileText,
+  DraftsIcon,
   Inbox,
   LogOut,
   Mail,
   Menu,
   Moon,
-  Pencil,
-  Plus,
+  ComposeIcon,
   RefreshCw,
 
   Send,
   ShieldAlert,
   Star,
+  FilledStar,
   Sun,
   Trash2,
   X,
-} from "lucide-react";
+} from "@dakia/ui/icons";
 import type {
   Account,
   Change,
@@ -87,7 +87,7 @@ import { submissionLabel } from "./scheduled";
 import { useImagePrivacy } from "./useImagePrivacy";
 import { canDismissMail, canUseMailShortcut, plainKey } from "./keyboard";
 
-import { KeyboardHints, KeyHint, ShortcutKeys, shortcutGroups, menuKeyboardHint, useKeyboardPreferences } from "./KeyboardHints";
+import { KeyboardHints, ShortcutKeys, shortcutGroups, menuKeyboardHint, useKeyboardPreferences } from "./KeyboardHints";
 
 import { Conversation } from "./Conversation";
 import { useCleanupProjection } from "./cleanupJobs";
@@ -130,7 +130,7 @@ const navs = [
   { id: "Starred", label: "Starred", icon: Star },
   { id: "Snoozed", label: "Snoozed", icon: Clock },
   { id: "Sent", label: "Sent", icon: Send },
-  { id: "Drafts", label: "Drafts", icon: FileText },
+  { id: "Drafts", label: "Drafts", icon: DraftsIcon },
   { id: "Scheduled", label: "Scheduled", icon: Clock },
   { id: "Trash", label: "Trash", icon: Trash2 },
   { id: "Spam", label: "Spam", icon: ShieldAlert },
@@ -243,12 +243,12 @@ export function App() {
       mismatch: "Choose the Google account that matches the email you entered.",
       permission: "Allow mail access when connecting your Google account.",
       offline: "Google didn’t grant ongoing access. Try connecting again.",
-      exchange: "Dakia couldn’t finish Google sign-in. Try connecting again in Workspace.",
-      profile: "Dakia couldn’t confirm your Google account. Try connecting again in Workspace.",
-      authentication: "Google sign-in finished, but Gmail rejected the connection. Reconnect in Workspace and allow mail access.",
-      connection: "Google sign-in finished, but Dakia couldn’t reach Gmail. Try connecting again in Workspace.",
+      exchange: "Dakia couldn’t finish Google sign-in. Try connecting again in Settings.",
+      profile: "Dakia couldn’t confirm your Google account. Try connecting again in Settings.",
+      authentication: "Google sign-in finished, but Gmail rejected the connection. Reconnect in Settings and allow mail access.",
+      connection: "Google sign-in finished, but Dakia couldn’t reach Gmail. Try connecting again in Settings.",
     };
-    return new Error(messages[reason] || "Couldn’t finish connecting Gmail. Check your account in Workspace and try again.");
+    return new Error(messages[reason] || "Couldn’t finish connecting Gmail. Check your account in Settings and try again.");
   });
   const [deepLinkError, setDeepLinkError] = useState<unknown>();
   const deepLinkPending = useRef(true);
@@ -487,9 +487,9 @@ export function App() {
     return rows.map(message => ({ kind: "mail" as const, message }));
   }, [rows, searchGroups]);
   function loadMore() {
-    if (primaryHasNext && !mail.isFetching) void mail.fetchNextPage({ cancelRefetch: false });
+    if (supplements.hasError && !mail.isFetchNextPageError) supplements.retry();
+    else if (primaryHasNext && !mail.isFetching) void mail.fetchNextPage({ cancelRefetch: false });
     else if (!primaryHasNext && supplements.hasNextPage && !supplements.isFetching) supplements.loadMore();
-    else if (supplements.hasError) supplements.retry();
   }
   const infiniteScroll = useMailInfiniteLoading(listRef, `${sectionScope}/${view}`, !workspace && !mail.isFetching && !mail.isError && !["Drafts", "Scheduled"].includes(nav), loadMore);
   const selectionOrder = useMemo(() => items.flatMap(item =>
@@ -697,9 +697,7 @@ export function App() {
     setOverrides(old => ({ ...old, ...Object.fromEntries(prepared.flatMap(p => [[identity(p.m), p.value], ...p.senderTargets.map(row => [identity(row), optimistic(row, change)])])) }));
     setSelected(old => old ? prepared.find(p => identity(p.m) === identity(old))?.value || old : old);
     if (removing) setRemoved(old => ({ ...old, ...Object.fromEntries(prepared.map(p => [identity(p.m), p.token])) }));
-    const confirmationId = messages.length > 1 && !background ? crypto.randomUUID() : undefined;
-    if (confirmationId) {
-      setToast({ id: confirmationId, message: `${messages.length} mail actions queued.` });
+    if (messages.length > 1 && !background) {
       requestAnimationFrame(() => { if (document.activeElement === document.body) listRef.current?.focus(); });
     }
     await Promise.all(
@@ -726,7 +724,6 @@ export function App() {
             if (mutationTokens.current.get(identity(m)) === token) setSelected(old => old && identity(old) === identity(m) ? m : old);
 
             if (!background) {
-              setToast(current => current?.id === confirmationId ? null : current);
               setActionError(failureSummary(failures));
             }
             // Restore this item immediately, without overwriting newer intent.
@@ -809,7 +806,7 @@ export function App() {
     if (active && !checked.size) closeReader();
   }
   function restoreToastFocus() {
-    const target = workspace ? ".workspace-content > h1"
+    const target = workspace ? "#workspace-accounts"
       : active ? ".reader" : listRef.current?.matches("[tabindex]") ? ".mailbox .message-list[tabindex]" : ".mailbox";
     document.querySelector<HTMLElement>(target)?.focus();
   }
@@ -937,11 +934,15 @@ export function App() {
           actions={checked.size ? messageActions : null} clear={clearSelection} checked={checked} expanded={allMatching} accounts={ids} busy={matchingBusy} setBusy={setMatchingBusy}
           fetchPage={(token, signal) => api.search(q || (nav === "Starred" ? "is:starred" : nav === "Snoozed" ? "is:snoozed" : `folder:${folderForNav(nav)}`), ids, token, undefined, signal, false, false, false, inboxFilter)}
           select={(messages, expanded) => { setMatching(expanded ? { scope: matchingScope, rows: messages } : undefined); setSelection({ scope: selectionScope, view, checked: new Set(messages.map(identity)), anchor: null }); }} />;
+  function emailCount(count: number, snoozed = false) {
+    return `${count} ${snoozed ? "snoozed " : ""}${count === 1 ? "email" : "emails"}`;
+  }
   const coverage = mail.data?.pages.at(-1);
   const inboxCoverage = !q && nav === "INBOX" ? coverage : undefined;
   const inboxStale = !!inboxCoverage?.coverage.some(c => c.inbox?.stale);
   const searchIncomplete = !!q && [...mail.data?.pages || [], ...supplements.pages].some(page => page.coverage.some(c => c.state === "error"));
-  const mailError = accounts.error || (!inboxCoverage && mail.error) || supplements.error || error || deepLinkError;
+  const listReadFailed = mail.isError && !mail.isFetchNextPageError && !["Drafts", "Scheduled"].includes(nav);
+  const mailError = accounts.error || error || deepLinkError;
   const refreshFailed = !!mail.error || inboxStale;
   const updating = manualRefreshing;
   const refreshStatus = refreshFailed
@@ -968,9 +969,9 @@ export function App() {
         <img src="/dakia-icon-512.png" alt="Dakia" width="72" height="72" />
         <h1>{online ? "Dakia is unavailable" : "You’re offline"}</h1>
         <p role="status">{online ? (session.error instanceof Error ? session.error.message : "Please try again.") : "Connect to the internet to load your mail."}</p>
-        <button title="Retry connection" className="primary" disabled={session.isFetching || !online} onClick={() => void session.refetch()}>
+        <Button variant="primary" title="Retry connection" disabled={session.isFetching || !online} onClick={() => void session.refetch()}>
           {session.isFetching ? "Retrying…" : "Retry connection"}
-        </button>
+        </Button>
       </div>
     );
   if (session.isPending) return <Empty title="Opening Dakia…" />;
@@ -993,8 +994,21 @@ export function App() {
     >
       <aside className="sidebar">
         <div className="brand">
-          <img src="/dakia-icon-192.png" alt="" width="32" height="32" />
-          Dakia
+          <DropdownMenu label="Dakia menu" trigger={<button type="button" className="brand-menu" aria-label="Dakia menu">
+            <img src="/dakia-icon-192.png" alt="" width="20" height="20" />Dakia<ChevronDown size={14} />
+          </button>}>
+            <DropdownMenuItem label={dark ? "Light theme" : "Dark theme"} icon={dark ? <Sun /> : <Moon />} onClick={() => setColorScheme(dark ? "light" : "dark")} />
+            <DropdownMenuItem label="Sign out" icon={<LogOut />} onClick={async () => {
+              try {
+                await localMailCache.clear();
+                await api.logout();
+                client.clear();
+                window.location.assign("/auth/login");
+              } catch (e) {
+                setError(e);
+              }
+            }} />
+          </DropdownMenu>
           <button title="Close navigation"
             aria-label="Close navigation"
             className="mobile"
@@ -1016,22 +1030,17 @@ export function App() {
             >
               <Icon size={17} />
               {label}
-              {id === "Snoozed" && <><span className="count" aria-hidden="true">{snoozeState.isSuccess ? snoozedCount : "…"}</span><span className="sr-only" id="snoozed-count">{snoozeState.isSuccess ? `${snoozedCount} snoozed emails` : "Snoozed count unavailable"}</span></>}
+              {id === "Snoozed" && <><span className="count" aria-hidden="true">{snoozeState.isSuccess ? snoozedCount : "…"}</span><span className="sr-only" id="snoozed-count">{snoozeState.isSuccess ? emailCount(snoozedCount, true) : "Snoozed count unavailable"}</span></>}
               {(id === "Starred" || id === "Needs attention") && <>
                 <span className="count" aria-hidden="true">{mailboxCounts.isSuccess ? mailboxCounts.data[id === "Starred" ? "starred" : "attention"] : "…"}</span>
-                <span className="sr-only" id={`${id === "Starred" ? "starred" : "attention"}-count`}>{mailboxCounts.isSuccess ? `${mailboxCounts.data[id === "Starred" ? "starred" : "attention"]} emails` : "Count unavailable"}</span>
+                <span className="sr-only" id={`${id === "Starred" ? "starred" : "attention"}-count`}>{mailboxCounts.isSuccess ? emailCount(mailboxCounts.data[id === "Starred" ? "starred" : "attention"]) : "Count unavailable"}</span>
               </>}
             </button>
           ))}
         </nav>
-        <div className="section-label">
-          Accounts
-          <button title="Connect account" aria-label="Connect account" onClick={() => setSetup(true)}>
-            <Plus size={15} />
-          </button>
-        </div>
         <nav aria-label="Accounts">
           <button title="All accounts"
+            aria-pressed={account === "all"}
             className={account === "all" ? "selected" : ""}
             onClick={() => {
               changeAccount("all");
@@ -1043,12 +1052,12 @@ export function App() {
             <div className="account-entry" key={a.id}>
             <AccountIndexingProgress account={a} online={online}>
             <button
+              aria-pressed={account === a.id}
               className={account === a.id ? "selected" : ""}
               onClick={() => {
                 changeAccount(a.id);
               }}
             >
-              <Mail size={16} />
               <span className="account-name">
                 {a.display_name}
                 <small>{a.email}</small>
@@ -1062,30 +1071,9 @@ export function App() {
             </div>
           ))}
         </nav>
-        <button title="Refresh mail" className="mobile sidebar-refresh" onClick={() => { void refreshMail(); setSidebar(false); }}><RefreshCw size={16} />Refresh mail</button>
         <div className="profile">
-          <button title="Manage workspace" className="workspace-link" aria-label="Manage workspace" aria-current={workspace ? "page" : undefined} onClick={() => { if (!workspace) navigation.push({ ...route, workspace: true }); setSidebar(false); }}><span className="avatar">D</span><span>Private workspace</span></button>
-          <button title={dark ? "Light theme" : "Dark theme"}
-            aria-label={dark ? "Light theme" : "Dark theme"}
-            onClick={() => setColorScheme(dark ? "light" : "dark")}
-          >
-            {dark ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
-          <button title="Sign out"
-            aria-label="Sign out"
-            onClick={async () => {
-              try {
-                await localMailCache.clear();
-                await api.logout();
-                client.clear();
-                window.location.assign("/auth/login");
-              } catch (e) {
-                setError(e);
-              }
-            }}
-          >
-            <LogOut size={16} />
-          </button>
+          <button title="Settings" className="workspace-link" aria-label="Settings" aria-current={workspace ? "page" : undefined} onClick={() => { if (!workspace) navigation.push({ ...route, workspace: true }); setSidebar(false); }}><Settings size={17} aria-hidden="true" /><span>Settings</span></button>
+          <RefreshButton updating={updating} failed={refreshFailed} status={refreshStatus} onRefresh={() => { void refreshMail(); setSidebar(false); }} />
         </div>
         <ReleaseNotice userId={session.data?.user_id} onDetails={() => {
           if (!workspace) navigation.push({ ...route, workspace: true });
@@ -1099,7 +1087,7 @@ export function App() {
           onClick={() => setSidebar(false)}
         />
       )}
-      {workspace && <Workspace updatesFocus={updatesFocus} userId={session.data?.user_id} accounts={accounts.data || []} blockHiddenImages={blockHiddenImages} onHiddenImagesChange={setBlockHiddenImages} keyboardHints={keyboardPreferences.hints} onKeyboardHintsChange={keyboardPreferences.setHints} keyboardShortcuts={keyboardPreferences.shortcuts} onKeyboardShortcutsChange={keyboardPreferences.setShortcuts} onShortcutHelp={() => setShortcutHelp(true)} alwaysLoadImages={alwaysLoadImages} onImagePrivacyChange={setAlwaysLoadImages} onBack={() => { navigation.backTo(previous => !previous.workspace); requestAnimationFrame(() => { if (matchMedia("(max-width: 600px)").matches) document.querySelector<HTMLButtonElement>('[aria-label="Open navigation"]')?.focus(); else document.querySelector<HTMLButtonElement>('[aria-label="Manage workspace"]')?.focus(); }); }} onConnect={() => setSetup(true)} onSettings={setSettingsAccount} onRemove={setRemovingAccount} onReconnect={(account) => { setReconnect(account); setSetup(true); }} />}
+      {workspace && <Workspace updatesFocus={updatesFocus} userId={session.data?.user_id} accounts={accounts.data || []} blockHiddenImages={blockHiddenImages} onHiddenImagesChange={setBlockHiddenImages} keyboardHints={keyboardPreferences.hints} onKeyboardHintsChange={keyboardPreferences.setHints} keyboardShortcuts={keyboardPreferences.shortcuts} onKeyboardShortcutsChange={keyboardPreferences.setShortcuts} onShortcutHelp={() => setShortcutHelp(true)} alwaysLoadImages={alwaysLoadImages} onImagePrivacyChange={setAlwaysLoadImages} onOpenNavigation={() => setSidebar(true)} onConnect={() => setSetup(true)} onSettings={setSettingsAccount} onRemove={setRemovingAccount} onReconnect={(account) => { setReconnect(account); setSetup(true); }} />}
       <main tabIndex={-1} className={`mailbox ${(nav === "INBOX" || nav === "Needs attention") && !q ? "compact-inbox" : ""} ${checked.size ? "has-selection" : ""}`}>
         <header className="pane-header mail-search-toolbar">
           <button title="Open navigation"
@@ -1115,10 +1103,7 @@ export function App() {
             onOpen={message => { setSidebar(false); void open(message, message.account_id); requestAnimationFrame(() => document.querySelector<HTMLElement>(".reader")?.focus()); }}
             backLabel={nav === "INBOX" ? "Back to inbox" : `Back to ${nav.toLowerCase()}`}
             onBack={() => { navigation.backTo(previous => !previous.q && !previous.selected); requestAnimationFrame(() => document.querySelector<HTMLElement>(".mailbox")?.focus()); }}
-            actions={<>
-              <RefreshButton updating={updating} failed={refreshFailed} status={refreshStatus} onRefresh={() => void refreshMail()} />
-              <button title="Compose" className="primary list-compose" aria-label="Compose" onClick={startCompose}><Pencil size={16} /></button>
-            </>} />
+            actions={<IconButton label="Compose" className="list-compose" variant="primary" onClick={startCompose}><ComposeIcon size={16} /></IconButton>} />
         </header>
         {!q && nav === "INBOX" && <InboxSyncStatus accounts={ready} coverage={inboxCoverage?.coverage ?? []} reconnect={a => { setReconnect(a); setSetup(true); }} />}
         {nav === "INBOX" && !q && <AttentionStrip account={account} ids={ids} overrides={overrides} removed={{...removed,...cleanupRows}} snoozed={snoozedThreads} showAll={() => navigate("Needs attention")} open={message => void open(message)} act={(messages, change) => void act(messages, change)} />}
@@ -1133,28 +1118,26 @@ export function App() {
             tabs[next]?.focus();
             tabs[next]?.click();
           }}>
-            {(["personal", "automated", "all"] as const).map(tab => <button key={tab} role="tab" aria-selected={view === tab} tabIndex={view === tab ? 0 : -1} className={view === tab ? "active" : ""} onClick={() => changeTab(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</button>)}
+            {(["all", "personal", "automated"] as const).map(tab => <button key={tab} role="tab" aria-selected={view === tab} tabIndex={view === tab ? 0 : -1} className={view === tab ? "active" : ""} onClick={() => changeTab(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</button>)}
           </div>}
 
 
         </div>
-        {nav === "INBOX" && !q && view === "automated" && <div className="email-type-filters" role="group" aria-label="Filter automated email">
+        {nav === "INBOX" && !q && view === "automated" && <AutomatedFilterRail>
           <button aria-pressed={!typeFilter} onClick={() => setTypeFilter("")}><Layers size={14} aria-hidden="true" />All automated</button>
           {automatedFilters.map(({ value, label, icon: Icon }) => <button key={value} aria-pressed={typeFilter === value} onClick={() => setTypeFilter(value)}><Icon size={14} aria-hidden="true" />{label}</button>)}
-        </div>}
+        </AutomatedFilterRail>}
+        <div className="mail-list-area">
         {!workspace && selectionControls}
-        {Object.keys(pendingTargets).length > 0 && <p className="mail-action-pending" role="status">
-          {Object.keys(pendingTargets).length === 1 ? "Mail action pending verification…" : `${Object.keys(pendingTargets).length} mail actions pending verification…`}
-        </p>}
         <div className="pull-status" role="status" style={{ height: pull.refreshing ? 44 : pull.distance }}>
           {(pull.distance > 0 || pull.refreshing) && <span><RefreshCw size={15} />{pull.refreshing ? "Refreshing…" : pull.distance >= 64 ? "Release to refresh" : "Pull to refresh"}</span>}
         </div>
         {!(accounts.data || []).length && !accounts.isPending ? (
           <Empty title="Welcome to Dakia">
             <p>Connect your first mailbox to get started.</p>
-            <button title="Connect account" className="primary" onClick={() => setSetup(true)}>
+            <Button variant="primary" title="Connect account" onClick={() => setSetup(true)}>
               Connect account
-            </button>
+            </Button>
           </Empty>
         ) : nav === "Drafts" ? (
           <DraftList
@@ -1165,10 +1148,10 @@ export function App() {
           <ScheduledList accounts={ready} onSelect={(s) => setSubmission(s)} />
         ) : mail.isPending ? (
           <Empty title="Loading mail…" />
-        ) : !rows.length && !mail.error && !hasNext && !supplements.isFetching && !paginationStalled ? (
-          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No matches" : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Checking for mail…" : nav === "INBOX" ? view === "personal" ? "No personal mail" : view === "automated" ? "No matching automated mail" : "All caught up" : "All caught up"}>
+        ) : !rows.length && !mail.error && !supplements.hasError && !hasNext && !supplements.isFetching && !paginationStalled ? (
+          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No matches" : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Checking for mail…" : nav === "INBOX" ? view === "personal" ? "No personal mail" : view === "automated" ? "No matching automated mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
             <p>
-              {q ? coverage?.coverage.some(c => c.state !== "complete") ? "Try searching again in a moment." : "Try a different search." : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Your inbox will update as mail arrives." : "New mail will appear here."}
+              {q ? coverage?.coverage.some(c => c.state !== "complete") ? "Try searching again in a moment." : "Try a different search." : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Your inbox will update as mail arrives." : nav === "INBOX" ? "New mail will appear here." : null}
             </p>
           </Empty></div>
         ) : (
@@ -1335,19 +1318,14 @@ export function App() {
                             })
                           }
                         >
-                          <Star
-                            size={15}
-                            fill={
-                              item.message.starred ? "currentColor" : "none"
-                            }
-                          />
+                          {item.message.starred ? <FilledStar size={15} /> : <Star size={15} />}
                         </button>
                       </div>
                   </div>
                 );
               })}
             </div>
-            {(hasNext && !mail.isFetchNextPageError) && (
+            {(hasNext && !mail.isFetchNextPageError && !supplements.hasError) && (
               <button title={"Load more"}
                 className="load-more"
                 data-mail-more={""}
@@ -1355,15 +1333,19 @@ export function App() {
                 disabled={primaryHasNext ? mail.isFetching : supplements.isFetching}
                 onClick={() => loadMore()}
               >
-                {fetchingMore ? "Loading…" : "Load more"}
+                {fetchingMore ? <span role="status">Loading more mail…</span> : "Load more"}
               </button>
             )}
-            <p className="mail-load-status" role="status">
-              {mail.isFetchNextPageError ? "Couldn’t load more mail. Your loaded messages are still available." : fetchingMore ? "Loading more mail…" : paginationStalled ? "Paging stopped because the mailbox returned a repeated page. Refresh mail to try again." : ""}
-            </p>
+            {(mail.isFetchNextPageError || supplements.hasError || paginationStalled) && <p className="mail-load-status" role="status">
+              {mail.isFetchNextPageError || supplements.hasError ? "Couldn’t load more mail." : paginationStalled ? "Couldn’t load the next page. Refresh mail to try again." : ""}
+            </p>}
             {(mail.isFetchNextPageError || supplements.hasError) && <button title="Retry loading mail" className="load-more" disabled={mail.isFetching} onClick={() => loadMore()}>Retry loading mail</button>}
           </div>
         )}
+        </div>
+        {listReadFailed && <InlineNotice error action={<Button variant="tertiary" onClick={() => void mail.refetch()}>Retry</Button>}>
+          {rows.length ? "Couldn’t update mail. Showing saved messages." : "Couldn’t load mail."}
+        </InlineNotice>}
         {keyboardPreferences.hints && <div className="keyboard-hints">
           <span><kbd>Tab</kbd> Navigate controls</span><span><kbd>Enter</kbd> Activate</span>
           {keyboardPreferences.shortcuts && <>
@@ -1373,26 +1355,7 @@ export function App() {
         </div>}
       </main>
       <section className="reader" aria-label="Reading pane" tabIndex={-1}>
-        <header className="pane-header">
-          <button title="Back to inbox"
-            className="reader-back"
-            aria-label="Back to inbox"
-            onClick={closeReader}
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <button title="Previous email" aria-label="Previous email" disabled={!active || selectionOrder.indexOf(identity(active)) <= 0} onClick={() => navigateMessage(-1)}><ArrowUp size={16} /><KeyHint keys="K" /></button>
-          <button title="Next email" aria-label="Next email" disabled={!active || selectionOrder.indexOf(identity(active)) < 0 || selectionOrder.indexOf(identity(active)) >= selectionOrder.length - 1} onClick={() => navigateMessage(1)}><ArrowDown size={16} /><KeyHint keys="J" /></button>
-          <span>
-            {active
-              ? accounts.data?.find((a) => a.id === active.account_id)?.email
-              : "Mail"}
-          </span>
-          <button title="Compose" className="primary" onClick={startCompose}>
-            <Pencil size={15} />
-            Compose <KeyHint keys="C" />
-          </button>
-        </header>
+        <button className="reader-back" title="Back to inbox" aria-label="Back to inbox" onClick={closeReader}><ArrowLeft size={18} /></button>
         {active && !checked.size && messageActions}
         {active && snoozedThreads[`${active.account_id}/${active.thread_id}`] && <p className="snooze-notice">Snoozed until {snoozeTime(snoozedThreads[`${active.account_id}/${active.thread_id}`].until)}</p>}
         {active ? (
@@ -1401,9 +1364,8 @@ export function App() {
             onDraft={(draft) => setCompose({ draft })}
             onCleanup={targets => { clearSelection(); if (active && targets.some(m => identity(m) === identity(active))) closeReader(); }} />
         ) : (
-          <Empty title="A little room to focus">
-            <Mail size={30} />
-            <p>Select a message to read it here.</p>
+          <Empty title="Select a message to read">
+            <Mail size={24} aria-hidden="true" />
           </Empty>
         )}
       </section>
@@ -1443,14 +1405,14 @@ export function App() {
             setActionError(undefined);
           }}>Dismiss mail action error</button>
         )}>{actionError}</Toast>
-        <Toast error>{searchIncomplete ? "Some accounts couldn’t be searched completely. Try searching again." : undefined}</Toast>
-        {ready.filter(a => a.state !== "ready" && !inboxCoverage).map(a => (
+        <Toast error>{!mailError && !listReadFailed && !supplements.hasError && searchIncomplete ? "Some accounts couldn’t be searched completely. Try searching again." : undefined}</Toast>
+        {ready.filter(a => a.state === "reconnect" && (q || nav !== "INBOX")).map(a => (
           <Toast key={a.id} error actions={
             <button type="button" onClick={() => {
               setReconnect(a);
               setSetup(true);
             }}>Reconnect</button>
-          }>{`${a.email}: ${a.state}`}</Toast>
+          }>{`Reconnect ${a.display_name || a.email} to update mail.`}</Toast>
         ))}
         <Toast error actions={online && connectionMessage && (
           <button type="button" aria-disabled={session.isFetching || undefined} onClick={event => {
@@ -1485,7 +1447,7 @@ export function App() {
         onClose={() => setMove(null)} />}
       {shortcutHelp && <Modal title="Keyboard shortcuts" className="keyboard-dialog" onClose={() => setShortcutHelp(false)}>
         <div className="shortcut-help">
-          <p className="shortcut-intro">{keyboardPreferences.shortcuts ? "Use these keys when you’re not typing or selecting text." : "Mail shortcuts are off. Enable them in Workspace settings."}</p>
+          <p className="shortcut-intro">{keyboardPreferences.shortcuts ? "Use these keys when you’re not typing or selecting text." : "Mail shortcuts are off. Enable them in Settings."}</p>
           <div className="shortcut-groups">
             <div>{shortcutGroups.slice(0, 2).map(group => <section key={group.title} aria-label={group.title}>
               <h3>{group.title}</h3><dl className="shortcut-list">{group.shortcuts.map(([keys, label]) => <div key={keys}><dt>{label}</dt><dd><ShortcutKeys keys={keys} /></dd></div>)}</dl>

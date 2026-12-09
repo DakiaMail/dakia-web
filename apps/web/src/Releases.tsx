@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@dakia/ui/icons";
 import { api, request } from "./api";
 import { useBrowserUpdateVisible } from "./AppUpdate";
 
@@ -37,7 +37,7 @@ export function ReleaseNotice({ userId, onDetails }: { userId?: string; onDetail
       <button type="button" aria-label={`Dismiss release ${next.version}`} onClick={() => {
         setDismissed(next.version);
         try { localStorage.setItem(dismissKey(userId), next.version); } catch { /* Still dismiss for this session. */ }
-        document.querySelector<HTMLButtonElement>('[aria-label="Manage workspace"]')?.focus();
+        document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')?.focus();
       }}><X size={14} aria-hidden="true" /></button></div>
   </aside>;
 }
@@ -51,7 +51,7 @@ export function ReleaseSettings({ userId, focusRequest = 0 }: { userId?: string;
   const data = release.data;
   return <section className="release-settings" aria-labelledby="workspace-updates">
     <h2 id="workspace-updates" ref={heading} tabIndex={-1}>Updates</h2>
-    <p>{data?.installed_version ? `Installed: Dakia ${data.installed_version}` : "Installed version unavailable."}</p>
+    {data?.installed_version && <p>Installed: Dakia {data.installed_version}</p>}
     {data?.status === "disabled" ? <p>Automatic release checks are off.</p>
       : data?.status === "unknown" ? <p>This build doesn’t identify a published release.</p>
       : release.isError || data?.status === "unavailable" ? <p>Couldn’t check for releases. Try again later.</p>

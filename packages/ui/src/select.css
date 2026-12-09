@@ -1,0 +1,58 @@
+/* Single-value form pickers share their surface with Dakia's action menus.
+   Leave multi-select lists and the platform's accessibility fallback intact. */
+@supports (appearance: base-select) {
+  select:not([multiple]):not([size]),
+  select:not([multiple]):not([size])::picker(select) {
+    appearance: base-select;
+  }
+
+  select:not([multiple]):not([size])::picker(select) {
+    margin-block: var(--space-4);
+    padding: var(--ui-menu-padding);
+    max-block-size: min(var(--ui-menu-max-height), 60dvh);
+    max-inline-size: calc(100vw - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--ui-surface-border);
+    border-radius: var(--ui-panel-radius);
+    background: var(--ui-surface-raised);
+    color: var(--color-text);
+    box-shadow: var(--ui-panel-shadow);
+    font: 400 var(--ui-font-size)/1.4 var(--ui-font-family);
+  }
+
+  select:not([multiple]):not([size])::picker-icon {
+    align-self: center;
+    color: var(--ui-muted);
+  }
+
+  select:not([multiple]):not([size]) option {
+    min-block-size: var(--ui-menu-row-height);
+    padding: var(--ui-menu-row-padding);
+    gap: var(--space-8);
+    border-radius: var(--ui-control-radius);
+    color: var(--ui-button-ghost-text);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  select:not([multiple]):not([size]) option::checkmark {
+    display: inline-block;
+    visibility: hidden;
+    inline-size: var(--ui-command-icon-size);
+    flex-shrink: 0;
+    content: "✓";
+    text-align: center;
+  }
+  select:not([multiple]):not([size]) option:checked::checkmark { visibility: visible; }
+  select:not([multiple]):not([size]) option:is(:hover, :focus-visible):enabled {
+    background: var(--ui-button-ghost-hover);
+    color: var(--color-text);
+  }
+  select:not([multiple]):not([size]) option:focus-visible {
+    outline: var(--ui-focus-width) solid var(--ui-focus-color);
+    outline-offset: -2px;
+  }
+  select:not([multiple]):not([size]) option:disabled { opacity: .5; }
+
+}

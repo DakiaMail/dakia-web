@@ -39,7 +39,7 @@ async function fixture(page: Page, mobile = false) {
 }
 async function workspace(page: Page, mobile = false) {
   if (mobile) await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-  await page.getByRole("button", { name: "Manage workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
 }
 test("notification controls and email registration work by keyboard", async ({ page }) => {
   const state = await fixture(page); await page.goto("/"); await workspace(page);
@@ -129,6 +129,13 @@ test("Android library dialog uses the captured browser offer", async ({ page }) 
   await expect(install).toBeVisible();
   await expect(install).toBeInViewport();
   await page.screenshot({ path: "artifacts/pwa-controls/install-android.png", animations: "disabled" });
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(theme => {
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.style.setProperty("--dakia-brand", "rgb(145, 44, 80)");
+    }, theme);
+    await expect(install).toHaveCSS("background-color", "rgb(145, 44, 80)");
+  }
   await install.focus(); await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => (window as any).installCalls)).toBe(1);
   await expect(dialog).not.toBeVisible();

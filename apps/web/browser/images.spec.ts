@@ -66,7 +66,7 @@ for (const width of [390, 1480]) for (const theme of ["light", "dark"]) {
       await page.getByRole("button", { name: "Back to inbox" }).click();
       await page.getByRole("button", { name: "Open navigation" }).click();
     }
-    await page.getByRole("button", { name: "Manage workspace" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     const block = page.getByRole("checkbox", { name: "Block external images by default" });
     const hidden = page.getByRole("checkbox", { name: "Block hidden images and tracking pixels" });
     await expect(block).not.toBeChecked();
@@ -82,7 +82,7 @@ for (const width of [390, 1480]) for (const theme of ["light", "dark"]) {
       await page.getByRole("button", { name: "Back to inbox" }).click();
       await page.getByRole("button", { name: "Open navigation" }).click();
     }
-    await page.getByRole("button", { name: "Manage workspace" }).click();
+    await page.getByRole("button", { name: "Settings" }).click();
     await expect(hidden).toBeChecked();
     await block.check();
     await page.reload();

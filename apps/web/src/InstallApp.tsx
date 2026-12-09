@@ -1,7 +1,8 @@
+import { Button } from "@dakia/ui";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useBrowserUpdateVisible } from "./AppUpdate";
 import { InstallDialog } from "./InstallDialog";
-import { Download, X } from "lucide-react";
+import { Download, X } from "@dakia/ui/icons";
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>;
@@ -64,7 +65,7 @@ export function InstallApp() {
   return <section className="workspace-notifications install-app" aria-label="Install Dakia">
     <span className="workspace-account-icon"><Download size={20} /></span>
     <div><h2>Install Dakia</h2><p>Open your mail from your home screen.</p>
-      {ios || /Android/.test(navigator.userAgent) ? <div><button onClick={showGuide}>Install Dakia</button>{ios && <p>Open Dakia from your home screen before enabling notifications.</p>}</div> : prompt ? <button title="Install Dakia" disabled={busy} onClick={() => void install()}>Install Dakia</button> :
+      {ios || /Android/.test(navigator.userAgent) ? <div><Button variant="secondary" onClick={showGuide}>Install Dakia</Button>{ios && <p>Open Dakia from your home screen before enabling notifications.</p>}</div> : prompt ? <Button variant="secondary" title="Install Dakia" disabled={busy} onClick={() => void install()}>Install Dakia</Button> :
         <details><summary>How to install</summary><p>{/Mac/.test(navigator.platform) && safari
           ? "In Safari, open File and choose Add to Dock. In Chrome or Edge, use the browser’s install option."
           : "In Chrome or Edge, use the install icon in the address bar or the browser menu. Other browsers may offer different installation options."}</p>
@@ -95,7 +96,7 @@ export function MobileInstallPrompt({ enabled }: { enabled: boolean }) {
   return <aside className="mobile-install-invitation" aria-label="Add Dakia to your home screen">
     <img src="/dakia-icon-192.png" alt="" width="48" height="48" />
     <div><h2>Your mail, one tap away.</h2><p>Add Dakia to your home screen.</p>
-      <button className="primary" onClick={() => { showGuide(); dismiss(); }}>{prompt ? "Install Dakia" : "Show me how"}</button>
+      <Button variant="primary" onClick={() => { showGuide(); dismiss(); }}>{prompt ? "Install Dakia" : "Show me how"}</Button>
     </div>
     <button className="install-dismiss" aria-label="Not now" onClick={dismiss}><X size={18} /></button>
   </aside>;

@@ -37,6 +37,56 @@ async function fixture(page: Page, theme = "light", withAttention = false) {
   return { searches, suggestions, writes };
 }
 
+test("search filters stays in place during a held click", async ({ page }) => {
+  await fixture(page);
+  const trigger = page.getByRole("button", { name: "Search filters", exact: true });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const before = (await trigger.boundingBox())!;
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+    await page.mouse.down();
+    expect(await trigger.boundingBox()).toEqual(before);
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Close search filters" }).click();
+  }
+});
+
+for (const theme of ["light", "dark"]) {
+  test(`settings and compose use consistent controls in ${theme} mode`, async ({ page }) => {
+    await fixture(page, theme);
+    const compose = page.getByRole("button", { name: "Compose", exact: true });
+    const color = await compose.evaluate(button => getComputedStyle(button).backgroundColor);
+    const radius = await compose.evaluate(button => getComputedStyle(button).getPropertyValue("--ui-icon-button-radius").trim());
+    const controlRadius = await compose.evaluate(button => getComputedStyle(button).getPropertyValue("--ui-control-radius").trim());
+    const automated = page.getByRole("tab", { name: "Automated", exact: true });
+    await automated.click();
+    await expect(automated).toHaveCSS("border-radius", controlRadius);
+    const category = page.getByRole("button", { name: "Transactions", exact: true });
+    await category.click();
+    await expect(category).toHaveCSS("border-radius", controlRadius);
+    await expect(compose).toHaveCSS("border-radius", radius);
+    const settings = page.getByRole("button", { name: "Settings", exact: true });
+    await settings.click();
+    const reference = page.getByRole("button", { name: "Mailbox settings", exact: true }).first();
+    const secondary = await page.getByRole("button", { name: "Keyboard shortcuts", exact: true }).evaluate(button => {
+      const style = getComputedStyle(button);
+      return { height: style.height, padding: style.padding, backgroundColor: style.backgroundColor, color: style.color };
+    });
+    await expect(reference).toHaveCSS("background-color", secondary.backgroundColor);
+    await expect(reference).toHaveCSS("padding", "0px");
+    await expect(reference).toHaveCSS("border-radius", radius);
+    await reference.click();
+    const save = page.getByRole("button", { name: "Save settings", exact: true });
+    await expect(save).toHaveCSS("height", secondary.height);
+    await expect(save).toHaveCSS("border-radius", controlRadius);
+    await expect(save).toHaveCSS("padding", secondary.padding);
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.goBack();
+    await compose.click();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toHaveCSS("background-color", color);
+  });
+}
+
 for (const theme of ["light", "dark"]) for (const width of [1480, 900, 390, 320]) {
   test(`toolbar keyboard and filters ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 900 ? 600 : 980 });
@@ -65,6 +115,8 @@ for (const theme of ["light", "dark"]) for (const width of [1480, 900, 390, 320]
     const dialog = page.getByRole("dialog", { name: "Search filters", exact: true });
     await expect(dialog).toHaveCSS("opacity", "1");
     await expect(dialog.getByRole("textbox", { name: "Find a filter" })).toBeFocused();
+    await expect(dialog).toHaveCSS("width", "240px");
+    await expect(dialog.getByRole("button", { name: "From", exact: true })).toHaveCSS("height", width <= 600 ? "44px" : "28px");
     await page.screenshot({ animations: "disabled", path: `artifacts/search-toolbar/filters-${theme}-${width}.png` });
     await page.keyboard.press("Escape"); await expect(dialog).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Search filters", exact: true })).toBeFocused();
@@ -74,6 +126,16 @@ for (const theme of ["light", "dark"]) for (const width of [1480, 900, 390, 320]
     await dialog.getByRole("textbox", { name: "Find a filter" }).fill("status");
     await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
     await page.screenshot({ animations: "disabled", path: `artifacts/search-toolbar/editor-${theme}-${width}.png` });
+    const status = dialog.getByRole("combobox", { name: "Status" });
+    await status.click();
+    expect(await status.evaluate(el => ({
+      open: el.matches(":open"),
+      appearance: getComputedStyle(el, "::picker(select)").appearance,
+      radius: getComputedStyle(el, "::picker(select)").borderRadius,
+      shadow: getComputedStyle(el, "::picker(select)").boxShadow,
+    }))).toMatchObject({ open: true, appearance: "base-select", radius: "10px", shadow: expect.not.stringMatching(/^none$/) });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
     await dialog.getByRole("combobox", { name: "Status" }).focus();
     await dialog.getByRole("combobox", { name: "Status" }).selectOption("unread");
     await expect(dialog.getByRole("combobox", { name: "Status" })).toBeFocused();
@@ -122,7 +184,8 @@ test("native keys, explicit message choice, and theme persistence", async ({ pag
   await input.press("ArrowUp"); await input.press("Enter");
   await expect(page.locator(".conversation-message")).toBeVisible();
   expect(requests.writes).toEqual([]);
-  await page.getByRole("button", { name: "Dark theme", exact: true }).click();
+  await page.getByRole("button", { name: "Dakia menu" }).click();
+  await page.getByRole("menuitem", { name: "Dark theme", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.reload(); await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
@@ -186,6 +249,9 @@ for (const theme of ["light", "dark"]) for (const width of [320, 390]) {
     const input = page.getByRole("combobox", { name: "Search all mail" });
     const filters = page.getByRole("button", { name: "Search filters", exact: true });
     const toggle = page.getByRole("button", { name: "Needs attention 5", exact: true });
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".attention-open").first()).toBeVisible();
+    await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator(".attention-open").first()).toBeHidden();
     expect((await page.locator(".message-list").boundingBox())!.y).toBeLessThanOrEqual(160);

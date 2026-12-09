@@ -49,8 +49,8 @@ test("mobile inbox fills the viewport while the last message can clear Compose",
 test("mobile Workspace scroll stops just after Notifications", async ({ page }) => {
   await openInbox(page);
   await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-  await page.getByRole("button", { name: "Manage workspace", exact: true }).click();
-  const workspace = page.getByRole("main", { name: "Workspace management" });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const workspace = page.getByRole("main", { name: "Settings" });
   const notifications = workspace.getByRole("region", { name: "Notifications", exact: true });
   await expect(notifications).toBeAttached();
   await expect(workspace).toHaveCSS("overscroll-behavior-y", "none");

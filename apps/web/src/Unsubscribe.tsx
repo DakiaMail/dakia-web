@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Account, Draft, Message } from "@dakia/api-types";
-import { MailMinus } from "lucide-react";
+import { MailMinus } from "@dakia/ui/icons";
 import { api, accountPath, ApiFailure, key, request } from "./api";
 import { SenderCleanup } from "./SenderCleanup";
 

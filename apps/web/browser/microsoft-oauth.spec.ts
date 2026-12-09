@@ -55,7 +55,7 @@ for (const [theme, width, height] of [
     await expect(dialog.getByRole("button", { name: "Continue with Microsoft" })).toBeFocused();
     await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
     expect(await dialog.evaluate(el => {
-      const button = el.querySelector("button.primary")!.getBoundingClientRect();
+      const button = el.querySelector("button[type=submit]")!.getBoundingClientRect();
       const bounds = el.getBoundingClientRect();
       return button.bottom <= bounds.bottom - 10;
     })).toBe(true);
@@ -89,7 +89,7 @@ for (const [theme, width, height] of [
       await page.getByRole("button", { name: "Open navigation" }).focus();
       await page.keyboard.press("Enter");
     }
-    await page.getByRole("button", { name: "Manage workspace" }).focus();
+    await page.getByRole("button", { name: "Settings" }).focus();
     await page.keyboard.press("Enter");
     const reconnect = page.locator(".workspace-account-actions").getByRole("button", { name: "Reconnect", exact: true });
     await reconnect.focus();
@@ -122,7 +122,7 @@ test("Microsoft unavailable setup never asks for a password", async ({ page }) =
   await page.keyboard.press("Tab");
   await page.keyboard.press("m");
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("status")).toContainText("Microsoft sign-in is not configured");
+  await expect(dialog.getByRole("status")).toContainText("Microsoft sign-in isn’t enabled");
   await expect(dialog.locator('input[type="password"]')).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Connect account", exact: true })).toBeDisabled();
   await page.screenshot({ animations: "disabled", path: "artifacts/microsoft-unconfigured.png" });

@@ -57,7 +57,7 @@ for (const width of [320, 390, 1480]) for (const dark of [false, true]) {
     active = "none";
     await expect(page.locator(".account-sync")).toHaveCount(0);
     hold = true;
-    if (width <= 600) await page.locator(".sidebar-refresh").click();
+    if (width <= 600) await page.locator(".sidebar .header-refresh").click();
     else await refresh.click();
     await expect(refresh).toHaveClass(/is-updating/);
     await page.emulateMedia({ reducedMotion: "reduce" });

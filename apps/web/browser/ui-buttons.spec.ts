@@ -44,7 +44,7 @@ for (const dark of [false, true]) for (const viewport of [{ width: 1480, height:
       await tabTo(page, '[aria-label="Open navigation"]');
       await page.keyboard.press("Enter");
     }
-    await tabTo(page, '[aria-label="Manage workspace"]');
+    await tabTo(page, '[aria-label="Settings"]');
     await page.keyboard.press("Enter");
     const section = page.locator(".workspace-translation");
     const button = section.getByRole("button", { name: "Save translation settings" });
@@ -73,7 +73,7 @@ for (const dark of [false, true]) for (const viewport of [{ width: 1480, height:
     if (viewport.width < 600) {
       await tabTo(page, '[aria-label="Open navigation"]'); await page.keyboard.press("Enter");
     }
-    await tabTo(page, '[aria-label="Manage workspace"]'); await page.keyboard.press("Enter");
+    await tabTo(page, '[aria-label="Settings"]'); await page.keyboard.press("Enter");
     await expect(section.locator('input[value="automatic"]')).toBeChecked();
     await expect(button).toHaveAttribute("aria-disabled", "true");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -86,10 +86,10 @@ test("failed save stays actionable and can be retried with Space", async ({ page
   const state = await fixture(page);
   state.failNext();
   await page.goto("/");
-  await tabTo(page, '[aria-label="Manage workspace"]'); await page.keyboard.press("Enter");
+  await tabTo(page, '[aria-label="Settings"]'); await page.keyboard.press("Enter");
   await tabTo(page, 'input[name="translation-mode"]:checked');
   await page.keyboard.press("ArrowUp"); await page.keyboard.press("Tab"); await page.keyboard.press("Space");
-  await expect(page.getByRole("alert")).toContainText("Could not update translation settings");
+  await expect(page.getByRole("alert")).toContainText("Couldn’t save translation settings");
   const button = page.getByRole("button", { name: "Save translation settings" });
   await expect(button).toBeFocused();
   await expect(button).not.toHaveAttribute("aria-disabled", "true");

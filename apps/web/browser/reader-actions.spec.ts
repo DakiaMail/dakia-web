@@ -54,7 +54,7 @@ for (const width of [1480, 390]) for (const theme of ["light", "dark"]) {
     for (const name of actions) await expect(page.getByRole(["Move", "Mark as spam"].includes(name) ? "menuitem" : "button", { name, exact: true })).toBeEnabled();
     await page.keyboard.press("Escape");
     await screenshot(page, `${width}-${theme}-multi`);
-    await page.getByRole("button", { name: width === 390 ? "Clear selection (2 selected)" : "2 selected · Clear", exact: true }).click();
+    await page.getByRole("button", { name: "Clear selection (2 selected)", exact: true }).click();
     await expect(page.locator(".reader-toolbar")).toHaveCount(0);
 
     await page.locator(".message-open").first().click();
@@ -76,7 +76,7 @@ for (const width of [1480, 390]) for (const theme of ["light", "dark"]) {
     const more = page.getByRole("menu", { name: "More message actions" });
     await expect(more.getByRole("button", { name: /reply/i })).toHaveCount(0);
     await expect(more.getByRole("menuitem", { name: /^(Star|Unstar) selected messages$/ })).toHaveCount(1);
-    await expect(more.getByRole("menuitem", { name: "Move", exact: true }).locator(".lucide-folder-input")).toHaveCount(1);
+    await expect(more.getByRole("menuitem", { name: "Move", exact: true }).locator(".dakia-menu-icon svg")).toHaveCount(1);
     await screenshot(page, `${width}-${theme}-selected`);
     await page.keyboard.press("Escape");
     await reader.getByRole("button", { name: "Archive", exact: true }).focus();

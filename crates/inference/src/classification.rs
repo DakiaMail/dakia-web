@@ -360,16 +360,15 @@ pub fn detect(input: &EmailClassificationInput) -> Classification {
     let delivery_service = signals
         .iter()
         .any(|s| s == "bulk delivery service header present");
-    let automated_sender = RULES
-        .pattern("automated_sender")
-        .is_match(input.from_address.split('@').next().unwrap_or("").trim())
-        || RULES
-            .pattern("automated_sender_address")
-            .is_match(input.from_address.trim());
     let role_sender = RULES
         .pattern("delivery_role_sender")
         .is_match(input.from_address.split('@').next().unwrap_or(""));
     let delivered_notice = role_sender && delivery_service;
+    // Require two message-specific clues for reports/digests, including reports
+    // sent from the recipient's own address. Neither sender name nor history
+    // identifies whether the current message was generated.
+    let generated_notice = RULES.has("automated_notice_subject", &subject)
+        && RULES.has("automated_notice_body", &body.to_lowercase());
     let generated_document = signals
         .iter()
         .any(|s| s == "document generation application header present")
@@ -405,10 +404,8 @@ pub fn detect(input: &EmailClassificationInput) -> Classification {
         )
     }) || payment_failure;
     // Ambiguous replies remain visible; sender history alone never protects a notice.
-    let direct_reply =
-        reply_context && !generated && !list && !delivered_notice && !automated_sender;
+    let direct_reply = reply_context && !generated && !list && !delivered_notice;
     let personal_invitation = input.known_correspondence
-        && !automated_sender
         && !generated
         && out.types.contains(&DetectedType::EventInvitation)
         && !machine_transaction
@@ -417,8 +414,7 @@ pub fn detect(input: &EmailClassificationInput) -> Classification {
         && !out.types.contains(&DetectedType::Offer);
     if !direct_reply
         && !personal_invitation
-        && (automated_sender
-            || generated
+        && (generated
             || list
             || unsubscribe
             || out
@@ -430,6 +426,12 @@ pub fn detect(input: &EmailClassificationInput) -> Classification {
             || service_notice
             || delivered_notice
             || generated_document
+            || generated_notice
+            || (delivery_service
+                && signals
+                    .iter()
+                    .any(|s| s == "pdf document attachment present")
+                && out.types.contains(&DetectedType::Invoice))
             || (out.types.contains(&DetectedType::Invoice)
                 && RULES.has("invoice_subject", &subject)))
     {
@@ -612,7 +614,7 @@ pub fn detect(input: &EmailClassificationInput) -> Classification {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn mail(subject: &str, body: &str) -> EmailClassificationInput {
+    pub(super) fn mail(subject: &str, body: &str) -> EmailClassificationInput {
         EmailClassificationInput::new(Some("Alex"), "alex@example.test", subject, body, "")
     }
     #[test]
@@ -844,17 +846,17 @@ mod tests {
         .is_empty());
     }
     #[test]
-    fn notion_notifications_match_only_the_exact_sender_address() {
+    fn sender_domains_do_not_replace_message_evidence() {
         for (address, expected) in [
-            ("notify@updates.notion.com", InboxKind::Automated),
-            (" NOTIFY@UPDATES.NOTION.COM ", InboxKind::Automated),
+            ("notify@updates.example.test", InboxKind::Personal),
+            (" NOTIFY@UPDATES.EXAMPLE.TEST ", InboxKind::Personal),
             ("notify@example.test", InboxKind::Personal),
-            ("alex@updates.notion.com", InboxKind::Personal),
+            ("alex@updates.example.test", InboxKind::Personal),
             (
-                "notify@updates.notion.com.example.test",
+                "notify@updates.example.test.example.test",
                 InboxKind::Personal,
             ),
-            ("other-notify@updates.notion.com", InboxKind::Personal),
+            ("other-notify@updates.example.test", InboxKind::Personal),
         ] {
             for subject in ["Workspace activity", "Re: Hello", "Invitation: lunch"] {
                 let mut m = mail(subject, "You have been invited").with_known_correspondence(true);
@@ -866,7 +868,7 @@ mod tests {
         }
     }
     #[test]
-    fn automated_senders_do_not_need_headers_and_stay_automated_in_threads() {
+    fn sender_names_alone_do_not_hide_personal_mail() {
         for sender in [
             "info",
             "INFO",
@@ -920,12 +922,12 @@ mod tests {
                 let mut m = mail(subject, "You have been invited").with_known_correspondence(true);
                 m.from_address = format!("{sender}@example.test");
                 m.classification_signals = "Reply thread header present".into();
-                assert_eq!(detect(&m).kind, InboxKind::Automated, "{sender}: {subject}");
+                assert_eq!(detect(&m).kind, InboxKind::Personal, "{sender}: {subject}");
             }
             let mut m = mail("Teade", "Teie konto");
             m.from_address = format!("{sender}@example.test");
             let c = detect(&m);
-            assert_eq!(c.kind, InboxKind::Automated, "{sender}");
+            assert_eq!(c.kind, InboxKind::Personal, "{sender}");
             assert!(c.types.is_empty(), "{sender}");
             assert!(c.attention.is_empty(), "{sender}");
         }
@@ -990,7 +992,7 @@ mod tests {
     fn language_independent_delivery_and_footer_evidence_stay_message_specific() {
         let mut m = mail("Teade", "Teie konto");
         m.from_address = "no-reply@example.test".into();
-        assert_eq!(detect(&m).kind, InboxKind::Automated);
+        assert_eq!(detect(&m).kind, InboxKind::Personal);
         m.classification_signals = "Bulk delivery service header present".into();
         assert_eq!(detect(&m).kind, InboxKind::Automated);
         m.from_address = "alex@example.test".into();
@@ -1086,5 +1088,56 @@ mod tests {
             detect(&mail("Your payment failed", "Update your payment details"))
                 .needs_attention("2026-11-12")
         );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn generated_reports_and_digests_need_corroboration_and_not_sender_identity() {
+    for subject in [
+        "Scheduled report: weekly usage",
+        "Support chat digest",
+        "Support conversation summary",
+    ] {
+        let mut m = tests::mail(subject, "This is an automatically generated report.");
+        m.from_address = "owner@example.test".into();
+        m.known_correspondence = true;
+        assert_eq!(detect(&m).kind, InboxKind::Automated);
+        m.body_text = "Can we discuss the scheduled report?".into();
+        assert_eq!(detect(&m).kind, InboxKind::Personal);
+    }
+    for header in [
+        "X-Auto-Generated: yes",
+        "X-Autogenerated: true",
+        "X-Cron-Env: <SHELL=/bin/sh>",
+    ] {
+        let raw = format!("{header}\r\n\r\nFixture");
+        let parsed = mail_parser::MessageParser::default()
+            .parse(raw.as_bytes())
+            .unwrap();
+        let mut m = tests::mail("Re: new sign-in", "New sign-in from a new device.");
+        m.classification_signals = crate::signals::classification_signals(&parsed, &[]);
+        assert_eq!(detect(&m).kind, InboxKind::Automated);
+        assert!(!detect(&m).attention.is_empty());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn billing_delivery_evidence_does_not_override_human_supplier_or_recruiter_replies() {
+    let mut invoice = tests::mail("Your invoice", "Your invoice is attached.");
+    invoice.from_address = "accounts@example.test".into();
+    invoice.classification_signals =
+        "PDF document attachment present\nBulk delivery service header present".into();
+    assert_eq!(detect(&invoice).kind, InboxKind::Automated);
+    invoice.classification_signals = "PDF document attachment present".into();
+    assert_eq!(detect(&invoice).kind, InboxKind::Personal);
+    for sender in ["support", "billing", "no-reply", "recruiter"] {
+        for subject in ["Re: Your invoice", "Re: Interview availability"] {
+            let mut reply = tests::mail(subject, "Hi, Tuesday works for me. Thanks!");
+            reply.from_address = format!("{sender}@example.test");
+            reply.classification_signals = "Reply thread header present".into();
+            assert_eq!(detect(&reply).kind, InboxKind::Personal);
+        }
     }
 }

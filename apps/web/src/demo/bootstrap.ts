@@ -1,3 +1,4 @@
+import readerFont from "@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2?url";
 import { setLocalTransport } from "../localTransport";
 import { DemoMailbox, DATABASE } from "./mailbox";
 import { identity, type DemoState } from "./seed";
@@ -42,9 +43,9 @@ export async function installDemo() {
     const target = new URL(request.url);
     request.signal.throwIfAborted();
     if (target.origin === location.origin && target.pathname.startsWith("/api/")) return mailbox.fetch(request);
-    // Only app release and install metadata need HTTP. Everything else fails
+    // Only bundled reader typography and app metadata need HTTP. Everything else fails
     // closed, including future unimplemented API calls and remote images.
-    if (target.origin === location.origin && ["/app-version.json", "/manifest.webmanifest"].includes(target.pathname) && request.method === "GET") return networkFetch(request);
+    if (target.origin === location.origin && [readerFont, "/app-version.json", "/manifest.webmanifest"].includes(target.pathname) && request.method === "GET") return networkFetch(request);
     return Response.json({ code: "unavailable", message: "This action is unavailable." }, { status: 403 });
   };
   const sources = new Set<LocalEvents>();

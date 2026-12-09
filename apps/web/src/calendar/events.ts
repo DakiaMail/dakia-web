@@ -158,7 +158,6 @@ export function detectEvents(content: MessageContent): { candidates: Candidate[]
     else if (unique.length < 12) { unique.push(c); seen.set(fingerprint, c); }
     else if (!warnings.includes("Only the first 12 distinct events are shown. Review the original calendar for additional events.")) warnings.push("Only the first 12 distinct events are shown. Review the original calendar for additional events.");
   }
-  if (!unique.length) warnings.push("No complete event was detected. Enter the details manually; relative dates, numeric dates and quoted alternatives need your review.");
   if (unique.length > 1) warnings.push("Several events or invite revisions were found. Choose one and verify which is current.");
   return { candidates: unique, warnings };
 }
@@ -171,8 +170,8 @@ export function resolveEvent(c: Candidate): { start: string; end: string } {
     if (Temporal.PlainDate.compare(start,end) >= 0) throw Error("End date must be after the start (exclusive).");
     return { start: start.toString().replaceAll("-",""), end: end.toString().replaceAll("-","") };
   }
-  if (!c.zone || !/^(UTC|[A-Za-z_]+\/[A-Za-z0-9_+\-]+(?:\/[A-Za-z0-9_+\-]+)?)$/.test(c.zone)) throw Error("Choose a named IANA time zone, such as Europe/Tallinn.");
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(c.start) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(c.end)) throw Error("Enter complete start and end dates and times.");
+  if (!c.zone || !/^(UTC|[A-Za-z_]+\/[A-Za-z0-9_+\-]+(?:\/[A-Za-z0-9_+\-]+)?)$/.test(c.zone)) throw Error("Choose a named IANA time zone, such as Europe/Tallinn.");
   try {
     const start = Temporal.PlainDateTime.from(c.start).toZonedDateTime(c.zone,{ disambiguation: "reject" });
     const end = Temporal.PlainDateTime.from(c.end).toZonedDateTime(c.zone,{ disambiguation: "reject" });

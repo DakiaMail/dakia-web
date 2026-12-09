@@ -63,7 +63,7 @@ for (const width of [320, 390, 600, 1480]) for (const long of [false, true]) tes
     await expect(reader.getByRole("button", { name: "Compose", exact: true })).toBeHidden();
     await expect(reader.getByRole("button", { name: "Check for more messages", exact: true })).toBeHidden();
     expect((await heading.boundingBox())!.x).toBe(16);
-    expect((await reader.locator(".conversation-summary").evaluate(el => getComputedStyle(el).paddingLeft))).toBe("16px");
+    expect((await reader.locator(".conversation-summary").evaluate(el => getComputedStyle(el).paddingLeft))).toBe("12px");
     expect(await page.frameLocator('iframe[title="Message body"]').locator("body").evaluate(el => getComputedStyle(el).paddingLeft)).toBe("12px");
     const bar = reader.locator(".reader-toolbar");
     expect((await bar.boundingBox())!.y).toBeGreaterThan(760);
@@ -72,7 +72,10 @@ for (const width of [320, 390, 600, 1480]) for (const long of [false, true]) tes
     await page.keyboard.press("Escape");
     await expect(bar.getByRole("button", { name: "More actions", exact: true })).toBeFocused();
   } else {
-    await expect(reader.getByRole("button", { name: "Compose", exact: true })).toBeVisible();
+    const searchHeader = (await page.locator(".mail-search-toolbar").boundingBox())!;
+    const readerHeader = (await reader.locator(".reader-toolbar").boundingBox())!;
+    expect(readerHeader.y + readerHeader.height).toBe(searchHeader.y + searchHeader.height);
+    await expect(reader.getByRole("button", { name: "Compose", exact: true })).toHaveCount(0);
     await expect(reader.getByRole("button", { name: "Check for more messages", exact: true })).toHaveCount(0);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
@@ -126,11 +129,11 @@ for (const width of [320, 390, 600, 1480]) test(`selection actions ${width}`, as
   await checks.nth(0).check(); await checks.nth(1).check();
   const bar = page.getByRole("group", { name: "Selected message actions", exact: true });
   await expect(bar).toBeVisible();
-  const clear = page.getByRole("button", { name: width <= 600 ? "Clear selection (2 selected)" : "2 selected · Clear", exact: true }).filter({ visible: true });
+  const clear = page.getByRole("button", { name: "Clear selection (2 selected)", exact: true }).filter({ visible: true });
   await expect(clear).toBeVisible();
   if (width <= 600) {
     await page.locator(".app").evaluate(el => (el as HTMLElement).style.setProperty("--safe-bottom", "24px"));
-    await expect(page.getByRole("button", { name: "Compose", exact: true })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Compose", exact: true })).toBeVisible();
     const box = (await bar.boundingBox())!;
     expect(box.x).toBe(12); expect(box.width).toBe(width - 24);
     expect(box.y + box.height).toBe(844 - 36);
@@ -143,7 +146,7 @@ for (const width of [320, 390, 600, 1480]) test(`selection actions ${width}`, as
     }
     await screenshot(page, `selection-${width}`);
     const lastRow = page.locator(".message-row").last();
-    await lastRow.scrollIntoViewIfNeeded();
+    await page.locator(".message-list").evaluate(el => { el.scrollTop = el.scrollHeight; });
     const end = (await lastRow.boundingBox())!;
     expect(end.y + end.height).toBeLessThanOrEqual(box.y);
     await screenshot(page, `selection-end-${width}`);
@@ -154,7 +157,7 @@ for (const width of [320, 390, 600, 1480]) test(`selection actions ${width}`, as
     await screenshot(page, `selection-${width}-more`);
     await page.keyboard.press("Escape");
     await expect(bar.getByRole("button", { name: "More actions", exact: true })).toBeFocused();
-  } else expect((await bar.boundingBox())!.y).toBeLessThan(200);
+  } else expect((await bar.boundingBox())!.y).toBeGreaterThan(600);
   await clear.click();
   await expect(page.locator(".message-select input:checked")).toHaveCount(0);
   await expect(bar).toHaveCount(0);

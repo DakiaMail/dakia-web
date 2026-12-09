@@ -97,7 +97,8 @@ test("sign-out clears disk mail and notifies another open tab", async ({ page, c
     channel.onmessage = () => { document.documentElement.dataset.revoked = "true"; };
   });
   await context.route("**/auth/login", route => route.fulfill({ body: "Signed out fixture" }));
-  await page.getByRole("button", { name: "Sign out", exact: true }).focus(); await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Dakia menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out", exact: true }).focus(); await page.keyboard.press("Enter");
   await expect(page.getByText("Signed out fixture")).toBeVisible();
   expect(await countSaved(page)).toBe(0);
   await expect(other.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();

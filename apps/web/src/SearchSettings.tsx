@@ -1,7 +1,6 @@
-import { ConfirmationButton } from "@dakia/ui";
+import { Button, ConfirmationButton } from "@dakia/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Search } from "lucide-react";
 import { request } from "./api";
 
 type Mode = "automatic" | "on" | "off";
@@ -26,19 +25,19 @@ export function SearchSettings({ userId }: { userId: string }) {
   } });
   const selected = draft ?? policy.data?.mode;
   return <section className="workspace-search" aria-labelledby="workspace-search">
-    <div className="workspace-section-heading"><h2 id="workspace-search"><Search size={20} aria-hidden="true" />Search</h2></div>
+    <div className="workspace-section-heading"><h2 id="workspace-search">Search</h2></div>
     <p>Find emails by meaning, even when the words differ. Keyword search is always available.</p>
     {policy.data && <>
-      <p role="status">Search by meaning is {policy.data.enabled ? "enabled" : "off"}.</p>
+      {policy.data.can_manage && <p role="status">Search by meaning is {policy.data.enabled ? "enabled" : "off"}.</p>}
       {policy.data.can_manage ? <>
         <fieldset className="translation-mode-options" disabled={save.isPending}><legend>Search by meaning</legend>
           {options.map(option => <label key={option.value}><input type="radio" name="search-mode" value={option.value} checked={selected === option.value} onChange={() => { setDraft(option.value); save.reset(); }} /><span>{option.label}<small>{option.description}</small></span></label>)}
         </fieldset>
         <ConfirmationButton status={save.status} disabled={draft === null || draft === policy.data.mode} onClick={() => { if (draft && !save.isPending) save.mutate(draft); }}>Save search settings</ConfirmationButton>
-      </> : <p>{options.find(option => option.value === policy.data.mode)?.label}. Your administrator controls this setting.</p>}
+      </> : <p>{policy.data.mode === "automatic" ? `Automatic (currently ${policy.data.enabled ? "on" : "off"})` : options.find(option => option.value === policy.data.mode)?.label}. Your administrator controls this setting.</p>}
     </>}
     {policy.isPending && <p role="status">Loading search settings…</p>}
-    {policy.isError && <p role="alert">Could not load search settings. <button onClick={() => void policy.refetch()}>Retry</button></p>}
+    {policy.isError && <p role="alert">Could not load search settings. <Button variant="secondary" onClick={() => void policy.refetch()}>Retry</Button></p>}
     {save.isError && <p role="alert">Could not save search settings. Try again.</p>}
   </section>;
 }

@@ -49,7 +49,7 @@ for (const layout of [{width:1480,height:980,theme:"light"},{width:390,height:64
   await page.keyboard.press("Enter");
   const dialog=page.getByRole("dialog",{name:"Review calendar event"}); await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("textbox",{name:"Title",exact:true})).toBeFocused();
-  await expect(dialog.getByLabel("Time zone (IANA)")).toHaveValue("Europe/Tallinn");
+  await expect(dialog.getByLabel("Time zone")).toHaveValue("Europe/Tallinn");
   await expect(dialog.getByLabel("Start",{exact:true})).toHaveValue("2026-12-04T12:00");
   await expect(dialog.getByLabel("Meeting link")).toHaveValue("https://meet.example.invalid/fixture-room");
   await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.type("Edited fixture interview r");
@@ -65,7 +65,7 @@ for (const layout of [{width:1480,height:980,theme:"light"},{width:390,height:64
   const download=page.waitForEvent("download"); await page.keyboard.press("Enter");
   const downloaded=await download; const text=await readFile((await downloaded.path())!,"utf8");
   expect(text).toContain("DTSTART:20261204T100000Z"); expect(text).not.toMatch(/^ATTENDEE:|^ORGANIZER:|^METHOD:/m);
-  await expect(dialog.getByText(/Downloaded ICS. Import/)).toBeVisible();
+  await expect(dialog.getByText(/Calendar file downloaded/)).toBeVisible();
   await page.screenshot({path:info.outputPath("review-export.png")});
   await page.keyboard.press("Escape"); await expect(dialog).toHaveCount(0); await expect(more).toBeFocused();
   expect(state.writes).toEqual([]); expect(state.external).toEqual([]);
@@ -97,7 +97,7 @@ test("ordinary message keeps existing reading behavior and always offers manual 
   // Flush the composited portal over the sandboxed body iframe before pointer input.
   await page.getByRole("menu",{name:"Message actions",exact:true}).screenshot({path:info.outputPath("calendar-menu.png")});
   await page.getByRole("menuitem",{name:"Add to calendar"}).click();
-  await expect(page.getByRole("dialog")).toBeVisible(); await expect(page.getByText(/No complete event was detected/)).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeVisible(); await expect(page.getByText(/Enter complete start and end/)).toBeVisible();
   await expect(page.getByRole("button",{name:"Download ICS",exact:true})).toBeDisabled();
   await page.waitForTimeout(200);
   await page.screenshot({path:info.outputPath("manual-event.png")});

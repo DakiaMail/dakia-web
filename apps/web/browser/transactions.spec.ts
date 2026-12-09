@@ -25,8 +25,8 @@ for(const width of [390,1480])test(`Transactions combines both types across page
  await categories.getByRole('button',{name:'Transactions',exact:true}).click();
  await expect(categories.getByRole('button',{name:'Receipts',exact:true})).toHaveCount(0);await expect(categories.getByRole('button',{name:'Invoices',exact:true})).toHaveCount(0);
  expect(await categories.locator('button').count()).toBe(10);expect(await categories.locator('button svg[aria-hidden="true"]').count()).toBe(10);
- await page.getByRole('checkbox',{name:'Select Transaction 0',exact:true}).check();await page.getByRole('checkbox',{name:'Select all',exact:true}).check();
- await page.getByRole('button',{name:'Select all messages matching this filter',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'All 55 matching messages are selected.'})).toBeVisible();
+ await page.getByRole('checkbox',{name:'Select Transaction 0',exact:true}).check();await page.getByRole('checkbox',{name:'Select visible',exact:true}).check();
+ await page.getByRole('button',{name:'Select all matches',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'55 selected'})).toBeVisible();
  await page.getByRole('button',{name:'Mark unread',exact:true}).click();await expect.poll(()=>operations.length).toBe(55);
  expect(new Set(operations.map(o=>o.target_id)).size).toBe(55);expect(operations.some(o=>o.target_id==='order-only')).toBe(false);
  expect(queries.some(q=>q.searchParams.get('transactions')==='true'&&q.searchParams.has('continuation'))).toBe(true);

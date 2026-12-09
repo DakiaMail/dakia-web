@@ -1,0 +1,13 @@
+:root {
+  --dakia-brand: #1467b8;
+  --ui-accent-0: color-mix(in srgb, var(--dakia-brand) 7%, white);
+  --ui-accent-1: color-mix(in srgb, var(--dakia-brand) 16%, white);
+  --ui-accent-2: color-mix(in srgb, var(--dakia-brand) 30%, white);
+  --ui-accent-3: hsl(from var(--dakia-brand) h calc(s * 1.25) calc(l + (100 - l) * 0.63));
+  --ui-accent-4: color-mix(in srgb, var(--dakia-brand) 60%, white);
+  --ui-accent-5: color-mix(in srgb, var(--dakia-brand) 82%, white);
+  --ui-accent-6: var(--dakia-brand);
+  --ui-accent-7: color-mix(in srgb, var(--dakia-brand) 89%, black);
+  --ui-accent-8: color-mix(in srgb, var(--dakia-brand) 74%, black);
+  --ui-accent-9: color-mix(in srgb, var(--dakia-brand) 56%, black);
+}

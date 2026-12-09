@@ -8,7 +8,8 @@ import type {
 } from "@dakia/api-types";
 import { RichEditor } from "@dakia/mail-composer";
 import { MailReader, sanitizeMail } from "@dakia/mail-renderer";
-import { Paperclip, Send, Trash2 } from "lucide-react";
+import { Button, DropdownMenu, DropdownMenuItem } from "@dakia/ui";
+import { ChevronDown, Paperclip, Send, Trash2 } from "@dakia/ui/icons";
 import { api, ApiFailure } from "./api";
 import { Modal, ErrorNotice } from "./ui";
 import { RecipientField } from "./RecipientField";
@@ -90,11 +91,14 @@ export function Composer({
   const [extras, setExtras] = useState(
     initial.cc.length + initial.bcc.length > 0,
   );
+  const hasInitialContent = Boolean(initial.to.length || initial.cc.length || initial.bcc.length || initial.subject || initial.html || initial.text || initial.attachments.length || initial.in_reply_to || quote);
+  const [recipientError, setRecipientError] = useState<{ field: "to" | "cc" | "bcc"; message: string }>();
   const [status, setStatus] = useState(
-    initial.revision ? "Saved" : "Unsaved changes",
+    initial.revision ? "Saved" : hasInitialContent ? "Unsaved changes" : "",
   );
   const [error, setError] = useState<unknown>();
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<"send" | "attach">();
+  const busy = working !== undefined;
   const [due, setDue] = useState(() => {
     if (!initialDue) return "";
     const date = new Date(initialDue);
@@ -105,7 +109,7 @@ export function Composer({
   const fieldsRef = useRef(fields);
   fieldsRef.current = fields;
   const revision = useRef(initial.revision);
-  const version = useRef(initial.revision ? 0 : 1);
+  const version = useRef(initial.revision || !hasInitialContent ? 0 : 1);
   const saved = useRef(0);
   const flight = useRef<Promise<Draft> | null>(null);
   const mounted = useRef(true);
@@ -126,15 +130,12 @@ export function Composer({
     if (saved.current === version.current && revision.current > 0)
       return current.current;
     const v = version.current;
-    let recipients: Pick<Draft, "to" | "cc" | "bcc">;
+    const recipients: Pick<Draft, "to" | "cc" | "bcc"> = { to: [], cc: [], bcc: [] };
+    let field: keyof typeof recipients = "to";
     try {
-      recipients = {
-        to: parseRecipients(fieldsRef.current.to),
-        cc: parseRecipients(fieldsRef.current.cc),
-        bcc: parseRecipients(fieldsRef.current.bcc),
-      };
+      for (field of ["to", "cc", "bcc"] as const) recipients[field] = parseRecipients(fieldsRef.current[field]);
     } catch (e) {
-      setError(e);
+      setRecipientError({ field, message: e instanceof Error ? e.message : "Check this address" });
       setStatus("Not saved");
       throw e;
     }
@@ -207,12 +208,26 @@ export function Composer({
     return () => window.removeEventListener("beforeunload", unload);
   }, []);
   async function send() {
-    setBusy(true);
+    let recipientCount = 0;
+    for (const field of ["to", "cc", "bcc"] as const) {
+      try { recipientCount += parseRecipients(fields[field]).length; }
+      catch (e) {
+        setRecipientError({ field, message: e instanceof Error ? e.message : "Check this address" });
+        document.getElementById(`compose-${field}`)?.focus();
+        return;
+      }
+    }
+    if (!recipientCount) {
+      setRecipientError({ field: "to", message: "Add at least one recipient." });
+      document.getElementById("compose-to")?.focus();
+      return;
+    }
+    setWorking("send");
     setError(undefined);
     try {
       let snapshot = await save();
       while (saved.current !== version.current) snapshot = await save();
-      if (!snapshot.to.length) throw new Error("Add at least one recipient.");
+
       if (due && !validSendTime(due))
         throw new Error("Choose a future send time.");
       // Preserve one operation ID across an uncertain HTTP retry for this exact draft revision.
@@ -231,7 +246,7 @@ export function Composer({
     } catch (e) {
       setError(e);
     } finally {
-      setBusy(false);
+      setWorking(undefined);
     }
   }
   const sendKey = useRef<{ key: string; id: string } | undefined>(undefined);
@@ -245,7 +260,7 @@ export function Composer({
   }
   async function attach(files: FileList | null) {
     if (!files) return;
-    setBusy(true);
+    setWorking("attach");
     setError(undefined);
     try {
       let total = current.current.attachments.reduce(
@@ -262,15 +277,19 @@ export function Composer({
     } catch (e) {
       setError(e);
     } finally {
-      setBusy(false);
+      setWorking(undefined);
     }
   }
+  const senders = accounts.filter(account => account.state === "ready");
+  const sender = senders.find(account => account.id === draft.account_id);
+  const senderLocked = busy || conflict || !!flight.current || draft.attachments.length > 0;
   return (
     <Modal
       title={initial.in_reply_to ? "Reply" : "New message"}
       initialFocus={initial.to.length ? '[aria-label="Message"]' : '[aria-label="To"]'}
       onClose={close}
       wide
+      className="compose-dialog"
     >
       <div className="compose">
         <ErrorNotice error={error} />
@@ -324,46 +343,34 @@ export function Composer({
             </button>
           </div>
         )}
-        <label className="compose-field">
-          From
-          <select title="Send from"
-            value={draft.account_id}
-            disabled={
-              busy ||
-              conflict ||
-              !!flight.current ||
-              draft.attachments.length > 0
-            }
-            onChange={(e) => {
-              revision.current = 0;
-              saved.current = 0;
-              change({
-                account_id: e.target.value,
-                id: crypto.randomUUID(),
-                revision: 0,
-              });
-            }}
-          >
-            {accounts
-              .filter((a) => a.state === "ready")
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.display_name} &lt;{a.email}&gt;
-                </option>
-              ))}
-          </select>
-        </label>
+        <div className="compose-field">
+          <span className="field-name">From</span>
+          <DropdownMenu label="Send from" disabled={senderLocked} withinPortal={false}
+            trigger={<button type="button" className="sender-picker" disabled={senderLocked} aria-label={sender ? `Send from ${sender.email}` : "Send from"}>
+              <span>{sender ? `${sender.display_name} <${sender.email}>` : "Choose account"}</span><ChevronDown size={14} />
+            </button>}>
+            {senders.map(account => <DropdownMenuItem key={account.id} label={`${account.display_name} <${account.email}>`}
+              checked={account.id === draft.account_id} onClick={() => {
+                if (account.id === draft.account_id) return;
+                revision.current = 0;
+                saved.current = 0;
+                change({ account_id: account.id, id: crypto.randomUUID(), revision: 0 });
+              }} />)}
+          </DropdownMenu>
+        </div>
         {(
           ["to", ...(extras ? ["cc", "bcc"] : [])] as ("to" | "cc" | "bcc")[]
         ).map((name) => (
           <label className="compose-field" key={name}>
-            {name === "to" ? "To" : name === "cc" ? "Cc" : "Bcc"}
+            <span className="field-name">{name === "to" ? "To" : name === "cc" ? "Cc" : "Bcc"}</span>
             <RecipientField
               account={draft.account_id}
               label={name === "to" ? "To" : name === "cc" ? "Cc" : "Bcc"}
+              error={recipientError?.field === name ? recipientError.message : undefined}
               value={fields[name]}
               disabled={busy}
               onChange={(value) => {
+                setRecipientError(undefined);
                 setFields({ ...fields, [name]: value });
                 version.current++;
                 setStatus("Unsaved changes");
@@ -378,8 +385,8 @@ export function Composer({
             )}
           </label>
         ))}
-        <label className="compose-field">
-          Subject
+        <label className="compose-field subject-field">
+          <span className="field-name">Subject</span>
           <input
             aria-label="Subject"
             value={draft.subject}
@@ -445,14 +452,13 @@ export function Composer({
           ))}
         </div>
         <footer>
-          <button title={due ? "Schedule send" : "Send"}
-            className="primary"
+          <Button title={due ? "Schedule send" : "Send"}
+            variant="primary" leftSection={<Send size={14} />}
             disabled={busy || conflict}
             onClick={() => void send()}
           >
-            <Send size={16} />
-            {busy ? "Working…" : due ? "Schedule send" : "Send"}
-          </button>
+            {working === "send" ? due ? "Scheduling…" : "Sending…" : due ? "Schedule send" : "Send"}
+          </Button>
           <label className="file-button" title="Attach files">
             <Paperclip size={18} />
             <span className="sr-only">Attach files</span>
@@ -469,9 +475,9 @@ export function Composer({
           </label>
           <SendLater value={due} disabled={busy || conflict} onChange={setDue} />
           <span role="status" className="save-status">
-            {status}
+            {working === "attach" ? "Attaching files…" : status === "Saved" ? "Draft saved" : status}
           </span>
-          {status === "Not saved" && !conflict && (
+          {status === "Not saved" && !recipientError && !conflict && (
             <button title="Retry save" onClick={() => void save().catch(() => {})}>
               Retry save
             </button>

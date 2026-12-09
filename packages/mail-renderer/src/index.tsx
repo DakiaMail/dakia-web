@@ -1,3 +1,5 @@
+import brandStyles from "../../ui/src/brand.css?raw";
+import readerFont from "@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2?url";
 import DOMPurify from "dompurify";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { imageSource, inertImage, sanitizeCss, type ImageMap } from "./css";
@@ -109,24 +111,35 @@ function attrs(node: Element): string {
 }
 export function mailDocument(html: string, dark = false, images?: Record<string,string>, sizing?: string, plainText = false): string {
   if (sizing && !/^[a-f0-9-]{36}$/i.test(sizing)) throw new Error("Invalid reader channel");
-  // Sender HTML is an independent document, not app UI. Mixing dark defaults
-  // with retained light sender backgrounds makes inherited text/links unreadable.
-  // Keep its light baseline and inline sender colors; only plain text follows UI.
-  dark = dark && plainText;
   const document = sanitizedDocument(html, images);
+  // Only theme prose whose foreground and background Dakia can control together.
+  const prose = plainText || !document.querySelector("style, [style], [color], [bgcolor], [background], table, img, font, mark");
+  const night = dark && prose;
+  const paper = prose ? (night ? "#202126" : "#FAFAF9") : "#FFFFFF";
+  const ink = prose ? (night ? "#D7D8DC" : "#393B40") : "#20232B";
   const senderStyles = [...document.head.querySelectorAll("style")].map(node => node.outerHTML).join("");
   return `<!doctype html><html${attrs(document.documentElement)}><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${sizing ? `'nonce-${sizing}'` : "'none'"}; style-src 'unsafe-inline'; img-src ${images || sizing ? "data:" : "'none'"}; font-src 'none'; base-uri 'none'; form-action 'none'">
   <style data-dakia-defaults>
-  :root{color-scheme:${dark ? "dark" : "light"};background:${dark ? "#202126" : "#FFFFFF"}}
-  body{font:16px/${plainText ? "1.7" : "normal"} Arial,sans-serif;color:${dark ? "#F1F2F4" : "#20232B"};margin:0;padding:8px 12px;overflow-wrap:anywhere}
-  a{color:${plainText ? (dark ? "#A3A6FF" : "#585CC4") : "inherit"}}
+  ${prose ? brandStyles : ""}
+  :root{color-scheme:${night ? "dark" : "light"};background:${paper}}
+  body{font:16px/${prose ? '1.6 "IBM Plex Sans Variable","IBM Plex Sans",system-ui,sans-serif' : "normal Arial,sans-serif"};color:${ink};margin:0;padding:8px 12px;overflow-wrap:anywhere}
+  a{color:${prose ? (night ? "var(--ui-accent-3)" : "var(--ui-accent-7)") : "inherit"}}
   @media(min-width:601px){body{padding:8px 2px}}
+  ${prose ? `body > p:first-child{margin-block-start:0}
+  @media(prefers-contrast:more){body{color:${night ? "#F8F8FA" : "#151619"}}}` : ""}
   pre{white-space:pre-wrap;overflow-wrap:anywhere}
   </style>${senderStyles}</head><body${attrs(document.body)}>${document.body.innerHTML}${sizing ? `<script nonce="${sizing}">(() => {
     const report = () => parent.postMessage({kind:'dakia-mail-height',channel:'${sizing}',height:Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight)),width:Math.max(document.body.scrollWidth,document.documentElement.scrollWidth),viewport:innerWidth,viewportHeight:innerHeight}, '*');
     addEventListener('message', event => {
-      if (event.source !== parent || event.data?.kind !== 'dakia-mail-update' || event.data.channel !== '${sizing}' || typeof event.data.source !== 'string') return;
+      if (event.source !== parent || event.data?.channel !== '${sizing}') return;
+      if (event.data.kind === 'dakia-reader-font' && event.data.bytes instanceof ArrayBuffer) {
+        const face = new FontFace('IBM Plex Sans Variable', event.data.bytes, {weight:'100 700'});
+        document.fonts.add(face);
+        face.load().then(report, () => {});
+        return;
+      }
+      if (event.data.kind !== 'dakia-mail-update' || typeof event.data.source !== 'string') return;
       const next = new DOMParser().parseFromString(event.data.source, 'text/html');
       next.querySelectorAll('script').forEach(node => node.remove());
       document.head.querySelectorAll('style').forEach(node => node.remove());
@@ -142,6 +155,14 @@ export function mailDocument(html: string, dark = false, images?: Record<string,
     new ResizeObserver(report).observe(document.body);
     document.addEventListener('load', report, true); addEventListener('resize', report); report();
   })();</script>` : ""}</body></html>`;
+}
+// The sandbox cannot fetch fonts. Pass the app-owned face through the existing frame channel.
+let readerFontBytes: Promise<ArrayBuffer> | undefined;
+function loadReaderFont() {
+  return readerFontBytes ??= fetch(readerFont).then(response => {
+    if (!response.ok) throw new Error("Reader font unavailable");
+    return response.arrayBuffer();
+  }).catch(error => { readerFontBytes = undefined; throw error; });
 }
 export function MailReader({
   html,
@@ -241,7 +262,11 @@ export function MailReader({
           sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
           referrerPolicy="no-referrer"
           srcDoc={initialSource.current}
-          onLoad={() => { loaded.current = true; updateFrame(); }}
+          onLoad={() => {
+            loaded.current = true;
+            updateFrame();
+            void loadReaderFont().then(bytes => frame.current?.contentWindow?.postMessage({ kind: "dakia-reader-font", channel, bytes }, "*"), () => {});
+          }}
         />
       </div>
     </>

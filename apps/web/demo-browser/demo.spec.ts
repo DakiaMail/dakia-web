@@ -16,7 +16,7 @@ test("keyboard compose, send, persistence, reset, and isolated visitors without 
   const origin = new URL(baseURL!).origin;
   page.on("request", req => { if (/\/api\/|\/auth\//.test(req.url()) || !req.url().startsWith(origin)) requests.push(req.url()); });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Messages", exact: true })).toBeVisible();
   await expect(page.getByText("Demo. No real mail is sent.", { exact: true })).toHaveCount(0);
   await tabTo(page, "Compose"); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "New message" });
@@ -48,7 +48,7 @@ test("keyboard compose, send, persistence, reset, and isolated visitors without 
   await expect(otherPage.getByRole("button", { name: /A note from the keyboard/ })).toHaveCount(0);
   await other.close();
   await page.goto("/?reset=1");
-  await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Messages", exact: true })).toBeVisible();
   expect(page.url()).not.toContain("reset=");
   await page.getByRole("navigation", { name: "Mailboxes" }).getByRole("button", { name: "Sent", exact: true }).click();
   await expect(page.getByRole("button", { name: /A note from the keyboard/ })).toHaveCount(0);
@@ -85,8 +85,8 @@ test("local search, reading, download, translation, unsubscribe, and blocked ext
 
 test("keyboard workspace settings persist and notifications never request permission", async ({ page }) => {
   await page.goto("/");
-  await tabTo(page, "Manage workspace"); await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Workspace", exact: true })).toBeVisible();
+  await tabTo(page, "Settings"); await page.keyboard.press("Enter");
+  await expect(page.getByRole("main", { name: "Settings", exact: true })).toBeVisible();
   await tabTo(page, "Mailbox settings"); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Mailbox settings: Work" });
   await expect(dialog).toBeVisible();
@@ -96,7 +96,7 @@ test("keyboard workspace settings persist and notifications never request permis
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mailbox settings", exact: true }).first()).toBeFocused();
   await page.reload();
-  await tabTo(page, "Manage workspace"); await page.keyboard.press("Enter");
+  await tabTo(page, "Settings"); await page.keyboard.press("Enter");
   await tabTo(page, "Mailbox settings"); await page.keyboard.press("Enter");
   await expect(page.getByRole("combobox", { name: "Archive folder" })).toHaveValue("Projects");
   await page.keyboard.press("Escape");
@@ -112,7 +112,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize(viewport); await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       await page.addInitScript(theme => localStorage.setItem("dakia-theme", theme), theme);
       await page.goto("/");
-      await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Messages", exact: true })).toBeVisible();
       await expect(page.locator("body")).not.toContainText("Sent in demo");
       await page.screenshot({ path: `artifacts/demo/inbox-${theme}-${viewport.width}.png`, fullPage: true, animations: "disabled" });
       await page.keyboard.press("c");

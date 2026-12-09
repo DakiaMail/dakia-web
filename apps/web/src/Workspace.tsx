@@ -1,4 +1,6 @@
-import { ArrowLeft, Keyboard, Plus, Settings2, Shield } from "lucide-react";
+import "./settings.css";
+import { Button, IconButton } from "@dakia/ui";
+import { Menu, Plus, Settings, Trash2 } from "@dakia/ui/icons";
 import type { Account } from "@dakia/api-types";
 import { useEffect, useRef, useState } from "react";
 import { SearchSettings } from "./SearchSettings";
@@ -11,7 +13,7 @@ import { NotificationSettings } from "./NotificationSettings";
 import { MailLinkSettings } from "./MailLinkSettings";
 import { InstallApp } from "./InstallApp";
 
-export function Workspace({ updatesFocus = 0, userId, accounts, onBack, onConnect, onSettings, onRemove, onReconnect, alwaysLoadImages, onImagePrivacyChange, blockHiddenImages, onHiddenImagesChange, keyboardHints, onKeyboardHintsChange, keyboardShortcuts, onKeyboardShortcutsChange, onShortcutHelp }: {
+export function Workspace({ updatesFocus = 0, userId, accounts, onOpenNavigation, onConnect, onSettings, onRemove, onReconnect, alwaysLoadImages, onImagePrivacyChange, blockHiddenImages, onHiddenImagesChange, keyboardHints, onKeyboardHintsChange, keyboardShortcuts, onKeyboardShortcutsChange, onShortcutHelp }: {
   updatesFocus?: number;
   userId?: string;
   keyboardHints: boolean;
@@ -20,7 +22,7 @@ export function Workspace({ updatesFocus = 0, userId, accounts, onBack, onConnec
   onKeyboardShortcutsChange: (enabled: boolean) => void;
   onShortcutHelp: () => void;
   accounts: Account[];
-  onBack: () => void;
+  onOpenNavigation: () => void;
   onConnect: () => void;
   onSettings: (account: Account) => void;
   onRemove: (account: Account) => void;
@@ -34,44 +36,40 @@ export function Workspace({ updatesFocus = 0, userId, accounts, onBack, onConnec
   const [privacyError, setPrivacyError] = useState("");
   const [keyboardError, setKeyboardError] = useState("");
   useEffect(() => { if (!updatesFocus) heading.current?.focus(); }, [updatesFocus]);
-  return <main className="workspace-page" aria-label="Workspace management">
-    <header className="workspace-header"><button title="Back to mail" onClick={onBack}><ArrowLeft size={18} />Back to mail</button></header>
+  return <main className="workspace-page" aria-label="Settings">
     <div className="workspace-content">
-      <h1 ref={heading} tabIndex={-1}>Workspace</h1>
-      <ReleaseSettings userId={userId} focusRequest={updatesFocus} />
       <section aria-labelledby="workspace-accounts">
-        <div className="workspace-section-heading"><h2 id="workspace-accounts">Email accounts</h2><button title="Connect account" className="primary" onClick={onConnect}><Plus size={16} />Connect account</button></div>
+        <div className="workspace-section-heading"><div className="settings-title"><IconButton className="settings-navigation" label="Open navigation" onClick={onOpenNavigation}><Menu size={16} /></IconButton><h2 id="workspace-accounts" ref={heading} tabIndex={-1}>Email accounts</h2></div><Button variant="primary" title="Connect account" onClick={onConnect}><Plus size={16} />Connect account</Button></div>
         <div className="workspace-accounts">
           {accounts.map((account) => <article className="workspace-account" key={account.id} aria-label={account.display_name || account.email}>
-            <h3>{account.display_name || account.email}</h3>
-            {account.display_name && account.display_name.toLowerCase() !== account.email.toLowerCase() && <p>{account.email}</p>}
-            <div className="workspace-account-actions"><button title="Mailbox settings" onClick={() => onSettings(account)}><Settings2 size={16} />Mailbox settings</button>{account.state !== "ready" && <button title="Reconnect" onClick={() => onReconnect(account)}>Reconnect</button>}<button title="Remove account" className="remove-account-link" onClick={() => onRemove(account)}>Remove account</button></div>
+            <div className="settings-account-details"><h3>{account.display_name || account.email}</h3><p>{account.display_name && account.display_name.toLowerCase() !== account.email.toLowerCase() && `${account.email} · `}{account.state === "ready" ? "Connected" : "Needs attention"}</p></div>
+            <div className="workspace-account-actions"><IconButton variant="secondary" label="Mailbox settings" onClick={() => onSettings(account)}><Settings size={14} /></IconButton>{account.state !== "ready" && <Button variant="secondary" title="Reconnect" onClick={() => onReconnect(account)}>Reconnect</Button>}<IconButton label="Remove account" onClick={() => onRemove(account)}><Trash2 size={14} /></IconButton></div>
           </article>)}
           {!accounts.length && <p className="workspace-intro">Connect an email account to get started.</p>}
         </div>
       </section>
       <section className="workspace-notifications" aria-labelledby="workspace-privacy">
-        <span className="workspace-account-icon"><Shield size={20} /></span><div><h2 id="workspace-privacy">Email privacy</h2><p>Recent mail is saved on this browser for faster opening. Signing out clears saved mail.</p><label className="privacy-toggle"><input type="checkbox" checked={!alwaysLoadImages} onChange={(event) => { try { onImagePrivacyChange(!event.target.checked); setPrivacyError(""); } catch { setPrivacyError("Could not save this preference. Check browser storage permissions."); } }} />Block external images by default</label><p>Off by default. Loading external images can tell senders when you open mail. Turn on to load images only when you choose.</p><label className="privacy-toggle"><input type="checkbox" checked={blockHiddenImages} onChange={(event) => { try { onHiddenImagesChange(event.target.checked); setPrivacyError(""); } catch { setPrivacyError("Could not save this preference. Check browser storage permissions."); } }} />Block hidden images and tracking pixels</label><p>Some email images may be hidden too.</p>{privacyError && <p role="alert">{privacyError}</p>}</div>
+        <div><h2 id="workspace-privacy">Email privacy</h2><p>Recent mail is saved on this browser for faster opening. Signing out clears saved mail.</p><label className="privacy-toggle"><input type="checkbox" checked={!alwaysLoadImages} onChange={(event) => { try { onImagePrivacyChange(!event.target.checked); setPrivacyError(""); } catch { setPrivacyError("Could not save this preference. Check browser storage permissions."); } }} />Block external images by default</label><p>Off by default. Loading external images can tell senders when you open mail. Turn on to load images only when you choose.</p><label className="privacy-toggle"><input type="checkbox" checked={blockHiddenImages} onChange={(event) => { try { onHiddenImagesChange(event.target.checked); setPrivacyError(""); } catch { setPrivacyError("Could not save this preference. Check browser storage permissions."); } }} />Block hidden images and tracking pixels</label><p>Some email images may be hidden too.</p>{privacyError && <p role="alert">{privacyError}</p>}</div>
       </section>
-      {userId && <AgentConnections key={userId} userId={userId} />}
       <BlockedSenders accounts={accounts} />
-      {userId && <Invitations key={userId} userId={userId} />}
+      <NotificationSettings key={userId} />
       <section className="workspace-notifications workspace-keyboard" aria-labelledby="workspace-keyboard">
-        <span className="workspace-account-icon"><Keyboard size={20} /></span>
         <div><h2 id="workspace-keyboard">Keyboard</h2>
           <div className="keyboard-settings-options">
             <label className="privacy-toggle"><input type="checkbox" aria-label="Enable mail keyboard shortcuts" aria-describedby="keyboard-shortcuts-note" checked={keyboardShortcuts} onChange={event => { try { onKeyboardShortcutsChange(event.target.checked); setKeyboardError(""); } catch { setKeyboardError("Could not save this preference. Check browser storage permissions."); } }} /><span>Enable mail keyboard shortcuts<small id="keyboard-shortcuts-note">Tab and Enter always work.</small></span></label>
             <label className="privacy-toggle"><input type="checkbox" aria-label="Show extra keyboard hints" aria-describedby="keyboard-hints-note" checked={keyboardHints} onChange={event => { try { onKeyboardHintsChange(event.target.checked); setKeyboardError(""); } catch { setKeyboardError("Could not save this preference. Check browser storage permissions."); } }} /><span>Show extra keyboard hints<small id="keyboard-hints-note">Show keys beside actions and below the inbox.</small></span></label>
           </div>
-          <button title="Keyboard shortcuts" onClick={onShortcutHelp}>Keyboard shortcuts</button>
+          <Button variant="secondary" title="Keyboard shortcuts" onClick={onShortcutHelp}>Keyboard shortcuts</Button>
           {keyboardError && <p role="alert">{keyboardError}</p>}
         </div>
       </section>
       {userId && <SearchSettings userId={userId} />}
       {userId && <TranslationSettings userId={userId} />}
-      <InstallApp />
       <MailLinkSettings />
-      <NotificationSettings key={userId} />
+      <InstallApp />
+      {userId && <AgentConnections key={userId} userId={userId} />}
+      {userId && <Invitations key={userId} userId={userId} />}
+      <ReleaseSettings userId={userId} focusRequest={updatesFocus} />
     </div>
   </main>;
 }

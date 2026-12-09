@@ -54,7 +54,7 @@ test("real browser engine, verified saved packs, reload, original toggle and dev
   expect(hostJobs).toEqual([]);
   const denied=await page.request.post(`/api/accounts/${message.account_id}/messages/${message.id}/translation?language=et`,{headers:{Origin:origin,"X-CSRF-Token":"translation-csrf"}});
   expect(denied.status()).toBe(403);
-  await keyboardActivate(page,'button[aria-label="Manage workspace"]');
+  await keyboardActivate(page,'button[aria-label="Settings"]');
   await expect(page.getByRole("button",{name:"Remove Estonian language"})).toBeVisible();
   await keyboardActivate(page,'button[aria-label="Remove Estonian language"]');
   await expect(page.getByText("Language removed from this browser.")).toBeVisible();
@@ -71,7 +71,7 @@ test("administrator keyboard settings persist and focus in narrow/dark UI", asyn
   // Narrow navigation is a separate keyboard surface.
   const nav = page.getByRole("button",{name:"Open navigation",exact:true});
   await keyboardActivate(page,'button[aria-label="Open navigation"]');
-  await keyboardActivate(page,'button[aria-label="Manage workspace"]');
+  await keyboardActivate(page,'button[aria-label="Settings"]');
   await expect(page.getByRole("heading",{name:"Translation",exact:true})).toBeVisible();
   const local=page.getByRole("radio",{name:"On devices Translate on each person’s device. No host translation.",exact:true});
   await local.focus(); await page.keyboard.press("Space");
@@ -79,7 +79,7 @@ test("administrator keyboard settings persist and focus in narrow/dark UI", asyn
   await expect(page.getByText("Translation settings saved.",{exact:true})).toBeVisible();
   await page.goto("/");
   await keyboardActivate(page,'button[aria-label="Open navigation"]');
-  await keyboardActivate(page,'button[aria-label="Manage workspace"]');
+  await keyboardActivate(page,'button[aria-label="Settings"]');
   await expect(page.getByRole("radio",{name:/^On devices Translate on/})).toBeChecked();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
 });

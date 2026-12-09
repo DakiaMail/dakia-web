@@ -86,12 +86,12 @@ test("older-mail review combines local results and refreshes after a partial rej
   const move = review.getByRole("button", { name: "Move 2 emails to Trash", exact: true });
   await expect(move).toBeFocused(); await page.keyboard.press("Enter");
   await expect(review.getByText("Personal: An earlier move is unresolved. Review available emails again.")).toBeVisible();
-  await expect(review.getByText("1 pending · 0 moved · 0 failed")).toBeVisible();
+  await expect(review.getByText("1 left to move")).toBeVisible();
   await page.keyboard.press("Tab"); await page.keyboard.press("Tab"); await page.keyboard.press("Enter");
   await expect(review.getByRole("heading", { name: "Older emails", exact: true })).toBeFocused();
   await expect(review.getByText("1 synced email available to move")).toBeVisible();
   await review.getByRole("button", { name: "Move 1 email to Trash", exact: true }).press("Enter");
-  await expect(review.getByText("1 pending · 0 moved · 0 failed")).toBeVisible();
+  await expect(review.getByText("1 left to move")).toBeVisible();
   expect(state.requests).toHaveLength(3);
   expect(state.requests.filter(row => row.account === "work").map(row => row.request.targets.map(t => t.id))).toEqual([["m0"]]);
   expect(state.requests.filter(row => row.account === "personal").map(row => row.request.targets.map(t => t.id))).toEqual([["personal-match"], ["personal-match"]]);
@@ -108,7 +108,7 @@ test("a previous completed cleanup does not prevent cleaning up newer emails", a
   const dialog = page.getByRole("dialog"); await dialog.getByRole("button", { name: "Block sender", exact: true }).click();
   await dialog.getByRole("button", { name: "Review older emails", exact: true }).click();
   await dialog.getByRole("button", { name: "Move 2 emails to Trash", exact: true }).click();
-  await expect(dialog.getByText("2 pending · 0 moved · 0 failed")).toBeVisible();
+  await expect(dialog.getByText("2 left to move")).toBeVisible();
   expect(state.requests.find(row => row.account === "work")!.request.targets.map(row => row.id)).toEqual(["m0"]);
 });
 

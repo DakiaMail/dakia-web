@@ -1,5 +1,6 @@
 //! Public-client OAuth authorization-code flow, S256 PKCE and resource-bound rotating grants.
 use super::*;
+use crate::UI_TOKENS;
 use axum::{
     extract::{ConnectInfo, Form, OriginalUri},
     response::Html,
@@ -159,7 +160,8 @@ async fn browser_identity(app: &App, headers: &HeaderMap) -> Result<Identity> {
         .ok_or(ApiFailure(StatusCode::UNAUTHORIZED, "login_required"))?;
     identity(app, &hash(&token)).await
 }
-const CONSENT_TOKENS: &str = include_str!("../../../../packages/ui/src/tokens.css");
+const THEME_SCRIPT: &str = include_str!("../../../../apps/web/public/dakia-theme.js");
+const SELECT_STYLE: &str = include_str!("../../../../packages/ui/src/select.css");
 const CONSENT_STYLE: &str = include_str!("consent.css");
 
 pub(crate) async fn authorize(
@@ -239,7 +241,7 @@ pub(crate) async fn authorize(
     };
     // Chromium checks the registered callback origin as well as the form's initial destination.
     let nonce = random();
-    let csp = format!("default-src 'none'; img-src 'self'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; form-action 'self' {callback_origin}; frame-ancestors 'none'; base-uri 'none'");
+    let csp = format!("default-src 'none'; img-src 'self'; font-src 'self'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; form-action 'self' {callback_origin}; frame-ancestors 'none'; base-uri 'none'");
     Ok((
         [
             (header::CONTENT_SECURITY_POLICY, csp.as_str()),
@@ -250,11 +252,8 @@ pub(crate) async fn authorize(
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Connect to Dakia</title><link rel="icon" href="/dakia-icon-192.png" type="image/png">
 <script nonce="{nonce}">
-let theme;
-try {{ theme = localStorage.getItem("dakia-theme"); }} catch {{}}
-document.documentElement.dataset.theme = theme === "dark"
-    || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
-</script><style nonce="{nonce}">{CONSENT_TOKENS}{CONSENT_STYLE}</style></head>
+{THEME_SCRIPT}
+</script><style nonce="{nonce}">{UI_TOKENS}{CONSENT_STYLE}{SELECT_STYLE}</style></head>
 <body><main><img src="/dakia-icon-192.png" alt="" width="44" height="44"><h1>Connect to Dakia</h1>{body}</main></body></html>"#,
         )),
     )

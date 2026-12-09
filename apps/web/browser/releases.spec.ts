@@ -33,10 +33,10 @@ test('owner can inspect and dismiss with only the keyboard; persistence and newe
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Upgrade instructions' })).toBeFocused();
   await tabTo(page, 'Dismiss release v0.2.0'); await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Manage workspace' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
   await expect(page.getByRole('complementary', { name: 'Dakia release' })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Manage workspace' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Dakia release' })).toHaveCount(0);
   change('v0.3.0'); await page.reload();
   await expect(page.getByRole('button', { name: 'Dismiss release v0.3.0' })).toBeVisible();
@@ -49,7 +49,8 @@ for (const theme of ['light', 'dark'] as const) {
       // Use the same persisted theme setting as the app.
       if (theme === 'dark') {
         if (viewport.width < 600) await page.getByRole('button', { name: 'Open navigation' }).click();
-        await page.getByRole('button', { name: 'Dark theme', exact: true }).click();
+        await page.getByRole("button", { name: "Dakia menu" }).click();
+        await page.getByRole('menuitem', { name: 'Dark theme', exact: true }).click();
       } else if (viewport.width < 600) await page.getByRole('button', { name: 'Open navigation' }).click();
       const notice = page.getByRole('complementary', { name: 'Dakia release' });
       await expect(notice).toBeVisible();
@@ -67,8 +68,8 @@ for (const theme of ['light', 'dark'] as const) {
 }
 test('invited users have no release controls', async ({ page }) => {
   await fixture(page, false);
-  await page.getByRole('button', { name: 'Manage workspace' }).click();
-  await expect(page.getByRole('heading', { name: 'Workspace', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Email accounts', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Updates', exact: true })).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Dakia release' })).toHaveCount(0);
 });

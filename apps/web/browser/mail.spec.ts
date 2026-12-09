@@ -255,11 +255,11 @@ test("legacy image blocking is preserved, manual load remains, and preference pe
   await page.getByRole("button", { name: "Load images", exact: true }).click();
   await expect(page.frameLocator('iframe[title="Message body"]').locator("img")).toHaveAttribute("src", /^data:image\/png/);
   expect(imageRequests).toBe(2);
-  await page.getByRole("button", { name: "Manage workspace" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   const preference = page.getByRole("checkbox", { name: "Block external images by default" });
   await expect(preference).toBeChecked();
   await preference.uncheck();
-  await page.getByRole("button", { name: "Back to mail" }).click();
+  await page.goBack();
   await page.getByRole("button", { name: /Daniel Brooks.*Lunch/ }).click();
   await expect.poll(() => imageRequests).toBe(4);
   await page.reload();
@@ -269,7 +269,7 @@ test("legacy image blocking is preserved, manual load remains, and preference pe
   await expect.poll(() => imageRequests).toBe(6);
   await maya();
   await expect.poll(() => imageRequests).toBe(8);
-  await page.getByRole("button", { name: "Manage workspace" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await expect(preference).not.toBeChecked();
   await preference.check();
   await page.reload();
@@ -287,11 +287,12 @@ test("workspace management consolidates accounts, settings and notification cont
   await fixture(page);
   await page.goto("/");
   await page.getByRole("navigation", { name: "Accounts" }).getByRole("button", { name: /Work/ }).click();
+  await expect(page.locator(".sidebar").getByRole("button", { name: "Connect account", exact: true })).toHaveCount(0);
   await expect(page.locator(".sidebar").getByRole("button", { name: "Mailbox settings" })).toHaveCount(0);
   await expect(page.locator(".sidebar").getByRole("button", { name: "Remove account" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Manage workspace" }).click();
-  const workspace = page.getByRole("main", { name: "Workspace management" });
-  await expect(workspace.getByRole("heading", { name: "Workspace", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  const workspace = page.getByRole("main", { name: "Settings" });
+  await expect(workspace.getByRole("heading", { name: "Email accounts", exact: true })).toBeVisible();
   await expect(workspace.getByRole("article")).toHaveCount(2);
   for (const mobile of [false, true]) {
     await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1480, height: 980 });
@@ -307,26 +308,27 @@ test("workspace management consolidates accounts, settings and notification cont
   await workspace.getByRole("button", { name: "Connect account" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await workspace.getByRole("button", { name: "Back to mail" }).click();
+  await page.goBack();
   await expect(page.locator('nav[aria-label="Accounts"] button.selected')).toContainText("Work");
   await expect(page.getByRole("tab", { name: "Personal" })).toBeVisible();
 });
-test("mobile compact toolbar, FAB and real touch pull refresh have bounded requests", async ({ page, context }) => {
+test("mobile compact toolbar, compose and real touch pull refresh have bounded requests", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await fixture(page);
   let searches = 0;
   page.on("request", (request) => { const url = new URL(request.url()); if (url.pathname === "/api/search" && !url.searchParams.has("attention")) searches++; });
   await page.goto("/");
   await expect(page.getByRole("tab", { name: "Personal" })).toBeVisible();
-  await expect(page.locator(".header-refresh")).toBeVisible();
+  await expect(page.locator(".mail-search-toolbar .header-refresh")).toHaveCount(0);
   await expect(page.getByLabel("Loaded messages", { exact: true })).toBeHidden();
   const menu = await page.getByRole("button", { name: "Open navigation" }).boundingBox();
   const tabs = await page.getByRole("tablist", { name: "Inbox view" }).boundingBox();
   expect(tabs!.y).toBeGreaterThan(menu!.y + menu!.height);
   expect(tabs!.x + tabs!.width).toBeLessThanOrEqual(390);
-  const fab = page.locator(".list-compose");
-  const box = await fab.boundingBox();
-  expect(box!.y).toBeGreaterThan(700);
+  const compose = page.locator(".list-compose");
+  const box = await compose.boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(tabs!.y);
+  await expect(compose).toHaveCSS("border-radius", await compose.evaluate(el => getComputedStyle(el).getPropertyValue("--ui-icon-button-radius").trim()));
   for (const theme of ["light", "dark"]) {
     await page.evaluate((theme) => document.documentElement.setAttribute("data-theme", theme), theme);
     await page.screenshot({ path: `artifacts/inbox-compact-mobile-${theme}.png`, fullPage: true, animations: "disabled" });
@@ -354,9 +356,9 @@ test("mobile compact toolbar, FAB and real touch pull refresh have bounded reque
   await page.waitForTimeout(100);
   expect(searches).toBe(before + 1);
   await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.locator(".sidebar-refresh").click();
+  await page.locator(".sidebar .header-refresh").click();
   await expect.poll(() => searches).toBe(before + 2);
-  await fab.click();
+  await compose.click();
   await expect(page.getByRole("dialog", { name: "New message" })).toBeVisible();
 });
 test("automatic setup discovers without credentials and permits edits before connecting", async ({ page }) => {
@@ -374,6 +376,7 @@ test("automatic setup discovers without credentials and permits edits before con
   });
   await page.route("**/probe", (route) => route.fulfill({ json: accounts[0] }));
   await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Connect account", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Account name", { exact: true }).fill("Personal");
@@ -405,10 +408,11 @@ test("unknown provider and discovery failures expose secure manual fallback", as
   await fixture(page);
   await page.route("**/api/accounts/discover", (route) => route.fulfill({ json: null }));
   await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Connect account", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email", { exact: true }).fill("alex@unknown.example.org");
-  await expect(dialog.getByText("Enter your email provider’s server settings.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Enter server settings" }).click();
   await expect(dialog.locator('[name="imap_host"]')).toBeVisible();
   await expect(dialog.locator('[name="imap_port"]')).toHaveValue("993");
   await expect(dialog.locator('[name="smtp_tls"]')).toHaveValue("implicit");
@@ -417,7 +421,7 @@ test("unknown provider and discovery failures expose secure manual fallback", as
   await expect(dialog.locator('[name="imap_host"]')).toHaveValue("manual.example.org");
   await page.route("**/api/accounts/discover", (route) => route.abort("failed"));
   await dialog.getByLabel("Email", { exact: true }).fill("alex@failure.example.org");
-  await expect(dialog.getByText("Enter your email provider’s server settings.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Enter server settings" }).click();
   await expect(dialog.locator('[name="imap_host"]')).toHaveValue("");
 });
 test("stale discovery cannot replace a newer email or manual override", async ({ page }) => {
@@ -428,6 +432,7 @@ test("stale discovery cannot replace a newer email or manual override", async ({
     await route.fulfill({ json: discovered }).catch(() => {});
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Connect account", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email", { exact: true }).fill("old@example.org");
@@ -476,7 +481,7 @@ test("account removal requires exact confirmation and preserves the other accoun
   });
   await page.goto("/");
   await page.getByRole("navigation", { name: "Accounts", exact: true }).getByRole("button", { name: /Work/ }).click();
-  await page.getByRole("button", { name: "Manage workspace" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("article", { name: "Work", exact: true }).getByRole("button", { name: "Remove account", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Your email account and mail at the provider will not be deleted.");
@@ -514,7 +519,7 @@ test("account removal keeps the dialog and account on unresolved delivery", asyn
   await page.route("**/api/accounts/work", (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ code: "account_has_pending_actions", message: "account has pending actions" }) }));
   await page.goto("/");
   await page.getByRole("navigation", { name: "Accounts", exact: true }).getByRole("button", { name: /Work/ }).click();
-  await page.getByRole("button", { name: "Manage workspace" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("article", { name: "Work", exact: true }).getByRole("button", { name: "Remove account", exact: true }).click();
   await page.getByRole("dialog").getByLabel(`Type ${accounts[0].email} to confirm`).fill(accounts[0].email);
   await page.getByRole("button", { name: "Remove from Dakia" }).click();
@@ -549,7 +554,8 @@ test("desktop light, dark and composer screenshots", async ({ page }) => {
     path: "artifacts/chrome-desktop-light.png",
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Dark theme", exact: true }).click();
+  await page.getByRole("button", { name: "Dakia menu" }).click();
+  await page.getByRole("menuitem", { name: "Dark theme", exact: true }).click();
   await page.screenshot({
     path: "artifacts/chrome-desktop-dark.png",
     fullPage: true,
@@ -569,8 +575,11 @@ test("mailbox settings map discovered folders and require explicit Gmail exposur
   await fixture(page);
   await page.goto("/");
   for (const theme of ["light", "dark"]) {
-    if (theme === "dark") await page.getByRole("button", { name: "Dark theme", exact: true }).click();
-    if (theme === "light") await page.getByRole("button", { name: "Manage workspace" }).click();
+    if (theme === "dark") {
+      await page.getByRole("button", { name: "Dakia menu" }).click();
+      await page.getByRole("menuitem", { name: "Dark theme", exact: true }).click();
+    }
+    if (theme === "light") await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("article", { name: "Personal", exact: true }).getByRole("button", { name: "Mailbox settings", exact: true }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.getByRole("combobox", { name: "Sent folder", exact: true }).selectOption("Sent");
@@ -579,6 +588,7 @@ test("mailbox settings map discovered folders and require explicit Gmail exposur
     const exposure = page.getByRole("checkbox");
     await expect(exposure).not.toBeChecked();
     await exposure.check();
+    await page.getByText("Storage", { exact: true }).click();
     await page.getByLabel("Older message cache (MiB)", { exact: true }).fill("512");
     await expect(page.getByRole("dialog")).toHaveCSS("opacity", "1");
     await page.screenshot({ path: `artifacts/mailbox-settings-${theme}.png`, fullPage: true, animations: "disabled" });
@@ -590,6 +600,43 @@ test("mailbox settings map discovered folders and require explicit Gmail exposur
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
 });
+for (const field of ["Cc", "Bcc"] as const) {
+  test(`compose submits with only a ${field} recipient`, async ({ page }) => {
+    const state = await fixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Compose", exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: "New message" });
+    await dialog.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("Add at least one recipient.");
+    await expect(dialog.getByRole("textbox", { name: "To", exact: true })).toBeFocused();
+    expect(state.drafts.size).toBe(0);
+    await dialog.getByRole("button", { name: "Cc / Bcc" }).click();
+    await dialog.getByRole("textbox", { name: field, exact: true }).fill("review@example.invalid");
+    await dialog.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.submissions).toHaveLength(1);
+    const draft = [...state.drafts.values()][0];
+    expect(draft.to).toEqual([]);
+    expect(draft[field === "Cc" ? "cc" : "bcc"][0].email).toBe("review@example.invalid");
+  });
+}
+test("sender menu keeps keyboard focus inside Compose", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New message" });
+  const trigger = dialog.getByRole("button", { name: /^Send from/ });
+  await trigger.press("ArrowDown");
+  const other = dialog.getByRole("menuitemradio", { checked: false }).first();
+  const label = await other.textContent();
+  await other.press("Enter");
+  await expect(trigger).toContainText(label!.trim());
+  await trigger.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await expect(dialog.getByRole("menu")).toHaveCount(0);
+});
+
 test("compose saves server draft and schedules exact revision", async ({
   page,
 }) => {
@@ -609,7 +656,7 @@ test("compose saves server draft and schedules exact revision", async ({
     .getByRole("textbox", { name: "Message", exact: true })
     .fill("A real Squire editor.");
   await expect(
-    page.getByRole("status").filter({ hasText: /^Saved$/ }),
+    page.getByRole("status").filter({ hasText: /^Draft saved$/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Send later", exact: true }).click();
   await page.getByRole("button", { name: "Pick date & time", exact: true }).click();
@@ -673,7 +720,7 @@ test("server draft reopen and recipient suggestions", async ({ page }) => {
     .getByRole("textbox", { name: "Message", exact: true })
     .fill("Draft survives reopening.");
   await expect(
-    page.getByRole("status").filter({ hasText: /^Saved$/ }),
+    page.getByRole("status").filter({ hasText: /^Draft saved$/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "Drafts", exact: true }).click();
@@ -697,7 +744,7 @@ test("reply-all preserves RFC threading and inert persisted quote", async ({
     .getByRole("textbox", { name: "Message", exact: true })
     .fill("Thank you.");
   await expect(
-    page.getByRole("status").filter({ hasText: /^Saved$/ }),
+    page.getByRole("status").filter({ hasText: /^Draft saved$/ }),
   ).toBeVisible();
   const draft = [...state.drafts.values()][0];
   expect(draft.account_id).toBe("work");
@@ -733,7 +780,7 @@ test("forward attachments are deliberate and upload uses CSRF", async ({
   });
   expect((await upload).headers()["x-csrf-token"]).toBe("fixture-csrf");
   await expect(
-    page.getByRole("status").filter({ hasText: /^Saved$/ }),
+    page.getByRole("status").filter({ hasText: /^Draft saved$/ }),
   ).toBeVisible();
   const d = [...state.drafts.values()].at(-1)!;
   expect(d.attachments.map((a) => a.filename)).toEqual([
@@ -777,7 +824,7 @@ test("draft conflict preserves local edits and saves a separate copy", async ({
     .getByRole("button", { name: "Save my version as a new draft" })
     .click();
   await expect(
-    page.getByRole("status").filter({ hasText: /^Saved$/ }),
+    page.getByRole("status").filter({ hasText: /^Draft saved$/ }),
   ).toBeVisible();
   expect([...state.drafts.values()][0].html).toContain(
     "Keep this local version.",
@@ -992,6 +1039,7 @@ test("setup sends credentials only in CSRF-protected request body", async ({
     }),
   );
   await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page
     .getByRole("button", { name: "Connect account", exact: true })
     .click();

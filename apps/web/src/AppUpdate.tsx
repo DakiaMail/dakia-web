@@ -1,3 +1,4 @@
+import { Button } from "@dakia/ui";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 const ReloadGuard = createContext<(id: symbol) => () => void>(() => () => {});
@@ -100,7 +101,7 @@ export function AppUpdateProvider({ children, enabled = import.meta.env.PROD, bu
     {available && available !== dismissed && <aside className="app-update" aria-label="App update">
       <p role="status">{error || "New version available"}</p>
       {blocked && <p>Close the open dialog to reload.</p>}
-      <div><button title="Reload" className="primary" disabled={busy || blocked} onClick={() => void apply()}>{busy ? "Loading…" : "Reload"}</button>
+      <div><Button variant="primary" title="Reload" disabled={busy || blocked} onClick={() => void apply()}>{busy ? "Loading…" : "Reload"}</Button>
         <button title="Later" disabled={busy} onClick={() => { setDismissed(available); setError(""); }}>Later</button></div>
     </aside>}
   </BrowserUpdateVisible.Provider></ReloadGuard.Provider>;

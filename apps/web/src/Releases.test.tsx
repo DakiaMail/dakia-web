@@ -1,5 +1,6 @@
+import { renderWithUI } from "./testing/renderWithUI";
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ReleaseNotice, ReleaseSettings, type ReleaseStatus } from './Releases';
@@ -17,12 +18,12 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); });
-const mount = (user = 'owner', browser = false) => render(<QueryClientProvider client={client}><AppUpdateProvider enabled={browser} buildId="installed"><button aria-label="Manage workspace">Workspace</button><ReleaseNotice userId={user} onDetails={() => {}} /><ReleaseSettings userId={user} /></AppUpdateProvider></QueryClientProvider>);
+const mount = (user = 'owner', browser = false) => renderWithUI(<QueryClientProvider client={client}><AppUpdateProvider enabled={browser} buildId="installed"><button aria-label="Settings">Settings</button><ReleaseNotice userId={user} onDetails={() => {}} /><ReleaseSettings userId={user} /></AppUpdateProvider></QueryClientProvider>);
 it('persists dismissal for this user and version; newer releases reappear', async () => {
   const view = mount();
   await screen.findByRole('button', { name: 'Dismiss release v0.2.0' });
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss release v0.2.0' }));
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Manage workspace' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings' }));
   expect(screen.queryByRole('complementary', { name: 'Dakia release' })).toBeNull();
   expect(screen.getByRole('heading', { name: 'Updates' })).toBeTruthy();
   view.unmount(); mount();

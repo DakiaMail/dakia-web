@@ -1,8 +1,8 @@
 import { messageContent } from "./messageContent";
 import { useEffect, useId, useState, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, CornerUpRight, FileText, Languages, MoreHorizontal, Reply, ReplyAll } from "lucide-react";
-import { Button, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton } from "@dakia/ui";
+import { ArrowLeft, ChevronDown, CornerUpRight, FileText, Languages, MoreHorizontal, Reply, ReplyAll } from "@dakia/ui/icons";
+import { Button, InlineNotice, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton } from "@dakia/ui";
 import type { Account, Address, Draft, Message, MessageContent } from "@dakia/api-types";
 import { api } from "./api";
 import { KeyHint } from "./KeyboardHints";
@@ -17,6 +17,7 @@ import "./conversation.css";
 
 type Props = {
   selected: Message;
+  onBack?: () => void;
   accounts: Account[];
   dark: boolean;
   alwaysLoadImages: boolean;
@@ -72,9 +73,12 @@ export function Conversation(props: Props) {
     seen.add(m.id); return true;
   });
   return <article className="message conversation" aria-label="Conversation">
-    <div className="conversation-title"><h2 dir="auto">{selected.subject || "(No subject)"}</h2>
+    <div className="conversation-title">
+      {props.onBack && <button className="reader-back" aria-label="Back to inbox" onClick={props.onBack}><ArrowLeft size={18} /></button>}
+      <h2 dir="auto">{selected.subject || "(No subject)"}</h2>
     </div>
 
+    {thread.isError && !last?.complete && <InlineNotice error action={<Button variant="tertiary" onClick={() => void thread.refetch()}>Retry</Button>}>Couldn’t load the rest of this conversation</InlineNotice>}
     <div className="conversation-messages">
       {rows.map((message, i) => <ConversationMessage key={`${message.account_id}/${message.id}`} {...props} message={message}
         initiallyOpen={message.id === selected.id || (!!last?.complete && i === rows.length - 1)} />)}
@@ -160,19 +164,19 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
           <dt>Subject</dt><dd dir="auto">{message.subject || "(No subject)"}</dd>
           {content.data?.message_id && <><dt>Message ID</dt><dd dir="auto">{content.data.message_id}</dd></>}
         </dl>
-      </FloatingPanel></div>}
+      </FloatingPanel>
+        {content.data && <Unsubscribe message={message} account={account} onDraft={props.onDraft} onCleanup={props.onCleanup} />}
+      </div>}
     </header>
     {replyError != null && <div className="conversation-action-error"><ErrorNotice error={replyError} /></div>}
     <div id={region} hidden={!expanded} className="conversation-body">
-      <ErrorNotice error={content.error} />
-      {content.isError && <button title="Retry message" onClick={() => void content.refetch()}>Retry message</button>}
+      {content.isError && <InlineNotice error action={<Button variant="tertiary" onClick={() => void content.refetch()}>Retry message</Button>}>Couldn’t load this message</InlineNotice>}
       {expanded && content.isPending && (slow
         ? <p role="status">This message is taking longer to load.</p>
         : <div className="message-body-placeholder" role="status" aria-label="Loading message body"><span /><span /><span /></div>)}
       {expanded && content.data && <>
         <MailDetails message={message} reader />
         <CalendarSuggestion content={content.data} onReview={() => void reviewCalendar()} />
-        <Unsubscribe message={message} account={account} onDraft={props.onDraft} onCleanup={props.onCleanup} />
         <Translation manualRequest={manualTranslation} message={message} html={content.data.html} text={content.data.text} detectedLanguage={content.data.detected_language} dark={props.dark} alwaysLoadImages={props.alwaysLoadImages} blockHiddenImages={props.blockHiddenImages} />
         <div className="attachments">{content.data.attachments.map(a => <a title={`Download ${a.filename}`} className="attachment" href={api.download(message.account_id, a.id)} key={a.id} download={a.filename}><FileText size={18} />{a.filename}<small>{Math.ceil(a.size_bytes / 1024)} KB</small></a>)}</div>
       </>}

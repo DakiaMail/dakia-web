@@ -1,11 +1,10 @@
 // Separate Vite development entry. This is not included in the production build.
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Button, ConfirmationButton, DateTimeSelector, DakiaProvider, IconButton, DropdownMenu, DropdownMenuItem, DropdownSubmenu, DropdownMenuDivider, MailActionButton, SearchField, FilterChip, FilterList, FilterPopover, useDakiaColorScheme } from "@dakia/ui";
-import { Archive, ChevronRight, Mail, Plus, Search, SlidersHorizontal, SunMoon, X } from "lucide-react";
-import "@fontsource/inter/400.css";
-import "@fontsource/inter/500.css";
-import "@fontsource/inter/600.css";
+import { Disclosure, InlineNotice, Button, ConfirmationButton, DateTimeSelector, DakiaProvider, IconButton, DropdownMenu, DropdownMenuItem, DropdownSubmenu, DropdownMenuDivider, MailActionButton, SearchField, FilterChip, FilterList, FilterPopover, useDakiaColorScheme } from "@dakia/ui";
+import { Archive, ChevronRight, Mail, Plus, Search, SlidersHorizontal, SunMoon, X } from "@dakia/ui/icons";
+import "@fontsource-variable/ibm-plex-sans/wght.css";
+import "@fontsource-variable/ibm-plex-sans/wght-italic.css";
 import "./styles.css";
 import "@dakia/ui/styles.css";
 
@@ -15,6 +14,7 @@ function Gallery() {
   const [picker, setPicker] = useState<"Snooze until" | "Send later" | null>(null);
   const [chosenTime, setChosenTime] = useState("");
   const [menuResult, setMenuResult] = useState("");
+  const [messageReady, setMessageReady] = useState(false);
   const [category, setCategory] = useState("People");
   const [query, setQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -61,6 +61,11 @@ function Gallery() {
       <DropdownMenuItem label="Settings" onClick={() => setMenuResult("Settings selected")} />
     </DropdownMenu>
     {menuResult && <p role="status">{menuResult}</p>}
+    <h2 style={{ marginTop: 24 }}>Mail feedback</h2>
+    <Disclosure label="Message recovery">
+      {messageReady ? <p>The team review starts at ten on Thursday.</p> :
+        <InlineNotice error action={<Button variant="tertiary" onClick={() => setMessageReady(true)}>Retry message</Button>}>Couldn’t load this message</InlineNotice>}
+    </Disclosure>
     <h2 style={{ marginTop: 24 }}>Confirmation</h2>
     <label style={{ display: "block", marginBottom: 12 }}><input type="checkbox" checked={fail} onChange={event => setFail(event.target.checked)} />Simulate a failed save</label>
     <ConfirmationButton status={status} onClick={() => { setStatus("pending"); timer.current = setTimeout(() => setStatus(fail ? "error" : "success"), 700); }}>Save translation settings</ConfirmationButton>

@@ -53,6 +53,13 @@ for (const [name, html] of Object.entries(cases)) for (const width of [320, 390,
   }).toPass();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   const iframe = page.locator('iframe[title="Message body"]');
+  if (width > 900) {
+    const reader = (await page.locator(".reader").boundingBox())!;
+    const message = (await iframe.boundingBox())!;
+    expect(message.x - reader.x).toBe(12);
+    expect(message.width).toBeGreaterThanOrEqual(reader.width - 26);
+    expect((await page.locator(".mailbox").boundingBox())!.width).toBeLessThanOrEqual(520);
+  }
   await expect(async () => {
     const height = await frame.locator("body").evaluate(body => body.getBoundingClientRect().height);
     const scale = await iframe.evaluate(node => (node as HTMLIFrameElement).getBoundingClientRect().width / (node as HTMLIFrameElement).clientWidth);

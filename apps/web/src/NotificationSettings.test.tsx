@@ -1,6 +1,7 @@
+import { renderWithUI } from "./testing/renderWithUI";
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { NotificationSettings } from "./NotificationSettings";
 import { extraApi } from "./extra-api";
 import { ApiFailure } from "./api";
@@ -21,7 +22,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); Reflect.deleteProperty(navigator, "serviceWorker"); });
 it("checks configuration without asking permission, enables, tests locally and removes the server subscription before unsubscribing", async () => {
-  render(<NotificationSettings />);
+  renderWithUI(<NotificationSettings />);
   await waitFor(() => expect(screen.getByRole("button", { name: "Enable notifications" }).hasAttribute("disabled")).toBe(false));
   expect(permission).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Enable notifications" }));
@@ -37,25 +38,25 @@ it("checks configuration without asking permission, enables, tests locally and r
 });
 it("restores status from browser and server, including blocked permission", async () => {
   registered = true; Object.defineProperty(Notification, "permission", { value: "denied", configurable: true });
-  render(<NotificationSettings />);
+  renderWithUI(<NotificationSettings />);
   await screen.findByText("Blocked in your browser or device settings.");
   await waitFor(() => expect(screen.getByRole("button", { name: "Disable notifications" }).hasAttribute("disabled")).toBe(false));
   expect(screen.queryByRole("button", { name: "Test notification" })).toBeNull();
 });
 it("keeps alerts enabled if server removal fails", async () => {
   registered = true; vi.mocked(extraApi.disablePush).mockRejectedValue(new Error("Disconnected"));
-  render(<NotificationSettings />);
+  renderWithUI(<NotificationSettings />);
   fireEvent.click(await screen.findByRole("button", { name: "Disable notifications" }));
   await screen.findByRole("alert"); expect(unsubscribe).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Disable notifications" })).toBeTruthy();
 });
 it("explains missing server setup before asking permission", async () => {
   vi.mocked(extraApi.pushKey).mockRejectedValue(new ApiFailure(503, "push_not_configured", "Unavailable"));
-  render(<NotificationSettings />);
+  renderWithUI(<NotificationSettings />);
   await screen.findByText(/aren’t set up on this Dakia server/); expect(permission).not.toHaveBeenCalled();
 });
 it("fails promptly when there is no active worker", async () => {
-  active = false; render(<NotificationSettings />);
+  active = false; renderWithUI(<NotificationSettings />);
   await waitFor(() => expect(screen.getByRole("button", { name: "Enable notifications" }).hasAttribute("disabled")).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Enable notifications" }));
   await screen.findByText("Reload Dakia, then try again."); expect(extraApi.subscribe).not.toHaveBeenCalled();
@@ -64,7 +65,7 @@ it("fails promptly when there is no active worker", async () => {
 it("can disable an existing subscription even when push configuration has been removed", async () => {
   registered = true;
   vi.mocked(extraApi.pushKey).mockRejectedValue(new ApiFailure(503, "push_not_configured", "Unavailable"));
-  render(<NotificationSettings />);
+  renderWithUI(<NotificationSettings />);
   const button = await screen.findByRole("button", { name: "Disable notifications" });
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
   fireEvent.click(button);

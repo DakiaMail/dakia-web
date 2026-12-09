@@ -27,7 +27,7 @@ async function shot(name) {
 try {
   const existing=await (await context.request.get(state.origin+'/api/agent-connections')).json();
   for (const c of existing.filter(c => ['Keyboard fixture','Keyboard renamed','Browser OAuth fixture'].includes(c.name))) await context.request.delete(state.origin+'/api/agent-connections/'+c.id, { headers: { Origin: state.origin, 'X-CSRF-Token': 'fixture-csrf' } });
-  await page.goto(state.origin); await activate('[aria-label="Manage workspace"]');
+  await page.goto(state.origin); await activate('[aria-label="Settings"]');
   await expect(page.getByRole('heading', { name: 'Agent connections', exact: true })).toBeVisible();
   await activate('.agent-connections button:has-text("Create connection")');
   await expect(page.locator('#agent-name')).toBeFocused();
@@ -57,7 +57,7 @@ try {
   await shot('edit-desktop-dark');
   await activate('[role="dialog"] button:has-text("Save changes")');
   await expect(page.locator('[aria-label="Edit Keyboard renamed"]')).toBeFocused();
-  await page.reload(); await activate('[aria-label="Manage workspace"]');
+  await page.reload(); await activate('[aria-label="Settings"]');
   const card=page.locator('.agent-card').filter({ has: page.getByRole('heading', { name: 'Keyboard renamed', exact: true }) });
   await expect(card).toContainText('Sending on'); await expect(card).toContainText('Deleting on');
   passes.push('Keyboard create, all three setup clients, independent permissions, rename, focus restoration and persistence after reload');
@@ -75,7 +75,7 @@ try {
   await activate('[role="dialog"] button:has-text("Revoke connection")');
   await expect(page.locator('[aria-label="Edit Keyboard renamed"]')).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.reload(); await activate('[aria-label="Manage workspace"]'); await expect(page.locator('[aria-label="Edit Keyboard renamed"]')).toHaveCount(0);
+  await page.reload(); await activate('[aria-label="Settings"]'); await expect(page.locator('[aria-label="Edit Keyboard renamed"]')).toHaveCount(0);
   passes.push('Token not redisplayed; Escape/cancel focus restoration; keyboard revoke persists after reload');
   await page.setViewportSize({ width: 1440, height: 1000 });
   await activate('[aria-label="Light theme"]');

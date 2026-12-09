@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Bold, Italic, Underline, List, Undo2, Redo2 } from "@dakia/ui/icons";
 import Squire from "squire-rte";
 import DOMPurify from "dompurify";
 
@@ -62,29 +63,18 @@ export function RichEditor({
   return (
     <>
       <div className="format-bar" role="toolbar" aria-label="Text formatting">
-        {(
-          [
-            "bold",
-            "italic",
-            "underline",
-            "makeUnorderedList",
-            "undo",
-            "redo",
-          ] as const
-        ).map((command, i) => (
-          <button
-            title={["Bold", "Italic", "Underline", "Bulleted list", "Undo", "Redo"][i]}
-            type="button"
-            key={command}
-            aria-label={
-              ["Bold", "Italic", "Underline", "Bulleted list", "Undo", "Redo"][
-                i
-              ]
-            }
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => editor.current?.[command]()}
-          >
-            {["B", "I", "U", "≡", "↶", "↷"][i]}
+        {([
+          ["bold", "Bold", Bold],
+          ["italic", "Italic", Italic],
+          ["underline", "Underline", Underline],
+          ["makeUnorderedList", "Bulleted list", List],
+          ["undo", "Undo", Undo2],
+          ["redo", "Redo", Redo2],
+        ] as const).map(([command, label, Icon]) => (
+          <button type="button" key={command} title={label} aria-label={label}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => editor.current?.[command]()}>
+            <Icon size={16} aria-hidden="true" />
           </button>
         ))}
       </div>

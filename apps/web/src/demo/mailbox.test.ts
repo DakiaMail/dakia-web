@@ -19,6 +19,7 @@ describe("browser-local mailbox", () => {
   it("provides typed session, two accounts, searchable bodies and complete conversations", async () => {
     const { call } = fixture();
     expect((await call("/session")).data.user_id).toMatch(/^sandbox-/);
+    expect(await call("/agent-connections")).toEqual({ status: 200, data: [] });
     expect((await call("/accounts")).data).toHaveLength(2);
     const result = (await call('/search?accounts=work&q=from:%22maya@northline.example%22')).data;
     expect(result.rows.length).toBeGreaterThan(1);
@@ -70,6 +71,23 @@ describe("browser-local mailbox", () => {
     expect(await attachment.text()).toBe("local attachment");
   });
 
+  it.each(["to", "cc", "bcc"] as const)("accepts immediate and scheduled mail with only %s", async field => {
+    for (const delay of [0, 120000]) {
+      const { box, call, later } = fixture();
+      const original = (await box.snapshot()).drafts["personal/draft-weekend"];
+      const draft = { ...original, to: [], cc: [], bcc: [], [field]: original.to };
+      const saved = await call("/accounts/personal/drafts/draft-weekend", "PUT", draft);
+      const submission = await call("/accounts/personal/submissions", "POST", {
+        operation_id: "one-send", draft_id: draft.id, expected_revision: saved.data.revision,
+        due_at: delay ? new Date(Date.now() + delay).toISOString() : null, timezone: "Europe/Tallinn",
+      });
+      expect(submission.data.state).toBe("scheduled");
+      later(delay + 20000);
+      await box.advance();
+      expect((await call("/accounts/personal/messages?folder=Sent")).data.rows).toHaveLength(1);
+    }
+  });
+
   it("simulates translation, unsubscribe, cleanup, rules and settings", async () => {
     const { call, box } = fixture();
     expect((await call("/accounts/work/messages/letter-4/translation?language=fr", "POST")).data.status).toBe("succeeded");
@@ -88,7 +106,7 @@ describe("browser-local mailbox", () => {
 
   it("fails closed for all external-service routes, unknown paths, and cross-account lookups", async () => {
     const { call } = fixture();
-    for (const [path, method] of [["/agent-connections", "GET"], ["/agent-connections", "POST"], ["/agent-connections/fixture", "PUT"], ["/agent-connections/fixture", "DELETE"], ["/accounts", "POST"], ["/accounts/work", "DELETE"], ["/accounts/gmail/start", "POST"], ["/accounts/discover", "POST"], ["/invitations", "POST"], ["/logout", "POST"], ["/push/public-key", "GET"], ["/push/subscriptions", "POST"], ["/releases", "GET"], ["/new-endpoint", "POST"], ["/accounts/work/messages/letter-0/image", "POST"]]) {
+    for (const [path, method] of [["/agent-connections", "POST"], ["/agent-connections/fixture", "PUT"], ["/agent-connections/fixture", "DELETE"], ["/accounts", "POST"], ["/accounts/work", "DELETE"], ["/accounts/gmail/start", "POST"], ["/accounts/discover", "POST"], ["/invitations", "POST"], ["/logout", "POST"], ["/push/public-key", "GET"], ["/push/subscriptions", "POST"], ["/releases", "GET"], ["/new-endpoint", "POST"], ["/accounts/work/messages/letter-0/image", "POST"]]) {
       expect((await call(path, method, method === "GET" ? undefined : {})).status).toBeGreaterThanOrEqual(400);
     }
     expect((await call("/accounts/personal/messages/letter-0")).status).toBe(404);

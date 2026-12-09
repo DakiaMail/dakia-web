@@ -188,6 +188,7 @@ export class DemoMailbox {
     const s = this.state;
     const body = async <T>() => request.json() as Promise<T>;
     const commit = async (value: unknown) => { await this.save(); return json(value); };
+    if (path === "/api/agent-connections" && get) return json([]);
     if (path === "/api/session" && get) return json({ user_id: s.user, csrf_token: "local-only" });
     if (path === "/api/search/settings" && get) return json({ mode: "off", enabled: false, can_manage: false, resources: { memory_bytes: null, cpus: null } });
     if (path === "/api/translation/settings" && get) return json({ mode: "host", can_manage: false });
@@ -323,7 +324,7 @@ export class DemoMailbox {
         const existing = rows.find(sub => sub.operation_id === payload.operation_id); if (existing) return json(existing);
         const draft = s.drafts[identity(account, payload.draft_id)]; if (!draft) return missing();
         if (draft.revision !== payload.expected_revision) return fail(409, "This draft has changed. Open the latest version.");
-        if (!draft.to.length) return fail(422, "Add at least one recipient.");
+        if (!draft.to.length && !draft.cc.length && !draft.bcc.length) return fail(422, "Add at least one recipient.");
         const sub: Submission = { id: crypto.randomUUID(), account_id: account, operation_id: payload.operation_id, draft_id: draft.id, draft_revision: draft.revision, state: "scheduled", due_at: payload.due_at || new Date(this.now() + 10000).toISOString(), timezone: payload.timezone, filing_status: "pending", revision: 1 };
         s.submissions[identity(account, sub.id)] = sub; return commit(sub);
       }

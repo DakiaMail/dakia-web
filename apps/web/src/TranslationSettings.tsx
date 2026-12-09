@@ -1,7 +1,7 @@
-import { ConfirmationButton } from "@dakia/ui";
+import { Button, ConfirmationButton } from "@dakia/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Languages, Trash2 } from "lucide-react";
+import { Trash2 } from "@dakia/ui/icons";
 import { formatBytes, removePack, savedPacks, type TranslationMode } from "./deviceTranslation";
 import { translationPolicyKey, translationSettingsApi } from "./translationPolicy";
 const options: { value: TranslationMode; label: string; description: string }[] = [
@@ -22,7 +22,7 @@ export function TranslationSettings({ userId }: { userId: string }) {
   const remove = useMutation({ mutationFn: removePack, onSuccess: () => { void packs.refetch(); setStatus("Language removed from this browser."); requestAnimationFrame(() => heading.current?.focus()); } });
   const selected = draft ?? policy.data?.mode;
   return <section className="workspace-translation" aria-labelledby="workspace-translation">
-    <div className="workspace-section-heading"><h2 ref={heading} tabIndex={-1} id="workspace-translation"><Languages size={20} aria-hidden="true" />Translation</h2></div>
+    <div className="workspace-section-heading"><h2 ref={heading} tabIndex={-1} id="workspace-translation">Translation</h2></div>
     {policy.data?.can_manage ? <>
       <p>Choose where translations run for everyone using this Dakia host.</p>
       <fieldset className="translation-mode-options" disabled={save.isPending}><legend className="sr-only">Where translations run</legend>
@@ -30,9 +30,11 @@ export function TranslationSettings({ userId }: { userId: string }) {
       </fieldset>
       <ConfirmationButton status={save.status} disabled={draft === null} onClick={() => { if (draft && !save.isPending) save.mutate(draft); }}>Save translation settings</ConfirmationButton>
     </> : policy.data && <p>{options.find(option => option.value === policy.data.mode)?.label}. Your administrator controls this setting.</p>}
-    {policy.isError && <p role="alert">Could not load translation settings. <button onClick={() => void policy.refetch()}>Retry</button></p>}
-    {(save.isError || remove.isError || packs.isError) && <p role="alert">Could not update translation settings or saved languages. Try again.</p>}
-    {!!packs.data?.length && <div className="translation-saved-packs"><h3>Saved on this browser</h3><ul>{packs.data.map(pack => <li key={pack.source}><span>{pack.name}<small>{formatBytes(pack.bytes)}</small></span><button disabled={remove.isPending} aria-label={`Remove ${pack.name} language`} onClick={() => remove.mutate(pack.source)}><Trash2 size={16} aria-hidden="true" />Remove</button></li>)}</ul><p>Saved languages work offline. Clearing browser data removes them.</p></div>}
+    {policy.isError && <p role="alert">Could not load translation settings. <Button variant="secondary" onClick={() => void policy.refetch()}>Retry</Button></p>}
+    {save.isError && <p role="alert">Couldn’t save translation settings. Try again.</p>}
+    {remove.isError && <p role="alert">Couldn’t remove the saved language. Try again.</p>}
+    {packs.isError && <p role="alert">Couldn’t load saved languages. <Button variant="secondary" onClick={() => void packs.refetch()}>Retry</Button></p>}
+    {!!packs.data?.length && <div className="translation-saved-packs"><h3>Saved on this browser</h3><ul>{packs.data.map(pack => <li key={pack.source}><span>{pack.name}<small>{formatBytes(pack.bytes)}</small></span><Button variant="secondary" disabled={remove.isPending} aria-label={`Remove ${pack.name} language`} onClick={() => remove.mutate(pack.source)}><Trash2 size={16} aria-hidden="true" />Remove</Button></li>)}</ul><p>Saved languages work offline. Clearing browser data removes them.</p></div>}
     <p role="status" className="translation-settings-status" hidden={!status}>{status}</p>
   </section>;
 }

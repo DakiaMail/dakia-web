@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { Message, Change } from "@dakia/api-types";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "@dakia/ui/icons";
 import { api } from "./api";
 import { classification, needsAttention } from "./classification";
 import { mailRows } from "./mailRows";
@@ -11,7 +11,7 @@ export function AttentionStrip({ account, ids, overrides, removed, snoozed, open
   open: (message: Message) => void; act: (messages: Message[], change: Change) => void;
 }) {
   const detailsId = useId();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 15000); return () => clearInterval(timer); }, []);
   const attention = useInfiniteQuery({ queryKey: ["mail", account, "INBOX", "", "attention:personal-first-4-30d", ids], initialPageParam: null as string | null,
@@ -30,13 +30,19 @@ export function AttentionStrip({ account, ids, overrides, removed, snoozed, open
     <div id={detailsId} className="attention-details" hidden={!expanded}>
       {attention.isError && <p role="status">Couldn’t update attention items. <button onClick={() => void attention.refetch()}>Try again</button></p>}
       {rows.slice(0, 3).map(m => <div className="attention-item" key={`${m.account_id}/${m.id}`}>
-        <button className="attention-open" onClick={() => open(m)}><span>{m.sender.name || m.sender.email}</span><strong>{m.subject || "(No subject)"}</strong><span>{classification(m).attention.filter(a => !a.expires_at || Date.parse(a.expires_at) > now).map(a => a.label).join(" · ") || "Marked for attention"}</span></button>
-        <button aria-label={`Dismiss attention for ${m.subject || "message"}`} onClick={event => {
-          const toggle = event.currentTarget.closest('.attention-strip')?.querySelector<HTMLButtonElement>('.attention-toggle');
+        <button className="attention-open" onClick={() => open(m)}>
+          <strong dir="auto">{m.subject || "(No subject)"}</strong>
+          <span className="attention-meta"><bdi>{m.sender.name || m.sender.email}</bdi>
+            <span aria-hidden="true"> · </span>
+            {classification(m).attention.filter(a => !a.expires_at || Date.parse(a.expires_at) > now).map(a => a.label).join(" · ") || "Marked for attention"}
+          </span>
+        </button>
+        <button className="attention-dismiss" title="Dismiss attention item" aria-label={`Dismiss attention for ${m.subject || "message"}`} onClick={event => {
+          const toggle = event.currentTarget.closest(".attention-strip")?.querySelector<HTMLButtonElement>(".attention-toggle");
           const next = event.currentTarget.closest(".attention-item")?.nextElementSibling?.querySelector<HTMLButtonElement>(".attention-open");
           act([m], { kind: "attention", value: false });
           requestAnimationFrame(() => { if (document.activeElement === document.body) (next?.isConnected ? next : toggle?.isConnected ? toggle : document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]'))?.focus(); });
-        }}>Dismiss</button>
+        }}><X size={14} aria-hidden="true" /></button>
       </div>)}
       {(rows.length > 3 || attention.hasNextPage) && <button className="attention-more" onClick={showAll}>View all attention items</button>}
     </div>

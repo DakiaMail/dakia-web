@@ -99,9 +99,10 @@ describe("received HTML boundary", () => {
     expect(mailDocument(html, true)).toContain("color:#20232B");
     expect(mailDocument(html, true)).toContain("color:#eee;background-color:#222");
   });
-  it("applies dark defaults only to escaped plain-text documents", () => {
+  it("uses the reading palette for plain text and unstyled HTML", () => {
     expect(mailDocument("<p>Plain</p>", true, undefined, undefined, true)).toContain("color-scheme:dark;background:#202126");
-    expect(mailDocument("<p>Plain</p>", false, undefined, undefined, true)).toContain("color-scheme:light;background:#FFFFFF");
+    expect(mailDocument("<p>Plain</p>", false, undefined, undefined, true)).toContain("color-scheme:light;background:#FAFAF9");
+    expect(mailDocument("<p>Simple reply</p>", true)).toContain("color:#D7D8DC");
   });
   it("preserves padding and positioning inside the frame while blocking unmediated CSS resources", () => {
     const doc = new DOMParser().parseFromString(sanitizeMail('<div style="padding:20px 12px;padding-left:8px;position:fixed;background-image:url(https://tracker.example/pixel)">Padded</div>'), "text/html");

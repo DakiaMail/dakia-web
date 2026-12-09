@@ -1,5 +1,6 @@
+import { renderWithUI } from "./testing/renderWithUI";
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppUpdateProvider, useReloadGuard } from "./AppUpdate";
 let version = "old";
@@ -20,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => { if (fail) throw new TypeError("offline"); return new Response(JSON.stringify({ version })); }));
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); Reflect.deleteProperty(navigator, "serviceWorker"); });
-const mount = (child = <span>Open mail</span>) => render(<AppUpdateProvider enabled buildId="old" reload={reload}>{child}</AppUpdateProvider>);
+const mount = (child = <span>Open mail</span>) => renderWithUI(<AppUpdateProvider enabled buildId="old" reload={reload}>{child}</AppUpdateProvider>);
 it("does not announce initial installation or reload when another tab activates a worker", async () => {
   mount(); await flush(); service.dispatchEvent(new Event("controllerchange"));
   expect(screen.queryByRole("complementary", { name: "App update" })).toBeNull(); expect(reload).not.toHaveBeenCalled();

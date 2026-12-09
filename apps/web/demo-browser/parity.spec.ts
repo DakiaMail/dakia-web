@@ -4,9 +4,9 @@ import { dirname } from "node:path";
 import { DemoMailbox } from "../src/demo/mailbox";
 import { seed } from "../src/demo/seed";
 
-test("normal and sandbox builds render identical inbox and reader", async ({ page, browser }, testInfo) => {
+test("normal and sandbox builds render identical inbox and reader", async ({ page }, testInfo) => {
   test.skip(!!process.env.DEMO_URL, "Local production-build comparison only");
-  const normal = await browser.newPage({ viewport: { width: 1480, height: 980 } });
+  const normal = await page.context().newPage();
   const sceneTime = new Date("2026-11-08T12:00:00Z");
   let state = seed(sceneTime.getTime());
   const mailbox = new DemoMailbox({ read: async () => structuredClone(state), write: async value => { state = structuredClone(value); } }, () => sceneTime.getTime());
@@ -40,7 +40,9 @@ test("normal and sandbox builds render identical inbox and reader", async ({ pag
   for (const p of [normal, page]) {
     await p.getByRole("button", { name: /Unread Maya Chen/ }).first().click();
     await expect(p.getByRole("link", { name: /Launch review.txt/ })).toBeVisible();
-    await expect(p.frameLocator('iframe[title="Message body"]').first().locator("body")).toContainText("Hi Alex");
+    const body = p.frameLocator('iframe[title="Message body"]').first().locator("body");
+    await expect(body).toContainText("Hi Alex");
+    await expect.poll(() => body.evaluate(el => Array.from(el.ownerDocument.fonts).some(face => face.status === "loaded" && face.family.includes("IBM Plex")))).toBe(true);
   }
   await compare("reader");
   await normal.close();

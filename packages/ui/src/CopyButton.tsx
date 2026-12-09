@@ -1,3 +1,4 @@
+import { Check, Copy, X } from "./icons";
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { Button, type ButtonProps } from "./Button";
 
@@ -37,9 +38,9 @@ export const CopyButton = forwardRef<HTMLButtonElement, CopyButtonProps>(functio
       title={state === "copied" ? "Copied" : state === "error" ? "Couldn’t copy. Try selecting the value." : title} onClick={() => void copy()}>
       {children}
       <span className="dakia-copy-icons" aria-hidden="true">
-        <svg data-icon="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
-        <svg data-icon="copied" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6"/></svg>
-        <svg data-icon="error" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        <Copy data-icon="copy" aria-hidden="true" />
+        <Check data-icon="copied" aria-hidden="true" />
+        <X data-icon="error" aria-hidden="true" />
       </span>
     </Button>
     <span className="dakia-sr-only" role={state === "error" ? "alert" : "status"} aria-live={state === "error" ? "assertive" : "polite"} aria-atomic="true">{state === "copied" ? "Copied" : state === "error" ? "Couldn’t copy. Try selecting the value." : ""}</span>

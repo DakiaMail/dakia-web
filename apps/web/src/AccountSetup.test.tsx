@@ -1,5 +1,6 @@
+import { renderWithUI } from "./testing/renderWithUI";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AccountSetup } from "./AccountSetup";
 import { request, api } from "./api";
@@ -9,7 +10,7 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 function setup(enabled: boolean | "failed" = true) {
   if (enabled === "failed") vi.mocked(request).mockRejectedValue(new Error("offline"));
   else vi.mocked(request).mockResolvedValue({ enabled });
-  render(<QueryClientProvider client={new QueryClient()}><AccountSetup onClose={() => {}} /></QueryClientProvider>);
+  renderWithUI(<QueryClientProvider client={new QueryClient()}><AccountSetup onClose={() => {}} /></QueryClientProvider>);
 }
 it.each(["person@gmail.com", "Person@GOOGLEMAIL.COM"])("defaults %s to OAuth without discovery", async (email) => {
   setup();
@@ -79,4 +80,14 @@ it("uses STARTTLS submission for Gmail app passwords", async () => {
   await waitFor(() => expect(api.connect).toHaveBeenCalledWith(expect.objectContaining({
     smtp_host: "smtp.gmail.com", smtp_port: 587, smtp_tls: "starttls",
   })));
+});
+
+it("distinguishes a failed Microsoft check from confirmed unavailability after retry", async () => {
+  setup("failed");
+  fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "microsoft" } });
+  await screen.findByText("Couldn’t check Microsoft sign-in.");
+  vi.mocked(request).mockResolvedValue({ enabled: false });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("Microsoft sign-in isn’t enabled for this workspace.");
+  expect(screen.queryByRole("alert")).toBeNull();
 });

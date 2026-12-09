@@ -44,7 +44,10 @@ for (const [width, height, theme, lostAck] of [[1480, 980, "dark", false], [390,
     await page.emulateMedia({ colorScheme: theme });
     const fixture = providerFixture(lostAck); await fixture.install(page);
     await page.goto("/");
-    if (theme === "dark") await page.getByRole("button", { name: "Dark theme", exact: true }).click();
+    if (theme === "dark") {
+      await page.getByRole("button", { name: "Dakia menu" }).click();
+      await page.getByRole("menuitem", { name: "Dark theme", exact: true }).click();
+    }
     await page.getByRole("tab", { name: "All", exact: true }).click();
     const row = page.locator(".message-row").filter({ hasText: "Synthetic archive recovery" });
     await expect(row).toBeVisible();
@@ -58,7 +61,7 @@ for (const [width, height, theme, lostAck] of [[1480, 980, "dark", false], [390,
     }
     await page.keyboard.press("Enter");
     await expect(row).toHaveCount(0);
-    await expect(page.getByRole("status").filter({ hasText: "Mail action pending verification" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:durable-archive-fixture") || "[]").length)).toBe(1);
     await expect.poll(fixture.reads).toBeGreaterThan(1);
     await expect(page.getByRole("alert")).toHaveCount(0);
     if (width < 600) {
@@ -75,11 +78,11 @@ for (const [width, height, theme, lostAck] of [[1480, 980, "dark", false], [390,
     const restarted = await browser.newContext({ storageState, viewport: { width, height }, colorScheme: theme });
     const next = await restarted.newPage(); await fixture.install(next);
     await next.goto("/");
-    await expect(next.getByRole("status").filter({ hasText: "Mail action pending verification" })).toBeVisible();
+    await expect.poll(() => next.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:durable-archive-fixture") || "[]").length)).toBe(1);
     await expect(next.locator(".message-row").filter({ hasText: "Synthetic archive recovery" })).toHaveCount(0);
     expect(fixture.writes()).toBe(1);
     fixture.settle("applied"); fixture.online();
-    await expect(next.getByRole("status").filter({ hasText: "Mail action pending verification" })).toHaveCount(0);
+    await expect.poll(() => next.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:durable-archive-fixture") || "[]").length)).toBe(0);
     await expect(next.getByRole("alert")).toHaveCount(0);
     expect(fixture.writes()).toBe(1);
     await restarted.close();
@@ -156,17 +159,17 @@ test("saved Inbox keeps unaffected mail on reload while archive readback and liv
   await expect.poll(() => authorized).toBe(4);
   await expect(page.locator(".message-row").filter({ hasText: "Unaffected saved mail" })).toBeVisible({ timeout: 2000 });
   await expect(pendingRow).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "Mail action pending verification" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:saved-archive-fixture") || "[]").length)).toBe(1);
   expect(providerWrites).toBe(1);
   expect(await page.evaluate(() => window.dakiaArchivedFrames)).toBe(0);
   releaseReadback(); releaseInbox();
-  await expect(page.getByRole("status").filter({ hasText: "Mail action pending verification" })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:saved-archive-fixture") || "[]").length)).toBe(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.locator(".message-row")).toHaveCount(1);
   expect(providerWrites).toBe(1);
 });
 
-test("bulk archive reports queued intent without a completed-tense toast", async ({ page }) => {
+test("bulk archive persists queued intent without a redundant toast", async ({ page }) => {
   const fixture = providerFixture(); await fixture.install(page);
   await page.goto("/"); await page.getByRole("tab", { name: "All", exact: true }).click();
   // Repeat the one synthetic row on another account to exercise a real bulk action.
@@ -184,7 +187,7 @@ test("bulk archive reports queued intent without a completed-tense toast", async
   for (const index of [0, 1]) await page.getByRole("checkbox", { name: `Select Bulk pending ${index}`, exact: true }).check();
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await expect.poll(() => writes).toBe(2);
-  await expect(page.getByText("2 mail actions queued.", { exact: true })).toBeVisible();
+  await expect(page.getByText("2 mail actions queued.", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/emails archived|emails moved to Trash/i)).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "2 mail actions pending verification" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:durable-archive-fixture") || "[]").length)).toBe(2);
 });

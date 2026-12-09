@@ -24,7 +24,7 @@ test("total sidebar counts survive navigation, settings, account changes and rel
   await check();
   await starred.focus(); await page.keyboard.press("Enter"); await check();
   await attention.focus(); await page.keyboard.press("Enter"); await check();
-  await page.getByRole("button", { name: "Manage workspace", exact: true }).focus();
+  await page.getByRole("button", { name: "Settings", exact: true }).focus();
   await page.keyboard.press("Enter"); await check();
   await page.screenshot({ path: "/private/tmp/dakia-sidebar-counts-settings.png" });
   await page.reload(); await check();

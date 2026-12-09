@@ -1,3 +1,4 @@
+import { Button } from "@dakia/ui";
 import { useEffect, useRef, useState } from "react";
 import type { Account, Message } from "@dakia/api-types";
 import { api, type SenderMailPage } from "./api";
@@ -102,9 +103,9 @@ export function SenderCleanup({ message, account, cached, cacheFailed, onClose }
   return <section aria-label="Previous sender mail">
     <p className="sender-cleanup-scope"><b>{message.sender.email}</b><br />{account.email}</p>
     <p role="status">{count === undefined ? "Loading saved emails…" : found.complete ? `${count} previous ${emails}` : `${count} ${emails} found so far`}</p>
-    <p className="muted">{checking ? "Checking for more…" : found.complete ? "Provider search finished." : "Search incomplete. Other emails may remain."}</p>
+    {(checking || !found.complete) && <p className="muted">{checking ? "Checking for more…" : "Search incomplete. Other emails may remain."}</p>}
     <div className="form-actions">
-      <button title="Move matching emails to Trash" className="primary" disabled={!cacheLoaded || !rows.length} onClick={remove}>Move {count ?? "the"} {found.complete ? emails : `found ${emails}`} to Trash</button>
+      <Button variant="primary" title="Move matching emails to Trash" disabled={!cacheLoaded || !rows.length} onClick={remove}>Move {count ?? "the"} {found.complete ? emails : `found ${emails}`} to Trash</Button>
       <button title={review ? "Hide emails" : "Review emails"} disabled={!rows.length} onClick={() => { setReview(!review); setSelected(null); }}>{review ? "Hide emails" : "Review emails"}</button>
     </div>
     {review && <div className="sender-cleanup-review">

@@ -70,7 +70,7 @@ for (const width of [390, 1480]) {
     await page.getByRole("button", { name: action, exact: true }).click();
     await expect.poll(() => f.state.posts).toBe(2);
     await expect(page.locator(".message-open")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /selected · Clear/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Clear selection/ })).toHaveCount(0);
     await quiet(page);
     await capture(page, `${width}-${action}-before-response`);
     f.releasePost();
@@ -113,7 +113,7 @@ for (const width of [390, 1480]) {
     f.state.failBody = true;
     await page.reload();
     await page.locator(".message-open").filter({ hasText: "Quiet work" }).click();
-    await expect(page.getByRole("alert")).toContainText("Message unavailable");
+    await expect(page.getByRole("alert")).toContainText("Couldn’t load this message");
     await expect(page.getByRole("button", { name: "Retry message", exact: true })).toBeVisible();
     f.state.failBody = false;
     await page.getByRole("button", { name: "Retry message", exact: true }).click();
@@ -128,7 +128,7 @@ for (const width of [390, 1480]) {
     await page.getByRole("button", { name: "Archive", exact: true }).click();
     await expect(page.locator(".message-open")).toHaveCount(1);
     f.releasePost();
-    await expect(page.getByRole("status").filter({ hasText: "Mail action pending verification" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("dakia-pending-operations:quiet-fixture") || "[]").length)).toBe(1);
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.locator(".message-open")).toHaveCount(1);
     await page.reload();
@@ -147,7 +147,7 @@ test("body timeout offers a working explicit retry and never hides available con
   await page.locator(".message-open").filter({ hasText: "Quiet work" }).click();
   await expect(page.getByRole("status", { name: "Loading message body" })).toBeVisible();
   await page.clock.fastForward(31000);
-  await expect(page.getByRole("alert")).toContainText("This message couldn’t be loaded");
+  await expect(page.getByRole("alert")).toContainText("Couldn’t load this message");
   f.state.holdBody = false;
   f.releaseBody();
   await page.getByRole("button", { name: "Retry message", exact: true }).click();

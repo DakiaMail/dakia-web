@@ -1,8 +1,8 @@
-import { DropdownMenuItem } from "@dakia/ui";
+import { Button, DropdownMenuItem } from "@dakia/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Account, MailRule, Message } from "@dakia/api-types";
-import { ShieldBan } from "lucide-react";
+import { ShieldBan } from "@dakia/ui/icons";
 import { Modal, ErrorNotice } from "./ui";
 import { announceRuleUpdate, ruleEmail, rulesApi, senderAddress, useMailRules } from "./mailRules";
 import { api } from "./api";
@@ -54,15 +54,15 @@ export function SenderBlock({ message, accounts, onCleanup, children }: {
       <ErrorNotice error={error} />
       {!saved ? <>
         <p>{actionRule ? "Future emails from this address will arrive normally. Emails already in Trash will stay there." : "Future emails from this address will move to Trash across your mailboxes."}</p>
-        <div className="form-actions"><button type="button" disabled={busy} onClick={close}>Cancel</button><button type="button" className="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Saving…" : actionRule ? "Unblock sender" : "Block sender"}</button></div>
+        <div className="form-actions"><Button variant="secondary" type="button" disabled={busy} onClick={close}>Cancel</Button><Button variant="primary" type="button" disabled={busy} onClick={() => void submit()}>{busy ? "Saving…" : actionRule ? "Unblock sender" : "Block sender"}</Button></div>
       </> : <>
         {!actionRule && <>
-          <p>Older emails are unchanged. You can unblock this sender in Workspace.</p>
-          {!review ? <button ref={savedFocus} type="button" onClick={() => setReview(true)}>Review older emails</button> : <div ref={reviewFocus} role="region" tabIndex={-1} aria-label="Older sender mail" className="blocked-cleanup">
+          <p>Older emails are unchanged. You can unblock this sender in Settings.</p>
+          {!review ? <Button variant="secondary" ref={savedFocus} type="button" onClick={() => setReview(true)}>Review older emails</Button> : <div ref={reviewFocus} role="region" tabIndex={-1} aria-label="Older sender mail" className="blocked-cleanup">
             <OlderSenderMail accounts={accounts} sender={message.sender.email} cutoff={cutoff.current} onCleanup={onCleanup} onDone={close} />
           </div>}
         </>}
-        <div className="form-actions"><button ref={actionRule ? savedFocus : undefined} type="button" onClick={close}>Done</button></div>
+        <div className="form-actions"><Button variant="secondary" ref={actionRule ? savedFocus : undefined} type="button" onClick={close}>Done</Button></div>
       </>}
       </div>
     </Modal>}
@@ -126,21 +126,21 @@ function OlderSenderMail({ accounts, sender, cutoff, onCleanup, onDone }: {
 
   return <>
     <h3 ref={heading} tabIndex={-1}>Older emails</h3>
-    <p role="status">{count ? `${count} synced ${noun} available to move` : checking ? "Checking synced emails…" : "No synced emails available to move."}</p>
-    {count > 0 && checking && <p role="status">Checking remaining mailboxes…</p>}
-    {searchFailed && <p role="status">Some mailboxes couldn’t be checked.</p>}
+    {!submitted && <p role="status">{count ? `${count} synced ${noun} available to move` : checking ? "Checking synced emails…" : searchFailed ? "Couldn’t check older emails." : "No synced emails available to move."}</p>}
+
+    {searchFailed && count > 0 && <p role="status">Some mailboxes couldn’t be checked.</p>}
     {searches.some(query => query.data?.limited) && <p role="status">Review is limited to 10,000 emails per mailbox at a time.</p>}
     {count > 0 && <details>
       <summary>Review emails</summary>
       <ul className="blocked-review-list" tabIndex={0} aria-label="Matching emails">{rows.slice(visiblePage * pageSize, (visiblePage + 1) * pageSize).map(({ row, account }) =>
         <li key={`${account.id}/${row.id}`}>{row.subject || "(no subject)"}<small>{account.display_name} · {row.received_at.slice(0, 10)}</small></li>)}</ul>
       {pages > 1 && <div className="form-actions">
-        <button type="button" disabled={!visiblePage} onClick={() => setListPage(visiblePage - 1)}>Previous page</button>
+        <Button variant="secondary" type="button" disabled={!visiblePage} onClick={() => setListPage(visiblePage - 1)}>Previous page</Button>
         <span>Page {visiblePage + 1} of {pages}</span>
-        <button type="button" disabled={visiblePage + 1 >= pages} onClick={() => setListPage(visiblePage + 1)}>Next page</button>
+        <Button variant="secondary" type="button" disabled={visiblePage + 1 >= pages} onClick={() => setListPage(visiblePage + 1)}>Next page</Button>
       </div>}
     </details>}
-    {!submitted && count > 0 && <button type="button" disabled={checking} onClick={() => {
+    {!submitted && count > 0 && <Button variant="secondary" type="button" disabled={checking} onClick={() => {
       if (locked.current) return;
       const started = Object.fromEntries(batches.flatMap(({ account, rows, start }) => {
         const id = start(rows[0], rows, false);
@@ -150,17 +150,17 @@ function OlderSenderMail({ accounts, sender, cutoff, onCleanup, onDone }: {
       locked.current = true;
       heading.current?.focus();
       setJobIds(started);
-    }}>Move {count} {noun} to Trash</button>}
-    {waiting && <p role="status">Submitting cleanup…</p>}
-    {outcomes.some(({ job }) => job) && <p role="status">{totals.pending} pending · {totals.applied} moved · {totals.failed} failed</p>}
+    }}>Move {count} {noun} to Trash</Button>}
+    {waiting && !outcomes.some(({ job }) => job) && <p role="status">Moving messages to Trash…</p>}
+    {outcomes.some(({ job }) => job) && <p role="status">{[totals.applied > 0 && `${totals.applied} moved`, totals.pending > 0 && `${totals.pending} left to move`, totals.failed > 0 && `${totals.failed} couldn’t be moved`].filter(Boolean).join(" · ")}</p>}
     {uncertain && <p role="status">Cleanup status is unknown for some mailboxes. Check the mailbox before trying again.</p>}
     {rejected.map(({ account, intent }) => <p role="status" key={account.id}>{account.display_name}: {intent?.error === "cleanup_move_unverified"
       ? "An earlier move is unresolved. Review available emails again."
       : intent?.error === "revision_conflict" || intent?.error === "not_found"
         ? "Emails changed before they could be moved. Review available emails again."
         : "The move was rejected. Review available emails again."}</p>)}
-    {canRefresh && <button type="button" onClick={refreshReview}>Review again</button>}
-    {completed && <button type="button" onClick={() => { onDone(); onCleanup?.(rows.map(({ row }) => row)); }}>Back to mail</button>}
+    {canRefresh && <Button variant="secondary" type="button" onClick={refreshReview}>Review again</Button>}
+    {completed && <Button variant="secondary" type="button" onClick={() => { onDone(); onCleanup?.(rows.map(({ row }) => row)); }}>Back to mail</Button>}
     <ErrorNotice error={cleanup.find(entry => entry.jobs.error)?.jobs.error} />
   </>;
 }
@@ -176,20 +176,20 @@ export function BlockedSenders({ accounts }: { accounts: Account[] }) {
     <h2 id="blocked-senders-heading">Blocked senders</h2>
     <p>Future emails from these addresses move to Trash across your mailboxes.</p>
     <ErrorNotice error={rules.error || executions.find(query => query.error)?.error} />
-    {rules.isPending ? <p role="status">Loading blocked senders…</p> : rules.isError ? <button type="button" onClick={() => void rules.refetch()}>Retry blocked senders</button> : !active.length ? <p className="muted">No blocked senders. Open an email to block its sender.</p> : <ul className="blocked-senders-list">{active.map(rule => {
+    {rules.isPending ? <p role="status">Loading blocked senders…</p> : rules.isError ? <Button variant="secondary" type="button" onClick={() => void rules.refetch()}>Retry blocked senders</Button> : !active.length ? <p className="muted">No blocked senders. Open an email to block its sender.</p> : <ul className="blocked-senders-list">{active.map(rule => {
       return <li key={rule.id}><div><span className="blocked-address">{ruleEmail(rule)}</span>{executions.map((query, index) => {
         const activity = query.data?.find(row => row.rule_id === rule.id);
         return activity && (activity.pending > 0 || activity.failed > 0) ? <small key={accounts[index].id} role="status">{accounts[index].display_name}: {activity.pending} pending · {activity.failed} couldn’t be moved</small> : null;
-      })}</div><button type="button" aria-label={`Unblock ${ruleEmail(rule)}`} onClick={() => { setError(undefined); setConfirm(rule); }}>Unblock</button></li>;
+      })}</div><Button variant="secondary" type="button" aria-label={`Unblock ${ruleEmail(rule)}`} onClick={() => { setError(undefined); setConfirm(rule); }}>Unblock</Button></li>;
     })}</ul>}
     {confirm && <Modal title="Unblock sender?" onClose={() => { if (!busy) setConfirm(undefined); }}>
       <div className="rules-dialog-content">
       <p className="blocked-address">{ruleEmail(confirm)}</p><p>Future emails will arrive normally. Emails already in Trash will stay there.</p><ErrorNotice error={error} />
-      <div className="form-actions"><button type="button" disabled={busy} onClick={() => setConfirm(undefined)}>Cancel</button><button type="button" className="primary" disabled={busy} onClick={async () => {
+      <div className="form-actions"><Button variant="secondary" type="button" disabled={busy} onClick={() => setConfirm(undefined)}>Cancel</Button><Button variant="primary" type="button" disabled={busy} onClick={async () => {
         if (busy) return; setBusy(true); setError(undefined);
         try { await rulesApi.enable(confirm.id, false); announceRuleUpdate(); await rules.refresh(); setConfirm(undefined); }
         catch (error) { setError(error); } finally { setBusy(false); }
-      }}>{busy ? "Saving…" : "Unblock sender"}</button></div>
+      }}>{busy ? "Saving…" : "Unblock sender"}</Button></div>
       </div>
     </Modal>}
   </section>;

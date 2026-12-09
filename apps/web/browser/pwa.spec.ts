@@ -38,7 +38,7 @@ async function screenshot(page: Page, name: string) {
 }
 async function workspace(page: Page) {
   await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-  await page.getByRole("button", { name: "Manage workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
 }
 test("production manifest, real worker, installability and static-only Cache Storage", async ({ page, context }) => {
   // Seed the old cache before the new worker activates.
@@ -128,7 +128,7 @@ test("iPhone Safari instructions, safe-area layout, reader and compose", async (
   await workspace(page);
   await expect(page.getByRole("region", { name: "Install Dakia" })).toHaveCount(0);
   await page.addStyleTag({ content: "body { --safe-top: 47px; --safe-bottom: 34px; --safe-left: 0px; --safe-right: 0px; }" });
-  await page.getByRole("button", { name: "Back to mail", exact: true }).click();
+  await page.goBack();
   const header = await page.locator(".mailbox > header").boundingBox();
   expect(header!.y).toBe(47);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

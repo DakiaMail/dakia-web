@@ -30,7 +30,8 @@ for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,a
  await page.setViewportSize({width,height:980});await page.clock.setFixedTime(new Date('2026-11-13T12:00:00Z'));const state=await fixture(page);
  const strip=page.getByRole('region',{name:'Needs attention',exact:true});
  const toggle=strip.locator('.attention-toggle');
- await expect(toggle).toHaveAttribute('aria-expanded','false');
+ await expect(toggle).toHaveAttribute('aria-expanded','true');
+ await toggle.click();
  await expect(strip.locator('.attention-item').first()).toBeHidden();
  await toggle.focus();await page.keyboard.press('Enter');
  await expect(toggle).toBeFocused();
@@ -38,8 +39,8 @@ for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,a
  await strip.getByRole('button',{name:'View all attention items',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Needs attention',exact:true})).toBeVisible();
  await expect(page.locator('.attention-strip')).toHaveCount(0);await expect(page.getByRole('tablist')).toHaveCount(0);
- await page.getByRole('checkbox',{name:'Select Attention 0',exact:true}).check();await page.getByRole('checkbox',{name:'Select all',exact:true}).check();
- await page.getByRole('button',{name:'Select all messages matching this filter',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'All 53 matching messages are selected.'})).toBeVisible();
+ await page.getByRole('checkbox',{name:'Select Attention 0',exact:true}).check();await page.getByRole('checkbox',{name:'Select visible',exact:true}).check();
+ await page.getByRole('button',{name:'Select all matches',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'53 selected'})).toBeVisible();
  await page.getByRole('button',{name:'Mark unread',exact:true}).click();await expect.poll(()=>state.operations.length).toBe(53);
  if(width<700)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
  await page.getByRole('navigation',{name:'Mailboxes',exact:true}).getByRole('button',{name:/Unified inbox/}).click();
@@ -55,7 +56,6 @@ for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,a
 test('attention ages out after 30 days without hiding ordinary mail or its code',async({page})=>{
  await page.clock.install({time:new Date('2026-11-13T12:00:00Z')});await fixture(page);
  const strip=page.getByRole('region',{name:'Needs attention',exact:true});
- await strip.locator('.attention-toggle').click();
  await strip.getByRole('button',{name:'View all attention items',exact:true}).click();
  await expect(page.locator('.message-row').first()).toBeVisible();
  await page.clock.setSystemTime(new Date('2026-12-14T12:00:00Z'));await page.clock.runFor(15001);

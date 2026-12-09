@@ -22,8 +22,8 @@ for (const theme of ["light", "dark"]) for (const viewport of [{ width: 1480, he
     await page.addInitScript(value => localStorage.setItem("dakia-theme", value), theme);
     await page.goto("/");
     if (viewport.width < 600) { await page.getByRole("button", { name: "Open navigation" }).focus(); await page.keyboard.press("Enter"); }
-    await page.getByRole("button", { name: "Manage workspace" }).focus(); await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { name: "Workspace", exact: true })).toBeFocused();
+    await page.getByRole("button", { name: "Settings" }).focus(); await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "Email accounts", exact: true })).toBeFocused();
     const section = page.getByRole("region", { name: "Search", exact: true });
     const automatic = section.getByRole("radio", { name: /^Automatic/ });
     // Traverse the real Tab order to reach the new controls.
@@ -38,7 +38,7 @@ for (const theme of ["light", "dark"]) for (const viewport of [{ width: 1480, he
     await expect(section.getByRole("status").filter({ hasText: /^Search by meaning/ })).toHaveText("Search by meaning is enabled.");
     await page.reload();
     if (viewport.width < 600) { await page.getByRole("button", { name: "Open navigation" }).focus(); await page.keyboard.press("Enter"); }
-    await page.getByRole("button", { name: "Manage workspace" }).focus(); await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Settings" }).focus(); await page.keyboard.press("Enter");
     await expect(section.getByRole("radio", { name: /^On Enable/ })).toBeChecked();
     await section.getByRole("radio", { name: /^On Enable/ }).focus();
     await page.keyboard.press("ArrowRight");
@@ -49,7 +49,7 @@ for (const theme of ["light", "dark"]) for (const viewport of [{ width: 1480, he
     mkdirSync("artifacts/search-settings", { recursive: true });
     await page.screenshot({ path: `artifacts/search-settings/${theme}-${viewport.width}x${viewport.height}.png` });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.getByRole("button", { name: "Back to mail" }).focus(); await page.keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: viewport.width < 600 ? "Open navigation" : "Manage workspace" })).toBeFocused();
+    await page.goBack();
+    await expect(page.getByRole("main", { name: "Settings" })).toHaveCount(0);
   });
 }

@@ -1,70 +1,47 @@
-.message.conversation { padding: 18px 24px; }
-.conversation-title { margin-bottom: 12px; }
-.message.conversation .conversation-title h2 { margin: 0; font-size: 21px; line-height: 1.35; overflow-wrap: anywhere; text-wrap: balance; letter-spacing: normal; }
-.message-body-placeholder { display: grid; gap: 10px; padding: 8px 0; }
+.message.conversation { padding: var(--space-16) var(--space-12); }
+.conversation-title { display: flex; align-items: center; gap: var(--space-4); padding-bottom: 10px; border-bottom: 1px solid var(--color-border); }
+.message.conversation .conversation-title h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; text-wrap: pretty; letter-spacing: -.025em; }
+.message-body-placeholder { display: grid; gap: 10px; padding: var(--space-8) 0; }
 .message-body-placeholder span { height: 10px; border-radius: 4px; background: var(--color-subtle); }
 .message-body-placeholder span:last-child { width: 60%; }
-.conversation-message { border-bottom: 1px solid var(--color-border); padding: 12px 0; }
+.conversation-message { border-bottom: 1px solid var(--color-border); padding: var(--space-8) 0; }
 .conversation-message:last-child { border-bottom: 0; }
-.conversation-summary { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px; row-gap: 0; width: 100%; text-align: start; color: inherit; }
-.conversation-toggle { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; padding: 4px; min-height: 32px; border-radius: var(--ui-control-radius); color: var(--color-secondary); }
+.conversation-summary { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-8); row-gap: 0; width: 100%; text-align: start; color: inherit; }
+.conversation-toggle { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; padding: var(--space-4); min-height: 32px; border-radius: var(--ui-button-radius); color: var(--color-secondary); }
 .conversation-toggle:hover { background: var(--color-subtle); }
 .conversation-sender { grid-column: 2; grid-row: 1; display: grid; min-width: 0; gap: 3px; }
-.conversation-sender b, .conversation-expand-summary b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conversation-expand-summary small { font-size: 12px; color: var(--color-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conversation-expand-summary { grid-column: 2 / 4; grid-row: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; width: 100%; min-width: 0; padding: 3px 0; text-align: start; border-radius: 0; background: transparent; }
+.conversation-sender b, .conversation-expand-summary b { font-size: var(--ui-font-size); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-expand-summary small { font-size: var(--ui-font-small); color: var(--color-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-expand-summary { grid-column: 2; grid-row: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px var(--space-8); width: 100%; min-width: 0; padding: 3px 0; text-align: start; background: transparent; }
 .conversation-expand-summary:hover, .conversation-recipient-line .conversation-recipients:hover { background: transparent; }
 .conversation-expand-summary small { grid-column: 1 / -1; }
-.conversation-expand-summary time { color: var(--color-secondary); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.conversation-summary > time { grid-column: 3; grid-row: 1; color: var(--color-secondary); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.conversation-message-actions { grid-column: 4; grid-row: 1; display: flex; gap: 2px; }
-.conversation-recipient-line { grid-column: 2 / -1; grid-row: 2; min-width: 0; }
-.conversation-recipient-line .conversation-recipients { min-height: 24px; padding: 0; font-size: 12px; font-weight: 400; color: var(--color-secondary); max-width: 100%; }
-.conversation-recipients .dakia-button-label { display: flex; align-items: center; gap: 4px; white-space: nowrap; min-width: 0; }
+.conversation-expand-summary time { color: var(--color-secondary); font-size: var(--ui-font-caption); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.conversation-summary > time { grid-column: 2; grid-row: 2; color: var(--color-secondary); font-size: var(--ui-font-caption); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.conversation-message-actions { grid-column: 3; grid-row: 1 / 3; display: flex; gap: var(--space-2); }
+.conversation-recipient-line { grid-column: 2 / -1; grid-row: 3; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-12); }
+.conversation-recipient-line > * { min-width: 0; max-width: 100%; }
+.conversation-recipient-line .unsubscribe { margin: 0; overflow-wrap: anywhere; }
+.conversation-recipient-line .unsubscribe-trigger { padding: 0; min-height: 24px; font-size: var(--ui-font-small); color: var(--color-secondary); }
+.conversation-recipient-line .conversation-recipients { min-height: 24px; padding: 0; font-size: var(--ui-font-small); font-weight: 400; color: var(--color-secondary); max-width: 100%; }
+.conversation-recipients .dakia-button-label { display: flex; align-items: center; gap: var(--space-4); white-space: nowrap; min-width: 0; }
 .conversation-recipients .dakia-button-label > span { overflow: hidden; text-overflow: ellipsis; }
 .conversation-recipients svg { flex-shrink: 0; }
-.conversation-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 8px 16px; margin: 0; }
+.conversation-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: var(--space-8) var(--space-16); margin: 0; }
 .conversation-details dt, .conversation-details dd { margin: 0; min-width: 0; line-height: 1.5; }
 .conversation-details dt { color: var(--color-secondary); }
 .conversation-details dd { overflow-wrap: anywhere; user-select: text; text-wrap: pretty; }
 .conversation-date { font-variant-numeric: tabular-nums; }
 .expanded .conversation-chevron { transform: rotate(180deg); }
-.conversation-body { padding: 12px 0 0 32px; }
+.conversation-body { padding: var(--space-4) 0; }
 .conversation-body[hidden] { display: none; }
-/* Keep app actions aligned with the sender, not the edge-to-edge email body. */
-.conversation-body > .unsubscribe { margin-block: 0 12px; }
-.conversation-body > .unsubscribe > .unsubscribe-trigger {
-  box-sizing: border-box;
-  min-height: 32px;
-  max-width: 100%;
-  padding: 4px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--ui-control-radius);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.4;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.conversation-body > .unsubscribe > .unsubscribe-trigger:hover { background: var(--color-subtle); }
-.conversation-body > .unsubscribe > .unsubscribe-trigger svg { flex: none; color: var(--color-secondary); }
-.conversation-body .unsubscribe-domain {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--color-secondary);
-  font-size: 11px;
-  font-weight: 400;
-}
+.conversation-recipient-line .unsubscribe-domain { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--ui-font-caption); }
 .conversation-body .mail-body { min-height: 48px; }
 .conversation-body .translation-tools:empty { display: none; }
 .conversation-body .attachments { flex-wrap: wrap; }
 .conversation-body .attachment { max-width: 100%; overflow-wrap: anywhere; }
-.conversation-action-error { padding-inline-start: 32px; font-size: 12px; text-wrap: pretty; }
-.conversation-action-error p { margin: 8px 0 0; }
-.conversation-notice { padding: 12px; background: var(--color-subtle); border-radius: 8px; font-size: 13px; margin-bottom: 12px; }
+.conversation-action-error { font-size: var(--ui-font-small); text-wrap: pretty; }
+.conversation-action-error p { margin: var(--space-8) 0 0; }
+.conversation-notice { padding: var(--space-12); background: var(--color-subtle); border-radius: 8px; font-size: var(--ui-font-size); margin-bottom: var(--space-12); }
 @media (max-width: 1100px) {
   .conversation-summary { grid-template-columns: 24px minmax(0, 1fr) auto; }
   .conversation-expand-summary { grid-column: 2; grid-template-columns: minmax(0, 1fr); }
@@ -75,15 +52,17 @@
   .conversation-recipient-line { grid-row: 3; }
 }
 @media (max-width: 600px) {
-  .message.conversation { padding: 12px 0; }
-  .conversation-title { margin: 0 16px 8px; }
-  .message.conversation .conversation-title h2 { font-size: 20px; }
-  .conversation-summary { padding: 0 12px; column-gap: 6px; }
+  .message.conversation { padding: var(--space-12) 0; }
+  .conversation-title { margin: 0 var(--space-12); }
+  .message.conversation .conversation-title h2 { font-size: 18px; }
+  .conversation-summary { padding: 0 var(--space-12); column-gap: var(--space-6); }
   .conversation-message-actions .dakia-icon-button { min-height: var(--ui-touch-target); width: 36px; }
   .conversation-toggle { min-height: var(--ui-touch-target); }
   .conversation-recipient-line .conversation-recipients { min-height: 32px; }
-  .conversation-body { padding: 8px 0 0; }
-  .conversation-body > .unsubscribe { margin-inline: 42px 12px; }
-  .conversation-body > .unsubscribe > .unsubscribe-trigger { min-height: 44px; }
-  .conversation-action-error { padding: 0 16px; }
+  .conversation-body { padding: var(--space-4) 0 0; }
+  .conversation-action-error { padding: 0 var(--space-16); }
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .conversation-recipient-line .unsubscribe-trigger, .conversation-recipient-line .unsubscribe > a { display: inline-flex; align-items: center; min-height: var(--ui-touch-target); }
 }

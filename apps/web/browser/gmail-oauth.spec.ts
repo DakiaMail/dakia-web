@@ -91,7 +91,7 @@ for (const [theme, width, height] of [
       await page.getByRole("button", { name: "Open navigation" }).focus();
       await page.keyboard.press("Enter");
     }
-    await page.getByRole("button", { name: "Manage workspace" }).focus();
+    await page.getByRole("button", { name: "Settings" }).focus();
     await page.keyboard.press("Enter");
     const reconnect = page.locator(".workspace-account-actions").getByRole("button", { name: "Reconnect", exact: true });
     await reconnect.focus();

@@ -1,3 +1,4 @@
+import { ArrowLeft, X } from "./icons";
 import { Modal, TextInput } from "@mantine/core";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "./Button";
@@ -66,9 +67,9 @@ export function DateTimeSelector({ opened, title, confirmLabel, value = "", onCh
       <header className="dakia-datetime-header">
         {custom && <IconButton label="Back to time options" onClick={() => {
           setCustom(false); setError(""); requestAnimationFrame(() => pickRef.current?.focus());
-        }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m12 5-7 7 7 7M5 12h14" /></svg></IconButton>}
+        }}><ArrowLeft size={18} aria-hidden="true" /></IconButton>}
         <Modal.Title>{custom ? "Pick date & time" : title}</Modal.Title>
-        <IconButton label="Close time options" onClick={close}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M18 6 6 18" /></svg></IconButton>
+        <IconButton label="Close time options" onClick={close}><X size={18} aria-hidden="true" /></IconButton>
       </header>
       <p id={descriptionId} className="dakia-datetime-timezone">{Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll("_", " ")}</p>
       <Modal.Body>

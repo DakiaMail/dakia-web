@@ -1,5 +1,5 @@
 import { DropdownMenu, DropdownMenuItem, DropdownSubmenu, MailActionButton } from "@dakia/ui";
-import { Archive, Clock, FolderInput, Mail, MoreHorizontal, ShieldAlert, Star, Trash2 } from "lucide-react";
+import { Archive, Clock, FolderInput, Mail, MoreHorizontal, ShieldAlert, Star, FilledStar, Trash2 } from "@dakia/ui/icons";
 import { KeyHint } from "./KeyboardHints";
 import { classification, emailTypes, needsAttention } from "./classification";
 import type { Change, DetectedType } from "@dakia/api-types";
@@ -52,7 +52,7 @@ function ActionToolbar(props: Props & { senderAction?: SenderAction }) {
       <DropdownMenuItem label={props.messages.every(m => needsAttention(m)) ? "Dismiss attention" : "Needs attention"} disabled={props.pending} onClick={() => props.classify({ kind: "attention", value: !props.messages.every(m => needsAttention(m)) })} />
     </>}
     <DropdownMenuItem label="Mark read" icon={<Mail size={18} />} shortcutHint={<KeyHint keys="Shift+U" />} disabled={props.pending} onClick={props.read} />
-    <DropdownMenuItem label={props.starred ? "Unstar" : "Star"} aria-label={props.starred ? "Unstar selected messages" : "Star selected messages"} icon={<Star size={18} fill={props.starred ? "currentColor" : "none"} />} shortcutHint={<KeyHint keys="S" />} disabled={props.pending} onClick={props.toggleStar} />
+    <DropdownMenuItem label={props.starred ? "Unstar" : "Star"} aria-label={props.starred ? "Unstar selected messages" : "Star selected messages"} icon={props.starred ? <FilledStar size={18} /> : <Star size={18} />} shortcutHint={<KeyHint keys="S" />} disabled={props.pending} onClick={props.toggleStar} />
     {props.senderAction?.()}
   </>;
   return <div className="reader-toolbar" aria-label="Message actions">

@@ -1,3 +1,4 @@
+@font-face { font-family: "IBM Plex Sans Variable"; src: url("/ibm-plex-sans.woff2") format("woff2"); font-weight: 100 700; font-display: swap; }
 * { box-sizing: border-box; }
 body {
     display: grid;
@@ -15,18 +16,17 @@ main {
     padding: clamp(22px, 6vw, 34px);
     background: var(--color-surface);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--ui-panel-radius);
     box-shadow: var(--ui-panel-shadow);
 }
-img { display: block; width: 44px; height: 44px; margin-bottom: 16px; }
+img { display: block; width: 44px; height: 44px; margin-bottom: var(--space-16); }
 h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; letter-spacing: -.4px; }
 p { margin: 0; color: var(--color-secondary); overflow-wrap: anywhere; }
-.callback { margin-top: 6px; font-size: 13px; }
+.callback { margin-top: 6px; font-size: var(--ui-font-size); }
 label { display: block; margin: 18px 0 6px; font-weight: 600; }
 select {
-    display: block;
     width: 100%;
-    min-height: 44px;
+    min-height: var(--ui-touch-target);
     padding: 8px 10px;
     border: 1px solid var(--ui-button-border);
     border-radius: var(--ui-control-radius);
@@ -34,15 +34,15 @@ select {
     color: inherit;
     font: inherit;
 }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: 22px; }
 button, a {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 44px;
+    min-height: var(--ui-touch-target);
     padding: 8px 15px;
     border: 1px solid var(--ui-button-border);
-    border-radius: var(--ui-control-radius);
+    border-radius: var(--ui-button-radius);
     background: var(--ui-button-secondary-bg);
     color: var(--color-text);
     font: inherit;

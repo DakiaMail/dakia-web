@@ -59,8 +59,8 @@ for (const width of [390, 1480]) {
         const frame = page.frameLocator('iframe[title="Message body"]');
         const body = frame.locator("body");
         await expect(body).toContainText(plain ? "Plain text message" : "Thanks for your submission.");
-        await expect(body).toHaveCSS("color", plain && theme === "dark" ? "rgb(241, 242, 244)" : "rgb(32, 35, 43)");
-        await expect(frame.locator("html")).toHaveCSS("background-color", plain && theme === "dark" ? "rgb(32, 33, 38)" : "rgb(255, 255, 255)");
+        await expect(body).toHaveCSS("color", plain ? (theme === "dark" ? "rgb(215, 216, 220)" : "rgb(57, 59, 64)") : "rgb(32, 35, 43)");
+        await expect(frame.locator("html")).toHaveCSS("background-color", plain ? (theme === "dark" ? "rgb(32, 33, 38)" : "rgb(250, 250, 249)") : "rgb(255, 255, 255)");
         await expect(frame.locator("html")).toHaveCSS("color-scheme", plain && theme === "dark" ? "dark" : "light");
         if (plain) {
           await expect(body).toContainText("<safe> & readable.");

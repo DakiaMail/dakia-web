@@ -73,7 +73,7 @@ for (const [width, dark] of [[320, false], [390, false], [390, true], [600, fals
     if (width <= 600) {
       const last = (await page.locator(".message-row").last().boundingBox())!;
       const compose = (await page.locator(".list-compose").boundingBox())!;
-      expect(last.y + last.height).toBeLessThanOrEqual(compose.y);
+      expect(last.y).toBeGreaterThanOrEqual(compose.y + compose.height);
     }
   });
 }
@@ -84,10 +84,10 @@ test("keyboard selection, bulk state, stars and opening preserve separate target
   const checkbox = first.getByRole("checkbox");
   await checkbox.focus(); await page.keyboard.press("Space");
   await expect(checkbox).toBeChecked();
-  await expect(page.getByRole("button", { name: "1 selected · Clear" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear selection (1 selected)" })).toBeVisible();
   await page.locator(".message-row").nth(1).getByRole("checkbox").check();
-  await expect(page.getByRole("button", { name: "2 selected · Clear" })).toBeVisible();
-  await page.getByRole("button", { name: "2 selected · Clear" }).click();
+  await expect(page.getByRole("button", { name: "Clear selection (2 selected)" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear selection (2 selected)" }).click();
   await expect(checkbox).not.toBeChecked();
   await first.getByRole("button", { name: "Star message", exact: true }).click();
   await expect.poll(() => operations.length).toBe(1);
@@ -103,8 +103,8 @@ test("resizing actual list pane switches layout and remeasures virtual offsets",
   await expect(page.locator(".message-row").first()).toHaveCSS("height", "64px");
   await expect(page.getByRole("slider", { name: "Message list width" })).toHaveCount(0);
   await expect(page.getByLabel("Loaded messages")).toHaveCount(0);
-  await page.setViewportSize({ width: 1920, height: 980 });
-  await expect(page.locator(".message-row").first()).toHaveCSS("height", "52px");
+  await page.setViewportSize({ width: 880, height: 980 });
+  await expect(page.locator(".message-row").first()).toHaveCSS("height", "44px");
   const values = await page.locator(".message-row").evaluateAll(els => els.map(el => {
     const r = el.getBoundingClientRect(), sender = el.querySelector(".sender")!.getBoundingClientRect(), summary = el.querySelector(".message-summary")!.getBoundingClientRect();
     return { top: r.top, bottom: r.bottom, centered: Math.abs(sender.y + sender.height / 2 - summary.y - summary.height / 2) < 1 };

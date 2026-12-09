@@ -42,6 +42,60 @@ async fn snapshot_uids(
     }
 }
 
+// The default history page consumes at most 200 UIDs. Enumerating 1,024
+// every time repeats most of the response, and the first page used to
+// enumerate the whole label. Start with a smaller Gmail-only tail window.
+// Only skip older ranges on positive continuation evidence. When the tail
+// is sparse, extend it without re-reading it; then read the exact remaining
+// prefix before claiming completion, even for an empty tail.
+async fn gmail_snapshot_uids(
+    s: &mut Connection,
+    token: Option<&PageToken>,
+    uidnext: Option<u32>,
+    exists: Option<u32>,
+    limit: usize,
+) -> Result<Vec<u32>> {
+    let upper = token
+        .map(|t| t.upper_uid.min(t.before_uid.saturating_sub(1)))
+        .or_else(|| uidnext.and_then(|next| next.checked_sub(1)));
+    let Some(upper) = upper.filter(|upper| *upper > 1024) else {
+        return snapshot_uids(s, token, limit).await;
+    };
+    if token.is_none() && exists.is_some_and(|count| count <= limit as u32) {
+        return snapshot_uids(s, token, limit).await;
+    }
+    let narrow = (2 * limit as u32 + 1).max(64);
+    let narrow_lower = upper - narrow + 1;
+    let wide_lower = upper - 1023;
+    // UIDNEXT gives a useful lower bound for the head probe, but a new UID
+    // can arrive after EXAMINE. Include arrivals on the root page as before,
+    // without the reversed-range behavior of a literal '*'.
+    let tail_upper = if token.is_none() { u32::MAX } else { upper };
+    let mut candidates = Vec::new();
+    for (lower, upper) in [
+        (narrow_lower, tail_upper),
+        (wide_lower, narrow_lower - 1),
+        (1, wide_lower - 1),
+    ] {
+        let mut window = search_uids(s, &format!("ALL UID {lower}:{upper}")).await?;
+        if window.iter().any(|uid| *uid < lower || *uid > upper) {
+            // Don't turn an invalid provider observation into authoritative
+            // absence. Use the existing exact portable enumeration instead.
+            return match scoped_search("ALL", token) {
+                Some(query) => search_uids(s, &query).await,
+                None => Ok(Vec::new()),
+            };
+        }
+        window.sort_unstable();
+        window.dedup();
+        candidates.extend(window);
+        if candidates.len() > limit {
+            break;
+        }
+    }
+    Ok(candidates)
+}
+
 fn sequence(uids: &[u32]) -> String {
     uids.iter()
         .map(u32::to_string)
@@ -175,7 +229,12 @@ impl ImapProvider {
             });
             stage = "search";
             timing.stage(3);
-            let mut uids = snapshot_uids(&mut s, token, limit).await?;
+            let gmail = self.config.kind == ProviderKind::Gmail;
+            let mut uids = if gmail {
+                gmail_snapshot_uids(&mut s, token, selected.uidnext, selected.exists, limit).await?
+            } else {
+                snapshot_uids(&mut s, token, limit).await?
+            };
             uids.retain(|u| {
                 *u != 0 && token.is_none_or(|t| *u <= t.upper_uid && *u < t.before_uid)
             });
@@ -188,7 +247,6 @@ impl ImapProvider {
             let mut consumed = 0;
             let mut bytes = 0;
             let started = std::time::Instant::now();
-            let gmail = self.config.kind == ProviderKind::Gmail;
             // A wholly cold first chunk would otherwise pay two FETCH round
             // trips for every subsequent chunk. Prefer full metadata for the
             // remainder of this bounded page only. This is a cost heuristic,

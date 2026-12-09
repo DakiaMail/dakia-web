@@ -327,3 +327,183 @@ async fn bounded_uid_search_keeps_dense_continuation_and_falls_back_for_sparse_e
         server.await.unwrap();
     }
 }
+
+struct Known;
+#[async_trait::async_trait]
+impl MetadataLookup for Known {
+    async fn identity_known(&self, _: &Identity) -> Result<bool> {
+        Ok(true)
+    }
+    async fn reference_known(&self, _: &MessageRef) -> Result<bool> {
+        Ok(true)
+    }
+}
+
+fn search_reply(uids: &[u32]) -> String {
+    format!(
+        "* SEARCH{}\r\n$TAG OK done\r\n",
+        if uids.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", sequence(uids).replace(',', " "))
+        }
+    )
+}
+
+#[tokio::test]
+async fn gmail_dense_head_and_history_use_one_small_search_each() {
+    let f = Fixture::new().await;
+    let mut config = f.config(Security::Tls);
+    config.kind = ProviderKind::Gmail;
+    let provider = ImapProvider::new(config, credentials())
+        .unwrap()
+        .with_root(native_tls::Certificate::from_der(&f.cert).unwrap())
+        .unwrap();
+    let peer = tokio::spawn(async move {
+        let mut wire = f.accept(false, false).await;
+        imap_login(&mut wire, false).await;
+        command(
+            &mut wire,
+            "CAPABILITY",
+            "* CAPABILITY IMAP4rev1 X-GM-EXT-1\r\n$TAG OK done\r\n",
+        )
+        .await;
+        let mut search_bytes = 0;
+        for (lower, upper, newest) in [(9600, u32::MAX, 10_001), (9401, 9801, 9801)] {
+            command(&mut wire, "EXAMINE \"INBOX\"", "* 10000 EXISTS\r\n* OK [UIDVALIDITY 17] valid\r\n* OK [UIDNEXT 10001] next\r\n$TAG OK selected\r\n").await;
+            // A UID assigned between EXAMINE and SEARCH is included on the root.
+            let candidates: Vec<_> = (lower..=newest).collect();
+            let response = search_reply(&candidates);
+            search_bytes += response.split_once("\r\n").unwrap().0.len() + 2;
+            command(
+                &mut wire,
+                &format!("UID SEARCH ALL UID {lower}:{upper}"),
+                &response,
+            )
+            .await;
+            let uids: Vec<_> = (newest - 199..=newest).rev().take(200).collect();
+            assert_eq!(uids.len(), 200);
+            for chunk in uids.chunks(50) {
+                command(
+                    &mut wire,
+                    &format!(
+                        "UID FETCH {} (UID FLAGS X-GM-MSGID X-GM-LABELS)",
+                        sequence(chunk)
+                    ),
+                    &format!("{}$TAG OK done\r\n", observations(chunk, false)),
+                )
+                .await;
+            }
+        }
+        let prior_bytes: usize = [
+            (1..=10001).collect::<Vec<_>>(),
+            (8778..=9801).collect::<Vec<_>>(),
+        ]
+        .iter()
+        .map(|uids| search_reply(uids).split_once("\r\n").unwrap().0.len() + 2)
+        .sum();
+        assert!(
+            search_bytes * 10 < prior_bytes,
+            "{search_bytes} vs {prior_bytes}"
+        );
+        (search_bytes, prior_bytes)
+    });
+    let cold = provider
+        .reconcile("INBOX", None, 200, &Known, None)
+        .await
+        .unwrap();
+    assert_eq!(cold.rows.len(), 200);
+    let next = cold.next.as_ref().unwrap();
+    assert_eq!((next.upper_uid, next.before_uid), (10_001, 9_802));
+    let warm = provider
+        .reconcile("INBOX", Some(next), 200, &Known, None)
+        .await
+        .unwrap();
+    assert_eq!(warm.rows.len(), 200);
+    assert_eq!(warm.next.as_ref().unwrap().before_uid, 9_602);
+    assert!(!warm.full_coverage);
+    drop(provider);
+    let (after, before) = peer.await.unwrap();
+    println!(
+        "Gmail dense fixture: two searches; untagged search response bytes {before} -> {after}"
+    );
+}
+
+#[tokio::test]
+async fn gmail_sparse_history_only_finishes_after_reading_the_older_prefix() {
+    let f = Fixture::new().await;
+    let mut config = f.config(Security::Tls);
+    config.kind = ProviderKind::Gmail;
+    config.full_imap_exposure_confirmed = true;
+    let provider = ImapProvider::new(config, credentials())
+        .unwrap()
+        .with_root(native_tls::Certificate::from_der(&f.cert).unwrap())
+        .unwrap();
+    let peer = tokio::spawn(async move {
+        let mut wire = f.accept(false, false).await;
+        imap_login(&mut wire, false).await;
+        command(
+            &mut wire,
+            "CAPABILITY",
+            "* CAPABILITY IMAP4rev1 CONDSTORE X-GM-EXT-1\r\n$TAG OK done\r\n",
+        )
+        .await;
+        command(&mut wire, "EXAMINE \"INBOX\" (CONDSTORE)", "* 5 EXISTS\r\n* OK [UIDVALIDITY 17] valid\r\n* OK [UIDNEXT 10001] next\r\n* OK [HIGHESTMODSEQ 90] high\r\n$TAG OK selected\r\n").await;
+        command(
+            &mut wire,
+            "UID SEARCH ALL UID 9737:9800",
+            &search_reply(&[9800, 9800]),
+        )
+        .await;
+        command(
+            &mut wire,
+            "UID SEARCH ALL UID 8777:9736",
+            &search_reply(&[9000]),
+        )
+        .await;
+        command(
+            &mut wire,
+            "UID SEARCH ALL UID 1:8776",
+            &search_reply(&[2, 8776]),
+        )
+        .await;
+        // The entire page has exact search evidence, except 9000 was expunged
+        // before FETCH. The provider must not emit that row.
+        let uids = [9800, 8776, 2];
+        command(
+            &mut wire,
+            "UID FETCH 9800,9000,8776,2 (UID FLAGS X-GM-MSGID X-GM-LABELS)",
+            &format!("{}$TAG OK done\r\n", observations(&uids, false)),
+        )
+        .await;
+    });
+    let token = PageToken {
+        graph_next: None,
+        account_id: "fixture-account".into(),
+        folder: "INBOX".into(),
+        uidvalidity: 17,
+        upper_uid: 10_000,
+        before_uid: 9801,
+        query: Search::default(),
+        modseq: Some(87),
+    };
+    let page = provider
+        .reconcile("INBOX", Some(&token), 20, &Known, None)
+        .await
+        .unwrap();
+    assert!(page.full_coverage);
+    assert!(page.next.is_none());
+    assert_eq!(page.checkpoint.unwrap().modseq, 87);
+    assert_eq!(
+        page.rows
+            .iter()
+            .map(|row| match row {
+                MetadataChange::Mutable(row) => row.reference.uid,
+                _ => panic!("expected mutable metadata"),
+            })
+            .collect::<Vec<_>>(),
+        vec![9800, 8776, 2]
+    );
+    drop(provider);
+    peer.await.unwrap();
+}

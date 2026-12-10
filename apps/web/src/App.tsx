@@ -1344,11 +1344,11 @@ export function App() {
           {rows.length ? "Couldn’t update mail. Showing saved messages." : "Couldn’t load mail."}
         </InlineNotice>}
         {keyboardPreferences.hints && <div className="keyboard-hints">
-          <span><kbd>Tab</kbd> Navigate controls</span><span><kbd>Enter</kbd> Activate</span>
+          <span className="keyboard-hint"><kbd>Tab</kbd> Navigate controls</span><span className="keyboard-hint"><kbd>Enter</kbd> Activate</span>
           {keyboardPreferences.shortcuts && <>
-            <span><kbd>J</kbd> / <kbd>K</kbd> Next / previous</span><span><kbd>E</kbd> Archive</span><span><kbd>R</kbd> Reply</span>
-            <button title="Keyboard shortcuts" onClick={() => setShortcutHelp(true)} aria-label="Keyboard shortcuts"><kbd>?</kbd> All shortcuts</button>
+            <span className="keyboard-hint"><kbd>J</kbd> / <kbd>K</kbd> Next / previous</span><span className="keyboard-hint"><kbd>E</kbd> Archive</span><span className="keyboard-hint"><kbd>R</kbd> Reply</span>
           </>}
+          <Button variant="tertiary" onClick={() => setShortcutHelp(true)}>Keyboard shortcuts</Button>
         </div>}
       </main>
       <section className="reader" aria-label="Reading pane" tabIndex={-1}>

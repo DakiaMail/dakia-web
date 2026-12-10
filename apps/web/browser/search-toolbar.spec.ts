@@ -109,7 +109,12 @@ for (const theme of ["light", "dark"]) for (const width of [1480, 900, 390, 320]
     await expect(input).toHaveValue("launch"); await expect(input).toBeFocused();
     await input.press("Enter");
     await expect.poll(() => requests.searches.includes("launch")).toBe(true);
-    await expect(page.getByRole("button", { name: "Back to inbox", exact: true })).toBeVisible();
+    const back = page.getByRole("button", { name: "Back to inbox", exact: true });
+    if (width <= 900) await expect(back).toBeVisible();
+    else {
+      await expect(back).toBeHidden();
+      await expect(page.getByRole("group", { name: "Applied search filters" })).toBeHidden();
+    }
     await expect(input).toBeFocused();
     await page.getByRole("button", { name: "Search filters", exact: true }).focus(); await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Search filters", exact: true });
@@ -157,8 +162,12 @@ for (const theme of ["light", "dark"]) for (const width of [1480, 900, 390, 320]
     await selectAccount(page, "work");
     await expect(input).toHaveValue("launch");
     await expect(page.locator('nav[aria-label="Accounts"] button.selected')).toHaveText(/Work/);
-    await page.getByRole("button", { name: "Back to inbox", exact: true }).focus(); await page.keyboard.press("Enter");
+    await (width <= 900 ? back : page.getByRole("button", { name: "Clear search text" })).press("Enter");
     await expect(input).toHaveValue("");
+    if (width > 900) {
+      await expect(input).toBeFocused();
+      await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toHaveCount(1);
+    }
     await input.fill("launch");
     await expect(page.getByRole("option", { name: /A few thoughts on the launch/ })).toBeVisible();
     await page.screenshot({ animations: "disabled", path: `artifacts/search-toolbar/autocomplete-${theme}-${width}.png` });

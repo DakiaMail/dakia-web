@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "revision": "personal-first-8",
+  "revision": "personal-first-9",
   "type_phrases": [
     {
       "type": "receipt",
@@ -158,8 +158,11 @@
     ],
     "track_shipment": [
       "track shipment",
+      "track your shipment",
       "track package",
-      "track your order"
+      "track your package",
+      "track parcel",
+      "track your parcel"
     ],
     "manage_booking": [
       "manage booking",
@@ -168,12 +171,6 @@
     "export_archive": [
       "archive of",
       "data requested"
-    ],
-    "shipping_status": [
-      "out for delivery",
-      "delivered",
-      "in transit",
-      "has shipped"
     ],
     "flight_status": [
       "cancelled",
@@ -196,7 +193,8 @@
   "patterns": {
     "valid_amount": "(?i)^(?:(?:USD|EUR|GBP|\\$|€|£)\\s*\\d+(?:[., \\x{00a0}\\x{202f}]\\d{3})*(?:[.,]\\d{2})?|\\d+(?:[., \\x{00a0}\\x{202f}]\\d{3})*(?:[.,]\\d{2})?\\s*(?:USD|EUR|GBP|€|£|\\$))$",
     "amount": "(?i)\\b(?:total(?: paid| due)?|amount paid|amount due|payment of)\\s*:?\\s*((?:USD|EUR|GBP|\\$|€|£)\\s*\\d[\\d., \\x{00a0}\\x{202f}]*|\\d[\\d., \\x{00a0}\\x{202f}]*\\s*(?:USD|EUR|GBP|€|£|\\$))(?:\\s|[;:!?)]|$)",
-    "reference": "(?i)(?:order (?:number|reference|#)|booking reference|tracking number)\\s*[:#]?\\s*([A-Z0-9][A-Z0-9-]{3,24})\\b",
+    "order_reference": "(?i)\\border (?:number|reference|#)\\s*[:#]?\\s*([A-Z0-9][A-Z0-9-]{3,24})\\b",
+    "booking_reference": "(?i)\\bbooking reference\\s*[:#]?\\s*([A-Z0-9][A-Z0-9-]{3,24})\\b",
     "code_validity": "(?i)(?:expires? in|valid for)\\s+(\\d{1,3})\\s+(seconds?|minutes?|hours?)",
     "verification_code": "(?i)(?:verification code|security code|one[- ]time code|login code|sign-in code|authentication code|pin code|one[- ]time password|otp)\\s*(?:is|:|=)?\\s*([A-Z0-9]{4,10})\\b",
     "flight_route": "(?i)\\bfrom\\s+([A-Z]{3}\\s+to\\s+[A-Z]{3})\\b",

@@ -78,7 +78,7 @@ export function Conversation(props: Props) {
       <h2 dir="auto">{selected.subject || "(No subject)"}</h2>
     </div>
 
-    {thread.isError && !last?.complete && <InlineNotice error action={<Button variant="tertiary" onClick={() => void thread.refetch()}>Retry</Button>}>Couldn’t check for other messages</InlineNotice>}
+    {rows.length > 1 && thread.isError && !last?.complete && <InlineNotice error action={<Button variant="tertiary" onClick={() => void thread.refetch()}>Retry conversation</Button>}>Couldn’t check for more messages.</InlineNotice>}
     <div className="conversation-messages">
       {rows.map((message, i) => <ConversationMessage key={`${message.account_id}/${message.id}`} {...props} message={message}
         initiallyOpen={message.id === selected.id || (!!last?.complete && i === rows.length - 1)} />)}

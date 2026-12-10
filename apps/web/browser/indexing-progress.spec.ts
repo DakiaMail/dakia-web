@@ -28,6 +28,11 @@ for (const theme of ["light", "dark"]) for (const viewport of [{width:1480,heigh
     await work.focus();
     const bar=page.getByRole("progressbar",{name:"Updating Work"});
     await expect(bar).toBeVisible();
+    const accountBox = (await work.boundingBox())!;
+    const textBox = (await work.locator(".account-name").boundingBox())!;
+    const trackBox = (await bar.boundingBox())!;
+    expect(trackBox.x).toBe(textBox.x);
+    expect(accountBox.x + accountBox.width - trackBox.x - trackBox.width).toBe(textBox.x - accountBox.x);
     await expect(bar).not.toHaveAttribute("aria-valuenow");
     if(reducedMotion) expect(await bar.locator("span").evaluate(element=>getComputedStyle(element).animationName)).toBe("none");
     await expect(work).toBeFocused();

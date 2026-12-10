@@ -76,6 +76,16 @@ fn current_text(text: &str) -> String {
         .take(MAX_TEXT)
         .collect()
 }
+fn hidden_or_quoted(element: &scraper::node::Element) -> bool {
+    matches!(
+        element.name(),
+        "script" | "style" | "blockquote" | "head" | "template"
+    ) || element.attr("hidden").is_some()
+        || element
+            .attr("class")
+            .is_some_and(|c| has(c, &["gmail_quote", "yahoo_quoted"]))
+        || element.attr("id") == Some("divRplyFwdMsg")
+}
 fn visible_html(doc: &Html) -> String {
     doc.tree
         .root()
@@ -84,17 +94,9 @@ fn visible_html(doc: &Html) -> String {
             let scraper::Node::Text(text) = node.value() else {
                 return None;
             };
-            let quoted = node.ancestors().any(|a| {
-                a.value().as_element().is_some_and(|e| {
-                    matches!(
-                        e.name(),
-                        "script" | "style" | "blockquote" | "head" | "template"
-                    ) || e.attr("hidden").is_some()
-                        || e.attr("class")
-                            .is_some_and(|c| has(c, &["gmail_quote", "yahoo_quoted"]))
-                        || e.attr("id").is_some_and(|id| id == "divRplyFwdMsg")
-                })
-            });
+            let quoted = node
+                .ancestors()
+                .any(|a| a.value().as_element().is_some_and(hidden_or_quoted));
             (!quoted).then_some(text.as_ref())
         })
         .collect::<Vec<_>>()
@@ -190,30 +192,11 @@ fn structured(value: &Value, out: &mut Classification, depth: usize) {
     };
     if let Some(t) = t {
         add(out, t.clone());
-        for (key, label, copy) in [
-            ("orderNumber", "Order", true),
-            ("confirmationNumber", "Reference", true),
-            ("reservationNumber", "Reference", true),
-            ("trackingNumber", "Tracking", true),
-            ("flightNumber", "Flight", false),
-            ("startDate", "Starts", false),
-            ("departureTime", "Departs", false),
-        ] {
-            if let Some(value) = obj.get(key).and_then(Value::as_str) {
-                detail(
-                    out,
-                    t.clone(),
-                    label,
-                    value.into(),
-                    copy.then_some(DetailAction::Copy),
-                );
-            }
-        }
         if kind == "ParcelDelivery" {
             if let Some(link) = obj
                 .get("trackingUrl")
                 .and_then(Value::as_str)
-                .filter(|s| safe_link(s))
+                .filter(|s| s.starts_with("https://") && safe_link(s))
             {
                 detail(
                     out,
@@ -222,6 +205,25 @@ fn structured(value: &Value, out: &mut Classification, depth: usize) {
                     link.into(),
                     Some(DetailAction::Open),
                 );
+            }
+        } else {
+            for (key, label, copy) in [
+                ("orderNumber", "Order", true),
+                ("confirmationNumber", "Reference", true),
+                ("reservationNumber", "Reference", true),
+                ("flightNumber", "Flight", false),
+                ("startDate", "Starts", false),
+                ("departureTime", "Departs", false),
+            ] {
+                if let Some(value) = obj.get(key).and_then(Value::as_str) {
+                    detail(
+                        out,
+                        t.clone(),
+                        label,
+                        value.into(),
+                        copy.then_some(DetailAction::Copy),
+                    );
+                }
             }
         }
         if obj
@@ -531,22 +533,20 @@ pub fn detect(input: &EmailClassificationInput) -> Classification {
     if out.types.contains(&DetectedType::SecurityAlert) {
         attention(&mut out, "Account security", None);
     }
-    if let Some(reference) = regex(RULES.pattern("reference"), &own) {
-        let t = if out.types.contains(&DetectedType::FlightBooking) {
-            DetectedType::FlightBooking
-        } else if out.types.contains(&DetectedType::Shipping) {
-            DetectedType::Shipping
-        } else {
-            DetectedType::Order
-        };
+    for (t, key) in [
+        (DetectedType::FlightBooking, "booking_reference"),
+        (DetectedType::Order, "order_reference"),
+    ] {
         if out.types.contains(&t) {
-            detail(
-                &mut out,
-                t,
-                "Reference",
-                reference,
-                Some(DetailAction::Copy),
-            );
+            if let Some(reference) = regex(RULES.pattern(key), &own) {
+                detail(
+                    &mut out,
+                    t,
+                    "Reference",
+                    reference,
+                    Some(DetailAction::Copy),
+                );
+            }
         }
     }
     if out.types.iter().any(|t| {
@@ -569,27 +569,44 @@ pub fn detect(input: &EmailClassificationInput) -> Classification {
             detail(&mut out, t, "Total", amount, None);
         }
     }
-    for (t, key) in [
-        (DetectedType::Shipping, "shipping_status"),
-        (DetectedType::FlightBooking, "flight_status"),
-    ] {
-        if out.types.contains(&t) {
-            if let Some(phrase) = RULES.phrases[key]
-                .iter()
-                .find(|phrase| text.contains(phrase.as_str()))
-            {
-                detail(&mut out, t, "Status", phrase.clone(), None);
-            }
+    if out.types.contains(&DetectedType::FlightBooking) {
+        if let Some(phrase) = RULES.phrases["flight_status"]
+            .iter()
+            .find(|phrase| text.contains(phrase.as_str()))
+        {
+            detail(
+                &mut out,
+                DetectedType::FlightBooking,
+                "Status",
+                phrase.clone(),
+                None,
+            );
         }
     }
     static ANCHOR: LazyLock<Selector> = LazyLock::new(|| Selector::parse("a[href]").unwrap());
     for a in doc.select(&ANCHOR).take(100) {
-        let label = a.text().collect::<Vec<_>>().join(" ").to_lowercase();
+        let label = a
+            .text()
+            .flat_map(str::split_whitespace)
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
         let link = a.value().attr("href").unwrap_or("");
         if !safe_link(link) {
             continue;
         }
-        if out.types.contains(&DetectedType::Shipping) && RULES.has("track_shipment", &label) {
+        if out.types.contains(&DetectedType::Shipping)
+            && link.starts_with("https://")
+            && RULES.phrases["track_shipment"].contains(&label)
+            && !hidden_or_quoted(a.value())
+            && !a
+                .ancestors()
+                .any(|node| node.value().as_element().is_some_and(hidden_or_quoted))
+            && !out
+                .details
+                .iter()
+                .any(|detail| detail.email_type == DetectedType::Shipping)
+        {
             detail(
                 &mut out,
                 DetectedType::Shipping,
@@ -663,6 +680,46 @@ mod tests {
         );
         assert_eq!(c.kind, InboxKind::Personal);
         assert!(c.types.contains(&DetectedType::EventInvitation));
+    }
+    #[test]
+    fn shipping_details_require_an_explicit_tracking_link() {
+        let mut m = mail(
+            "Your order confirmation",
+            "Order number ABCD-1234. Your shipment is out for delivery. Tracking number TRACK123.",
+        );
+        m.html =
+            r#"<blockquote><a href="https://carrier.example/old">Track shipment</a></blockquote>
+            <a hidden href="https://carrier.example/hidden">Track shipment</a>
+            <a href="https://merchant.example/orders">Track your order</a>
+            <a href="http://carrier.example/insecure">Track shipment</a>
+            <a href="https://carrier.example/current"><b>Track</b> your package</a>"#
+                .into();
+        let c = detect(&m);
+        let shipping: Vec<_> = c
+            .details
+            .iter()
+            .filter(|d| d.email_type == DetectedType::Shipping)
+            .collect();
+        assert_eq!(shipping.len(), 1);
+        assert_eq!(shipping[0].action, Some(DetailAction::Open));
+        assert_eq!(shipping[0].value, "https://carrier.example/current");
+        assert!(c
+            .details
+            .iter()
+            .any(|d| d.email_type == DetectedType::Order && d.value == "ABCD-1234"));
+
+        m.html = r#"<script type="application/ld+json">{"@context":"https://schema.org","@type":"ParcelDelivery",
+            "trackingUrl":"https://carrier.example/structured","trackingNumber":"TRACK123",
+            "orderNumber":"ABCD-1234"}</script>"#
+            .into();
+        let c = detect(&m);
+        let shipping: Vec<_> = c
+            .details
+            .iter()
+            .filter(|d| d.email_type == DetectedType::Shipping)
+            .collect();
+        assert_eq!(shipping.len(), 1);
+        assert_eq!(shipping[0].value, "https://carrier.example/structured");
     }
     #[test]
     fn mixed_support_and_named_newsletters() {

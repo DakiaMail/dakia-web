@@ -13,6 +13,7 @@ export interface SearchFieldProps {
   value: string;
   onChange: (value: string) => void;
   onSearch: () => void;
+  onClear?: () => void;
   onDismiss?: () => void;
   label: string;
   placeholder?: string;
@@ -28,7 +29,7 @@ export interface SearchFieldProps {
 
 /** Editable combobox: focus stays in the input; only explicit arrow navigation selects a match. */
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField({
-  value, onChange, onSearch, onDismiss, label, placeholder = label, searchActionLabel, icon, clearIcon, options = [], loading, status, shortcutHint, className = "",
+  value, onChange, onSearch, onClear, onDismiss, label, placeholder = label, searchActionLabel, icon, clearIcon, options = [], loading, status, shortcutHint, className = "",
 }, ref) {
   const id = useId();
   const composing = useRef(false);
@@ -71,7 +72,11 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
             if (expanded && active >= 0) { options[active].onSelect(); setOpened(false); setSelection(undefined); } else submit();
           }
         }} />
-      {value && <button type="button" aria-label="Clear search text" className="dakia-search-clear" onClick={() => { onChange(""); setSelection(undefined); input.current?.focus(); }}>{clearIcon}</button>}
+      {value && <button type="button" aria-label="Clear search text" className="dakia-search-clear" onClick={() => {
+        if (onClear) onClear(); else onChange("");
+        setSelection(undefined);
+        input.current?.focus();
+      }}>{clearIcon}</button>}
       {!value && shortcutHint}
     </div>
     {expanded && <div className="dakia-search-popup">

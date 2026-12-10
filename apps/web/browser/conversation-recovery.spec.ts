@@ -29,12 +29,12 @@ for (const dark of [false,true]) test(`mobile attention default and explicit cho
  await expect(page.getByRole('button',{name:'Open navigation',exact:true})).toBeVisible();
  await page.screenshot({path:`artifacts/conversation-recovery/attention-${dark?'dark':'light'}.png`,animations:'disabled'});
 });
-for(const failure of ['initial','continuation','expired','transient','pending','none'] as const)test(`mobile conversation discovery ${failure}`,async({page})=>{
+for(const failure of ['initial','continuation','expired','known-thread','transient','pending','none'] as const)test(`mobile conversation discovery ${failure}`,async({page})=>{
  await page.clock.setFixedTime(new Date("2001-02-04T12:00:00Z"));
  await page.setViewportSize({width:390,height:700});
  let failures=0,complete=false;
  let release=()=>{};const pending=new Promise<void>(resolve=>{release=resolve;});
- const paths:string[]=[];
+ const rows = failure === 'known-thread' ? [message, {...message, id: 'reply', received_at: '2001-02-02T09:15:00Z'}] : [message];
  await page.route('**/api/**',async route=>{
   const url=new URL(route.request().url()),path=url.pathname;
   const respond=(value:unknown,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});
@@ -42,33 +42,37 @@ for(const failure of ['initial','continuation','expired','transient','pending','
   if(path==='/api/accounts')return respond(fixtureAccounts);
   if(path==='/api/search'||path.endsWith('/messages'))return respond({...mail,rows:[message]});
   if(path.endsWith('/conversation')){
-   paths.push(url.search);
-   if(url.searchParams.has('snapshot'))return respond({rows:[message],complete,continuation:null});
+   if(url.searchParams.has('snapshot'))return respond({rows,complete,continuation:null});
    const continuation=url.searchParams.has('continuation');
-   if(failures < (failure==='expired'||failure==='transient'?1:2) && (((failure==='initial'||failure==='transient')&&!continuation)||((failure==='continuation'||failure==='expired')&&continuation))){failures++;return respond({code:failure==='expired'?'conversation_refresh_required':'provider_unavailable'},failure==='expired'?409:502);}
+   if(failures < (failure==='expired'||failure==='transient'?1:2) && (((failure==='initial'||failure==='transient'||failure==='known-thread')&&!continuation)||((failure==='continuation'||failure==='expired')&&continuation))){failures++;return respond({code:failure==='expired'?'conversation_refresh_required':'provider_unavailable'},failure==='expired'?409:502);}
    if(continuation && failure==='pending')await pending;
-   if(continuation || failure==='none'){complete=true;return respond({rows:[message],complete:true,continuation:null});}
-   return respond({rows:[message],complete:false,continuation:'opaque-fixture'});
+   if(continuation || failure==='none'){complete=true;return respond({rows,complete:true,continuation:null});}
+   return respond({rows,complete:false,continuation:'opaque-fixture'});
   }
   if(path.endsWith('/unsubscribe'))return respond(null);
   if(path.includes('/messages/'))return respond({...content,message:message,html:'<p>Example message body</p>',text:'Example message body',attachments:[{id:'file-a',filename:'alpha.txt',size_bytes:128,mime_type:'text/plain'},{id:'file-b',filename:'beta.txt',size_bytes:256,mime_type:'text/plain'},{id:'file-c',filename:'gamma.txt',size_bytes:384,mime_type:'text/plain'}]});
   return respond([]);
  });
  await page.goto('/');await page.getByRole('button',{name:/Example sender.*Fixture message/}).press('Enter');
- await expect(page.locator('.conversation-message')).toHaveCount(1);
- await expect(page.frameLocator('iframe[title="Message body"]').getByText('Example message body')).toBeVisible();
- await expect(page.locator('.attachment')).toHaveCount(3);
- await expect(page.locator('.conversation-summary time')).toHaveAttribute('datetime','2001-02-03T09:15:00Z');
- await expect(page.locator('.attachment').first()).toHaveAttribute('href',/file-a/);
- const error=page.getByText('Couldn’t check for other messages',{exact:true});
+ await expect(page.locator('.conversation-message')).toHaveCount(rows.length);
+ const selected=page.locator('.conversation-message').first();
+ await expect(selected.frameLocator('iframe[title="Message body"]').getByText('Example message body')).toBeVisible();
+ await expect(selected.locator('.attachment')).toHaveCount(3);
+ await expect(selected.locator('.conversation-summary time')).toHaveAttribute('datetime','2001-02-03T09:15:00Z');
+ await expect(selected.locator('.attachment').first()).toHaveAttribute('href',/file-a/);
+ const error=page.getByRole('article',{name:'Conversation'}).getByRole('alert');
  if(failure==='pending'){await expect(error).toHaveCount(0);await page.screenshot({path:'artifacts/conversation-recovery/message-pending.png'});release();}
- if(failure!=='none'&&failure!=='transient'&&failure!=='pending'){
-  await expect(error).toBeVisible();
-  await page.screenshot({path:`artifacts/conversation-recovery/message-${failure}.png`});
-  const retry=page.getByRole('button',{name:'Retry',exact:true});await retry.focus();await page.keyboard.press('Enter');
+ if(failure==='known-thread'){
+  await expect(error).toContainText('Couldn’t check for more messages.');
+  await page.getByRole('button',{name:'Retry conversation',exact:true}).press('Enter');
+  await expect.poll(()=>complete).toBe(true);
+ } else if (failure==='initial'||failure==='continuation'||failure==='expired') {
+  await expect.poll(()=>failures).toBe(failure==='expired'?1:2);
+ } else {
+  await expect.poll(()=>complete).toBe(true);
  }
- await expect(error).toHaveCount(0);await expect.poll(()=>complete).toBe(true);
- await expect(page.locator('.conversation-message')).toHaveCount(1);await expect(page.locator('.attachment')).toHaveCount(3);
+ await expect(error).toHaveCount(0);
+ await expect(page.locator('.conversation-message')).toHaveCount(rows.length);await expect(selected.locator('.attachment')).toHaveCount(3);
  await expect(page.getByRole('button',{name:'Original size',exact:true})).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:`artifacts/conversation-recovery/message-recovered-${failure}.png`});

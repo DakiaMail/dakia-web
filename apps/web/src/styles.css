@@ -170,6 +170,7 @@ kbd {
   justify-content: center;
 }
 .sidebar nav {
+  --sidebar-row-inset: 10px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -179,7 +180,7 @@ kbd {
   width: 100%;
   justify-content: flex-start;
   min-height: 38px;
-  padding: var(--space-8) 10px;
+  padding: var(--space-8) var(--sidebar-row-inset);
   text-align: left;
 }
 .message-row.selected {
@@ -547,19 +548,20 @@ kbd {
   .row-quick-actions, .message-row .account-label { transition: none; transform: none; }
 }
 .keyboard-hints {
-  min-height: 35px;
+  min-height: 36px;
   flex-shrink: 0;
-  flex-wrap: wrap;
   display: flex;
-  gap: 7px;
+  gap: var(--space-12);
   align-items: center;
   border-top: 1px solid var(--color-border);
-  padding: 0 18px;
+  padding: var(--space-4) var(--space-12);
   color: var(--color-secondary);
-  font-size: 10px;
+  font-size: var(--ui-font-caption);
 }
-.keyboard-hints kbd:not(:first-child) {
-  margin-left: 10px;
+.keyboard-hint { display: inline-flex; align-items: center; gap: var(--space-4); white-space: nowrap; }
+.keyboard-hints > button { font: inherit; margin-inline-start: auto; }
+@container mailbox (max-width: 639px) {
+  .keyboard-hint { display: none; }
 }
 .reader {
   container-type: inline-size;
@@ -1448,8 +1450,6 @@ body {
   white-space: nowrap;
 }
 .primary .key-hint { color: inherit; border-color: currentColor; }
-.keyboard-hints > span { white-space: nowrap; }
-.keyboard-hints > button { font: inherit; color: inherit; padding: 3px; }
 .keyboard-dialog { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(680px, calc(100vw - 32px)); max-height: min(760px, calc(100dvh - 40px)); display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; }
 .keyboard-dialog > header { flex-shrink: 0; padding: var(--space-16) var(--space-24); }
 .shortcut-help { padding: 20px var(--space-24) var(--space-24); overflow-y: auto; }
@@ -1620,6 +1620,9 @@ body {
 .mail-search-toolbar > .mail-search-refinements { grid-column: 1 / -1; grid-row: 2; }
 .mail-search-refinements { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-6); min-width: 0; padding-top: 3px; }
 .mail-search-refinements .dakia-button { min-height: var(--ui-control-height); font-size: var(--ui-font-small); padding: 3px var(--space-6); }
+@media (min-width: 901px) {
+  .mail-search-refinements:has(> .mail-search-back:only-child) { display: none; }
+}
 .mail-search-filter-form { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-4); }
 .mail-search-filter-form > header { display: flex; align-items: center; justify-content: space-between; margin: -4px -4px 0; }
 .mail-search-filter-back { padding: var(--space-6) var(--space-4); color: var(--color-secondary); font-size: var(--ui-font-size); }
@@ -1657,7 +1660,8 @@ body {
 .account-entry > button { width: 100%; }
 .account-indexing {
   height: 2px;
-  margin: 0 10px 3px 36px;
+  margin-block: 0 3px;
+  margin-inline: var(--sidebar-row-inset);
   overflow: hidden;
   border-radius: 2px;
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);

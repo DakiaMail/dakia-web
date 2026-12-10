@@ -103,6 +103,7 @@ for (const failure of ["expired", "provider", "snapshot"] as const) test(`conver
   await expect(page.getByText("Couldn’t check for more messages.", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Retry conversation", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check for more messages", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("article", { name: "Conversation" }).getByRole("alert")).toHaveCount(0);
   await expect(page.frameLocator('iframe[title="Message body"]').getByText("EXAMPLE FITNESS", { exact: true })).toBeVisible();
   await screenshot(page, `conversation-${failure}-failure`);
   expect(state.writes).toEqual([]);

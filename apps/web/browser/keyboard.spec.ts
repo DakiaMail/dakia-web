@@ -233,7 +233,15 @@ test("keyboard hints and shortcut opt-out persist, and the shortcut reference is
   await hints.focus(); await page.keyboard.press("Space");
   await expect(hints).toBeChecked();
   await page.goBack();
-  await expect(page.locator(".keyboard-hints")).toContainText("Next / previous");
+  const footer = page.locator(".keyboard-hints");
+  const help = footer.getByRole("button", { name: "Keyboard shortcuts" });
+  await expect(help).toBeVisible();
+  await expect(footer.getByText("Next / previous", { exact: false })).toBeHidden();
+  expect(await footer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await help.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(help).toBeFocused();
   await expect(page.getByRole("button", { name: "Archive", exact: true }).locator("kbd")).toHaveText("E");
   await page.locator(".mailbox").focus(); await page.keyboard.press("?");
   await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" }).getByLabel("Shift+R", { exact: true })).toBeVisible();

@@ -69,6 +69,7 @@ export function MailSearch({ value, committed, ids, accounts, onChange, onSearch
         <SearchField ref={input} className={`search ${committed ? "results-search" : ""}`} label="Search all mail" placeholder="Search mail" searchActionLabel={`Search all mail for “${text}”`}
           onDismiss={() => document.querySelector<HTMLElement>(".mailbox")?.focus()}
           value={text} onChange={next => { publish(next); setSuggesting(true); }} onSearch={() => submit()}
+        onClear={() => { if (committed) submit(""); else publish(""); }}
           icon={<Search size={17} />} clearIcon={<X size={15} />} shortcutHint={<KeyHint keys="/" />}
           options={options} loading={suggestions.loading}
           status={suggestions.error ? "Quick matches unavailable. Press Enter to search all mail." : !suggestions.rows.length ? "Press Enter to search all mail." : undefined} />

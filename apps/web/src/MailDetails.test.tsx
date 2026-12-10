@@ -17,9 +17,9 @@ it("uses a compact descriptive copy label without revealing the reference", asyn
  expect(screen.queryByText(/fixture-order-with/)).toBeNull();
  await screen.findByText("Copied");
 });
-it.each([["flight_booking", "Copy booking reference"], ["shipping", "Copy shipping reference"]] as const)("gives %s references a descriptive action", (type,label)=>{
- const m=message();m.classification!.types=[type];m.classification!.details=[{email_type:type,label:"Reference",value:"SYNTHETIC-REF",action:"copy"}];
- render(<MailDetails message={m}/>,{wrapper:DakiaProvider});expect(screen.getByRole("button",{name:label})).toBeTruthy();
+it("gives flight references a descriptive action", ()=>{
+ const m=message();m.classification!.types=["flight_booking"];m.classification!.details=[{email_type:"flight_booking",label:"Reference",value:"SYNTHETIC-REF",action:"copy"}];
+ render(<MailDetails message={m}/>,{wrapper:DakiaProvider});expect(screen.getByRole("button",{name:"Copy booking reference"})).toBeTruthy();
 });
 it("copies the exact detected code without opening the message",async()=>{
  const writeText=vi.fn().mockResolvedValue(undefined);vi.stubGlobal("navigator",{clipboard:{writeText}});
@@ -30,9 +30,20 @@ it("keeps expired codes copyable and never invents facts for a manually added ty
  const m=message();m.classification!.attention[0].expires_at="2000-01-01T00:00:00.000Z";m.classification!.types.push("flight_booking");render(<MailDetails message={m}/>,{wrapper:DakiaProvider});
  expect(screen.getByRole("button", {name:"Copy code"})).toBeTruthy();expect(screen.queryByText("Codes · Flights")).toBeNull();
 });
-it("shows the destination domain and rejects unsafe detected links",()=>{
- const m=message();m.classification!.types=["shipping"];m.classification!.details=[{email_type:"shipping",label:"Track shipment",value:"https://carrier.example/track/123",action:"open"},{email_type:"shipping",label:"Unsafe",value:"javascript:alert(1)",action:"open"}];
- render(<MailDetails message={m}/>,{wrapper:DakiaProvider});const link=screen.getByRole("link",{name:"Track shipment carrier.example"});expect(link.getAttribute("rel")).toBe("noopener noreferrer");expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");expect(screen.queryByText("Unsafe")).toBeNull();
+it.each([false, true])("keeps shipping links and drops cached status and reference details (reader: %s)", reader => {
+ const m=message();m.classification!.types=["shipping"];m.classification!.details=[
+  {email_type:"shipping",label:"Track shipment",value:"https://carrier.example/track/123",action:"open"},
+  {email_type:"shipping",label:"Track shipment",value:"javascript:alert(1)",action:"open"},
+  {email_type:"shipping",label:"Status",value:"out for delivery",action:null},
+  {email_type:"shipping",label:"Reference",value:"SYNTHETIC-REF",action:"copy"},
+ ];
+ render(<MailDetails message={m} reader={reader}/>,{wrapper:DakiaProvider});
+ const link=screen.getByRole("link",{name:"Track shipment carrier.example"});
+ expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+ expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+ expect(screen.getAllByRole("link")).toHaveLength(1);
+ expect(screen.queryByText(/out for delivery|SYNTHETIC-REF/i)).toBeNull();
+ expect(screen.queryByRole("button",{name:/copy/i})).toBeNull();
 });
 
 it("does not turn a manually detected type into a fact or visible category label",()=>{

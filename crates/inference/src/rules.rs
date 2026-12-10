@@ -56,7 +56,8 @@ impl Rules {
             "flight_route",
             "verification_code",
             "code_validity",
-            "reference",
+            "booking_reference",
+            "order_reference",
             "amount",
             "valid_amount",
             "event_title",
@@ -71,7 +72,8 @@ impl Rules {
             ("flight_route", 1),
             ("verification_code", 1),
             ("code_validity", 2),
-            ("reference", 1),
+            ("booking_reference", 1),
+            ("order_reference", 1),
             ("amount", 1),
             ("event_title", 1),
         ] {
@@ -94,7 +96,6 @@ impl Rules {
             "track_shipment",
             "manage_booking",
             "export_archive",
-            "shipping_status",
             "flight_status",
         ] {
             ensure!(rules.phrases.contains_key(key), "missing phrase set {key}");

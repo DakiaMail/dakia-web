@@ -167,9 +167,18 @@ pub(super) struct Discovery {
     revision: i64,
     catch_up: bool,
     finished: Option<Instant>,
+    finished_component: Option<String>,
 }
 impl Discovery {
+    fn contains(&self, id: &str) -> bool {
+        self.seed == id
+            || self.rows.contains_key(id)
+            || (self.finished.is_some() && self.observed.contains(id))
+    }
     fn component(&self) -> String {
+        if let Some(key) = &self.finished_component {
+            return key.clone();
+        }
         let mut keys: Vec<_> = self
             .rows
             .values()
@@ -290,13 +299,19 @@ impl Discovery {
         }
     }
 }
+#[derive(Clone, Serialize)]
+pub(crate) struct ThreadSummary {
+    pub count: usize,
+    pub key: String,
+}
+
 impl MailRuntime {
     pub(crate) async fn conversation_counts(
         &self,
         store: &Store,
         account: &AuthorizedAccount,
         ids: &[String],
-    ) -> Result<HashMap<String, usize>> {
+    ) -> Result<HashMap<String, ThreadSummary>> {
         if ids.len() > 50 || ids.iter().any(|id| id.is_empty() || id.len() > 256) {
             return Err(ApiFailure(
                 StatusCode::BAD_REQUEST,
@@ -317,11 +332,16 @@ impl MailRuntime {
                 Err(error) if error.0 == StatusCode::NOT_FOUND => continue,
                 Err(error) => return Err(error),
             };
-            let count = page.rows.len();
-            counts.insert(id.clone(), count);
+            // Use the entire reader snapshot so separate request batches agree,
+            // even when different replies have different References roots.
+            let summary = ThreadSummary {
+                count: page.rows.len(),
+                key: page.rows.iter().map(|m| &m.id).min().unwrap_or(id).clone(),
+            };
+            counts.insert(id.clone(), summary.clone());
             for row in page.rows {
                 if ids.contains(&row.id) {
-                    counts.insert(row.id, count);
+                    counts.insert(row.id, summary.clone());
                 }
             }
         }
@@ -356,14 +376,14 @@ impl MailRuntime {
         store.message(a, id).await?; // authorizes target before cursor lookup
         let (token, state) = if let Some(token) = continuation {
             let states = self.conversations.lock().await;
-            let (account, state) = states.get(token).cloned().ok_or(ApiFailure(
+            let slot = states.get(token).ok_or(ApiFailure(
                 StatusCode::CONFLICT,
                 "conversation_refresh_required",
             ))?;
-            if account != a.id() {
+            if slot.account != a.id() {
                 return Err(ApiFailure(StatusCode::NOT_FOUND, "not_found"));
             }
-            (token.to_owned(), state)
+            (token.to_owned(), slot.state.clone())
         } else {
             let revision = store.thread_revision(a).await?;
             let seed = store.message(a, id).await?;
@@ -397,6 +417,7 @@ impl MailRuntime {
                 revision,
                 catch_up: false,
                 finished: None,
+                finished_component: None,
             };
             state.add(store.visible_message(a, seed).await?, h);
             // Indexed, account-local known members never wait on provider I/O.
@@ -452,59 +473,75 @@ impl MailRuntime {
                 page.continuation = None;
                 return Ok(page);
             }
-            // Share bounded provider work, never stale display rows. A dirty
-            // recent result remains partial until the next verification window.
-            if !force && state.reconcile_pending {
-                let states: Vec<_> = self
-                    .conversations
-                    .lock()
-                    .await
-                    .iter()
-                    .filter(|(_, (account, _))| account == a.id())
-                    .map(|(token, (_, state))| (token.clone(), state.clone()))
-                    .collect();
-                for (token, shared) in states {
-                    let old = shared.lock().await;
-                    if old.account == a.id()
-                        && (old.seed == id
-                            || (old.rows.contains_key(id) && old.component() == state.component()))
-                        && old.created.elapsed() < Duration::from_secs(900)
-                        && old
-                            .finished
-                            .is_none_or(|at| at.elapsed() < Duration::from_secs(30))
-                        && (old.reconcile_pending || !old.folders.is_empty())
-                    {
-                        let mut page = state.page(token.clone());
-                        if !old.reconcile_pending && old.queue.is_empty() {
-                            page.continuation = None;
-                        }
-                        return Ok(page);
-                    }
-                }
-            }
             if !state.reconcile_pending {
                 return Ok(state.page(String::new()));
             }
-            let state = Arc::new(Mutex::new(state));
-            let token = uuid::Uuid::new_v4().to_string();
+            // Admission and reuse must be atomic, but never wait here for
+            // another conversation's network I/O.
             let mut states = self.conversations.lock().await;
-            states.retain(|_, (_, state)| {
-                state
+            states.retain(|_, slot| {
+                slot.state
                     .try_lock()
                     .map(|s| s.created.elapsed() < Duration::from_secs(900))
                     .unwrap_or(true)
             });
-            if states.len() >= 128 {
+            let mut active = 0;
+            let mut account_active = 0;
+            let mut oldest_finished = None;
+            let component = state.component();
+            for (token, slot) in states.iter() {
+                let same = slot.account == a.id();
+                let old = slot.state.try_lock().ok();
+                if let Some(at) = old.as_ref().and_then(|s| s.finished) {
+                    if oldest_finished.as_ref().is_none_or(|(t, _)| at < *t) {
+                        oldest_finished = Some((at, token.clone()));
+                    }
+                    if at.elapsed() >= Duration::from_secs(30) {
+                        continue;
+                    }
+                } else {
+                    active += 1;
+                    account_active += usize::from(same);
+                }
+                if !force
+                    && same
+                    && (slot.seed == id
+                        || old
+                            .as_ref()
+                            .is_some_and(|s| s.contains(id) && s.component() == component))
+                {
+                    let mut page = state.page(token.clone());
+                    if old.is_some_and(|s| s.finished.is_some()) {
+                        page.continuation = None;
+                    }
+                    return Ok(page);
+                }
+            }
+            if active >= 128 || account_active >= 32 {
                 return Err(ApiFailure(
                     StatusCode::TOO_MANY_REQUESTS,
                     "conversation_busy",
                 ));
             }
-            states.insert(token.clone(), (a.id().into(), state.clone()));
-            return Ok(state.lock().await.page(token));
+            if states.len() >= 128 {
+                if let Some((_, token)) = oldest_finished {
+                    states.remove(&token);
+                }
+            }
+            let token = uuid::Uuid::new_v4().to_string();
+            let page = state.page(token.clone());
+            states.insert(
+                token,
+                ConversationSlot {
+                    account: a.id().into(),
+                    seed: id.into(),
+                    state: Arc::new(Mutex::new(state)),
+                },
+            );
+            return Ok(page);
         };
         let mut state = state.lock().await;
-        if state.account != a.id() || (state.seed != id && !state.rows.contains_key(id)) {
+        if state.account != a.id() || !state.contains(id) {
             return Err(ApiFailure(StatusCode::NOT_FOUND, "not_found"));
         }
         if state.created.elapsed() >= Duration::from_secs(900) {
@@ -535,6 +572,7 @@ impl MailRuntime {
         }
         // Bound each request's work. The opaque account/seed-bound continuation
         // preserves every folder/page/frontier, including out-of-order ancestors.
+        let mut retries = 2;
         for _ in 0..8 {
             if state.limited {
                 break;
@@ -542,7 +580,7 @@ impl MailRuntime {
             let Some(work) = state.queue.front().cloned() else {
                 break;
             };
-            let page = self
+            let page = match self
                 .page(
                     store,
                     a,
@@ -550,7 +588,18 @@ impl MailRuntime {
                     work.query.clone(),
                     work.continuation.as_deref(),
                 )
-                .await?;
+                .await
+            {
+                // A concurrent mailbox event invalidated this scan. Leave the
+                // frontier intact and retry within the same eight-scan budget.
+                Err(ApiFailure(StatusCode::CONFLICT, "provider_observation_superseded"))
+                    if retries > 0 =>
+                {
+                    retries -= 1;
+                    continue;
+                }
+                result => result?,
+            };
             state.coverage_limited |= page
                 .coverage
                 .iter()
@@ -600,13 +649,19 @@ impl MailRuntime {
             }
         }
         let mut page = state.page(token);
-        if page.continuation.is_none() {
-            state.finished.get_or_insert_with(Instant::now);
-        }
         if page.complete {
             page.complete = store
                 .verify_thread_revision(a, &state.component(), state.revision)
                 .await?;
+        }
+        if page.continuation.is_none() {
+            // Terminal replay only needs identity and the cooldown proof.
+            state.finished = Some(Instant::now());
+            state.finished_component = Some(state.component());
+            state.observed = std::mem::take(&mut state.rows).into_keys().collect();
+            state.queue = VecDeque::new();
+            state.searched = HashSet::new();
+            state.folders = Vec::new();
         }
         Ok(page)
     }

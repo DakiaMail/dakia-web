@@ -30,6 +30,9 @@ struct Fake {
     base: StdMutex<String>,
     messages: StdMutex<HashMap<String, Value>>,
     delta: StdMutex<VecDeque<(u16, Value)>>,
+    pause_delta: AtomicBool,
+    delta_started: tokio::sync::Notify,
+    delta_resume: tokio::sync::Notify,
     arrivals: StdMutex<Vec<Value>>,
     batches: AtomicUsize,
     sends: AtomicUsize,
@@ -227,6 +230,12 @@ async fn setup(
                     assert!(state.messages.lock().unwrap().remove(id).is_some());
                     return axum::http::StatusCode::NO_CONTENT.into_response();
                 }
+            }
+            if parts.uri.path().ends_with("/messages/delta")
+                && state.pause_delta.load(Ordering::SeqCst)
+            {
+                state.delta_started.notify_one();
+                state.delta_resume.notified().await;
             }
             state.answer(parts.method, parts.uri, body)
         }
@@ -949,5 +958,61 @@ async fn graph_webhook_validates_synchronously_checks_secrets_and_subscriptions_
         .await
         .unwrap()
         .is_some());
+    task.abort();
+}
+
+#[tokio::test]
+async fn slow_delta_releases_commit_lane_and_discards_superseded_changes() {
+    let (_dir, app, a, _, fake, task) = setup(true).await;
+    fake.messages
+        .lock()
+        .unwrap()
+        .insert("a".into(), message("a", "a"));
+    fake.delta.lock().unwrap().extend([
+        (200, delta(json!([{"id":"a"}]), false)),
+        (200, delta(json!([{"id":"a","@removed":{}}]), false)),
+    ]);
+    tick(&app, &a).await;
+    tick(&app, &a).await;
+    force_delta(&app, &a).await;
+    let before = app
+        .store
+        .provider_document(&a, "graph:cursor:INBOX")
+        .await
+        .unwrap();
+    fake.pause_delta.store(true, Ordering::SeqCst);
+    let change = async {
+        fake.delta_started.notified().await;
+        let lane = app.mail.reconciliation_lane(&a).await;
+        let _guard = lane.lock().await;
+        let mut m = app
+            .store
+            .known_provider_message(&a, "graph:a")
+            .await
+            .unwrap()
+            .unwrap();
+        m.starred = true;
+        app.store.upsert_message(&a, m).await.unwrap();
+        fake.delta_resume.notify_one();
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(tick(&app, &a), change)
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        app.store
+            .provider_document(&a, "graph:cursor:INBOX")
+            .await
+            .unwrap(),
+        before
+    );
+    let m = app
+        .store
+        .known_provider_message(&a, "graph:a")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(m.starred && m.folder_ids.contains(&"INBOX".to_string()));
     task.abort();
 }

@@ -487,7 +487,7 @@ pub(super) async fn search(
             if let Some(folder) = folders.get(position) {
                 let page = app
                     .mail
-                    .page(
+                    .search_page(
                         &app.store,
                         &a,
                         folder,

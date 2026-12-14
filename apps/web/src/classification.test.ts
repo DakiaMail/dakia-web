@@ -7,13 +7,14 @@ it("keeps unknown and read mail in Personal without treating old categories as n
  expect(matchesClassification(message,{inbox_kind:"automated"})).toBe(false);
 });
 it("types overlap independently from Personal and attention",()=>{
+ const now=Date.parse(message.received_at);
  let m=optimisticClassification(message,{kind:"detected_type",value:"flight_booking",present:true});
  m=optimisticClassification(m,{kind:"detected_type",value:"receipt",present:true});
  expect(classification(m).types).toEqual(["flight_booking","receipt"]);
  expect(matchesClassification(m,{inbox_kind:"personal",email_type:"receipt"})).toBe(true);
- expect(needsAttention(m)).toBe(false);
- m=optimisticClassification(m,{kind:"attention",value:true});expect(needsAttention(m)).toBe(true);expect(m.unread).toBe(false);
- m=optimisticClassification(m,{kind:"attention",value:false});expect(needsAttention(m)).toBe(false);
+ expect(needsAttention(m,now)).toBe(false);
+ m=optimisticClassification(m,{kind:"attention",value:true});expect(needsAttention(m,now)).toBe(true);expect(m.unread).toBe(false);
+ m=optimisticClassification(m,{kind:"attention",value:false});expect(needsAttention(m,now)).toBe(false);
 });
 it("expiry and dismissal beat detector reasons",()=>{
  const m={...message,classification:{...classification(message),attention:[{label:"Code",expires_at:"2026-11-12T10:15:00.000Z"}]}};

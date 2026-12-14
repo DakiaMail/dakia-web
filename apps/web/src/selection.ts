@@ -25,13 +25,25 @@ export function reconcileSelection(
 
 export function selectMail(
   state: MailSelection, order: readonly string[], target: string,
-  range: boolean, value: boolean,
+  range: boolean, value: boolean, members?: ReadonlyMap<string, readonly string[]>,
 ): MailSelection {
   const end = order.indexOf(target);
   if (end < 0) return state;
   const start = range && state.anchor ? order.indexOf(state.anchor) : -1;
   const affected = start < 0 ? [target] : order.slice(Math.min(start, end), Math.max(start, end) + 1);
   const checked = new Set(state.checked);
-  for (const id of affected) value ? checked.add(id) : checked.delete(id);
+  for (const head of affected) {
+    for (const id of members ? members.get(head) ?? [] : [head]) value ? checked.add(id) : checked.delete(id);
+  }
   return { ...state, checked, anchor: start < 0 ? target : state.anchor };
+}
+
+export function selectionMembers(ids: readonly string[], representative: ReadonlyMap<string, string>) {
+  const memberIds = new Map<string, string[]>();
+  for (const id of ids) {
+    const head = representative.get(id) ?? id;
+    if (!memberIds.has(head)) memberIds.set(head, []);
+    memberIds.get(head)!.push(id);
+  }
+  return memberIds;
 }

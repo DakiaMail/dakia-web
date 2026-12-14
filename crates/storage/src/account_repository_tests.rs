@@ -389,8 +389,12 @@ async fn mutation_worker_contract(a: &AccountRepository, b: &AccountRepository) 
     }
     let operation = a.claim_mutation(&[]).await.unwrap().unwrap();
     assert_eq!(operation.id, "worker-two");
+    let projected = a.message("ordered").await.unwrap();
+    assert!(!projected.starred, "failed star must roll back");
+    assert!(!projected.unread, "pending read must remain projected");
     // A lost claimed move or flag operation is terminal, never blindly replayed.
     a.recover_mutations().await.unwrap();
+    assert!(a.message("ordered").await.unwrap().unread);
     assert_eq!(
         a.operation_status("worker-two").await.unwrap().status,
         OperationStatus::Unconfirmed

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type Query } from "@tanstack/react-query";
 import { eventAffects, mailContentChanged } from "./mailEventPolicy";
 import type { Account, Event as MailEvent } from "@dakia/api-types";
 export function useMailEvents(accounts: Account[]) {
@@ -26,13 +26,22 @@ export function useMailEvents(accounts: Account[]) {
         let flushing = false;
         let providerDirty = false;
         const kinds = new Set<string>(), targets = new Set<string>();
+        // A non-cancelling invalidation can join a fetch started before the
+        // event. Only those observers need one more read after it settles.
+        const invalidateAndCatchUp = async (predicate: (query: Query) => boolean) => {
+          const joined = new Set(client.getQueryCache().findAll({ type: "active", fetchStatus: "fetching", predicate }));
+          await client.invalidateQueries({ predicate }, { cancelRefetch: false });
+          if (!stopped && joined.size) {
+            await client.refetchQueries({ type: "active", predicate: query => joined.has(query) }, { cancelRefetch: false });
+          }
+        };
         const refreshIndexing = () => {
           indexingDirty=true;
           if(indexingScheduled || indexingFlushing || stopped) return;
           indexingScheduled=true;
           indexingDebounce=setTimeout(()=>{
             indexingScheduled=false;indexingFlushing=true;indexingDirty=false;
-            void client.invalidateQueries({queryKey:["indexing",id]}, {cancelRefetch:false}).finally(()=>{
+            void invalidateAndCatchUp(query => query.queryKey[0] === "indexing" && query.queryKey[1] === id).finally(()=>{
               indexingFlushing=false;
               if(indexingDirty) refreshIndexing();
             });
@@ -54,7 +63,8 @@ export function useMailEvents(accounts: Account[]) {
             const changes = new Set(kinds), ids = new Set(targets);
             const providersChanged=providerDirty;
             kinds.clear(); targets.clear(); providerDirty=false;
-            void client.invalidateQueries({ predicate: query => query.queryKey[0] !== "indexing" && eventAffects(query, id, changes, ids) }, { cancelRefetch: false }).then(() => {
+            const affected = (query: Query) => query.queryKey[0] !== "indexing" && eventAffects(query, id, changes, ids);
+            void invalidateAndCatchUp(affected).then(() => {
               // Adopt fresh provider roots only after the primary query settles.
               // Initial stream setup and index progress do not restart providers.
               if(providersChanged && !stopped) client.setQueryData<number>(["search-mail-generation",id],old=>(old||0)+1);

@@ -458,6 +458,8 @@ struct MailPage {
 }
 #[derive(Deserialize)]
 struct ThreadCountsQuery {
+    #[serde(default)]
+    grouped: bool,
     messages: String,
 }
 async fn thread_counts(
@@ -465,18 +467,22 @@ async fn thread_counts(
     Extension(user): Extension<Identity>,
     Path(account): Path<String>,
     Query(query): Query<ThreadCountsQuery>,
-) -> Result<Json<HashMap<String, usize>>> {
+) -> Result<Json<serde_json::Value>> {
     let account = app.store.authorize(&user.user, &account).await?;
     let ids = query
         .messages
         .split(',')
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    Ok(Json(
-        app.mail
-            .conversation_counts(&app.store, &account, &ids)
-            .await?,
-    ))
+    let summaries = app
+        .mail
+        .conversation_counts(&app.store, &account, &ids)
+        .await?;
+    if query.grouped {
+        return Ok(Json(serde_json::json!(summaries)));
+    }
+    let counts: HashMap<_, _> = summaries.into_iter().map(|(id, s)| (id, s.count)).collect();
+    Ok(Json(serde_json::json!(counts)))
 }
 async fn messages(
     State(app): State<App>,

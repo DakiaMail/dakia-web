@@ -1,6 +1,97 @@
 use super::*;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Flag {
+    Read,
+    Star,
+}
+
+pub(super) fn flag_intent(change: &Change) -> Option<(Flag, bool)> {
+    match change {
+        Change::Read { value } => Some((Flag::Read, *value)),
+        Change::Star { value } => Some((Flag::Star, *value)),
+        _ => None,
+    }
+}
+pub(super) fn set_flag(message: &mut Message, flag: Flag, value: bool) {
+    match flag {
+        Flag::Read => message.unread = !value,
+        Flag::Star => message.starred = value,
+    }
+}
+fn flag_key(id: &str, flag: Flag) -> String {
+    let name = match flag {
+        Flag::Read => "read",
+        Flag::Star => "star",
+    };
+    format!("confirmed-flag:{name}:{id}")
+}
+
 impl MailboxTransaction<'_> {
+    pub(super) async fn pending_flags(&mut self, id: &str) -> Result<Vec<Operation>> {
+        let pending: Vec<String> = value!(self,
+            "SELECT document FROM operations WHERE json_extract(document,'$.target_id')=? AND json_extract(document,'$.status')='pending' AND json_extract(document,'$.change.kind') IN ('read','star') ORDER BY json_extract(document,'$.revision')",
+            [id],
+            "SELECT document FROM operations WHERE account_id=$1 AND target_id=$2 AND status='pending' AND change_kind IN ('read','star') ORDER BY (document::jsonb->>'revision')::BIGINT",
+            [&self.account,id],fetch_all);
+        pending
+            .iter()
+            .map(|raw| Ok(serde_json::from_str(raw)?))
+            .collect()
+    }
+    // Preserve the last confirmed value across restarts and overlapping intents.
+    // Only a provider observation or successful write advances the baseline.
+    pub(super) async fn save_confirmed_flag(
+        &mut self,
+        message: &Message,
+        kind: Flag,
+        replace: bool,
+    ) -> Result<()> {
+        let key = flag_key(&message.id, kind);
+        let value = match kind {
+            Flag::Read => !message.unread,
+            Flag::Star => message.starred,
+        }
+        .to_string();
+        write!(self,
+            "INSERT INTO provider_documents(key,document) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET document=excluded.document WHERE ?",
+            [&key,&value,replace],
+            "INSERT INTO provider_documents(account_id,key,document) VALUES($1,$2,$3) ON CONFLICT(account_id,key) DO UPDATE SET document=excluded.document WHERE $4",
+            [&self.account,&key,&value,replace]);
+        Ok(())
+    }
+    async fn settle_flag(&mut self, message: &mut Message, op: &Operation) -> Result<()> {
+        let Some((kind, value)) = flag_intent(&op.change) else {
+            return Ok(());
+        };
+        let key = flag_key(&message.id, kind);
+        let prior: Option<String> = value!(
+            self,
+            "DELETE FROM provider_documents WHERE key=? RETURNING document",
+            [&key],
+            "DELETE FROM provider_documents WHERE account_id=$1 AND key=$2 RETURNING document",
+            [&self.account, &key],
+            fetch_optional
+        );
+        if op.status == OperationStatus::Applied {
+            set_flag(message, kind, value);
+        } else if let Some(raw) = prior {
+            set_flag(message, kind, serde_json::from_str(&raw)?);
+        }
+        // Per-target claims finish in order. A newer queued choice still wins.
+        for next in self.pending_flags(&message.id).await? {
+            if next.id == op.id {
+                continue;
+            }
+            if let Some((other, value)) = flag_intent(&next.change) {
+                if other == kind {
+                    self.save_confirmed_flag(message, kind, false).await?;
+                    set_flag(message, kind, value);
+                }
+            }
+        }
+        Ok(())
+    }
     pub(crate) async fn cancel_rule(&mut self, id: &str) -> Result<()> {
         write!(self,"UPDATE rule_executions SET state='cancelled' WHERE rule_id=? AND state='queued' AND operation_id IN (SELECT target_id FROM outbox WHERE kind='mutation' AND state='pending')",[id],"UPDATE rule_executions SET state='cancelled' WHERE account_id=$1 AND rule_id=$2 AND state='queued' AND operation_id IN (SELECT target_id FROM outbox WHERE account_id=$1 AND kind='mutation' AND state='pending')",[&self.account,id]);
         write!(self,"UPDATE operations SET document=json_set(document,'$.status','failed') WHERE id IN (SELECT operation_id FROM rule_executions WHERE state='cancelled') AND json_extract(document,'$.status')='pending'",[],"UPDATE operations SET document=jsonb_set(document::jsonb,'{status}','\"failed\"')::TEXT WHERE account_id=$1 AND id IN (SELECT operation_id FROM rule_executions WHERE account_id=$1 AND state='cancelled') AND status='pending'",[&self.account]);
@@ -133,6 +224,7 @@ impl MailboxTransaction<'_> {
             [&self.account, &operation.id]
         );
         let mut message = self.message(&operation.target_id).await?;
+        self.settle_flag(&mut message, &operation).await?;
         if let Some(folders) = folders {
             message.folder_ids = folders;
         }

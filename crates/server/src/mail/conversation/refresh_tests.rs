@@ -127,8 +127,8 @@ async fn snapshot_bursts_share_verification_and_discover_unseen_replies() {
             .await
             .is_err());
         assert_eq!(provider.scans.load(Ordering::SeqCst), before);
-        for (_, shared) in runtime.conversations.lock().await.values() {
-            shared.lock().await.finished = Some(Instant::now() - Duration::from_secs(31));
+        for slot in runtime.conversations.lock().await.values() {
+            slot.state.lock().await.finished = Some(Instant::now() - Duration::from_secs(31));
         }
         let expired = runtime.conversation(&store, &a, &seed, None).await.unwrap();
         assert!(
@@ -183,7 +183,11 @@ async fn slow_discovery_catches_membership_changes_and_keeps_snapshots_provider_
         while provider.scans.load(Ordering::SeqCst) == 0 {
             tokio::task::yield_now().await;
         }
-        // Semantic change while provider I/O is in flight, not display metadata.
+        // A flag update supersedes the first scan, which must be retried.
+        let mut message = store.message(&a, &seed).await.unwrap();
+        message.starred = !message.starred;
+        store.upsert_message(&a, message).await.unwrap();
+        // Also change membership to exercise the final catch-up.
         store
             .put_provider_document(&a, "thread:epoch:Empty", "2")
             .await
@@ -203,9 +207,9 @@ async fn slow_discovery_catches_membership_changes_and_keeps_snapshots_provider_
         page.continuation.is_some(),
         "changes during verification require final catch-up"
     );
-    assert_eq!(provider.scans.load(Ordering::SeqCst), 4);
+    assert_eq!(provider.scans.load(Ordering::SeqCst), 5);
     let result = finish(&runtime, &store, &a, &seed, page).await;
     assert!(result.complete);
-    assert_eq!(provider.scans.load(Ordering::SeqCst), 8);
-    println!("SLOW_BUDGET snapshot_api=20 snapshot_scans=0 discovery_scans=4 catchup_scans=4 delay_ms=25");
+    assert_eq!(provider.scans.load(Ordering::SeqCst), 9);
+    println!("SLOW_BUDGET snapshot_api=20 snapshot_scans=0 discovery_scans=5 catchup_scans=4 delay_ms=25");
 }

@@ -1,3 +1,4 @@
+import { useThreadCounts } from "./useThreadCounts";
 import { useEffect, useId, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { Message, Change } from "@dakia/api-types";
@@ -34,7 +35,8 @@ export function AttentionStrip({ account, ids, overrides, removed, snoozed, open
     getNextPageParam: (page, _pages, _param, params) => page.continuation && !params.includes(page.continuation) ? page.continuation : undefined,
     enabled: ids.length > 0, refetchInterval: 30000, retry: false,
   });
-  const rows = mailRows([...(attention.data?.pages || []), { rows: Object.values(overrides).filter(m => ids.includes(m.account_id)) }], overrides).filter(m => needsAttention(m, now) && !removed[`${m.account_id}/${m.id}`] && !snoozed[`${m.account_id}/${m.thread_id}`] && m.folder_ids.some(f => f.toUpperCase() === "INBOX"));
+  const candidates = mailRows([...(attention.data?.pages || []), { rows: Object.values(overrides).filter(m => ids.includes(m.account_id)) }], overrides).filter(m => needsAttention(m, now) && !removed[`${m.account_id}/${m.id}`] && !snoozed[`${m.account_id}/${m.thread_id}`] && m.folder_ids.some(f => f.toUpperCase() === "INBOX"));
+  const { messages: rows } = useThreadCounts(candidates);
   if (!rows.length && !attention.isError) return null;
   return <section className="attention-strip" aria-label="Needs attention">
     <button className="attention-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={() => {

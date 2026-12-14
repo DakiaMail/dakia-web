@@ -118,14 +118,16 @@ impl<'a> MailboxTransaction<'a> {
             message.revision = 1;
         }
         self.apply_classification(&mut message, None).await?;
-        let pending:Vec<String>=value!(self,"SELECT document FROM operations WHERE json_extract(document,'$.target_id')=? AND json_extract(document,'$.status')='pending' ORDER BY json_extract(document,'$.revision')",[&message.id],"SELECT document FROM operations WHERE account_id=$1 AND target_id=$2 AND status='pending' ORDER BY revision",[&self.account,&message.id],fetch_all);
-        for raw in pending {
-            let operation: Operation = serde_json::from_str(&raw)?;
-            match operation.change {
-                Change::Read { value } => message.unread = !value,
-                Change::Star { value } => message.starred = value,
-                _ => {}
+        let mut observed = [false; 2];
+        for op in self.pending_flags(&message.id).await? {
+            let Some((kind, value)) = flag_intent(&op.change) else {
+                continue;
+            };
+            if !observed[kind as usize] {
+                self.save_confirmed_flag(&message, kind, true).await?;
+                observed[kind as usize] = true;
             }
+            set_flag(&mut message, kind, value);
         }
         if let Some(previous) = previous {
             let revision = message.revision;
@@ -181,6 +183,9 @@ impl<'a> MailboxTransaction<'a> {
             fetch_optional
         );
         let mut message: Message = serde_json::from_str(&raw.ok_or(Error::Conflict)?)?;
+        if let Some((kind, _)) = flag_intent(&operation.change) {
+            self.save_confirmed_flag(&message, kind, false).await?;
+        }
         match &operation.change {
             Change::Read { value } => message.unread = !*value,
             Change::Star { value } => message.starred = *value,
@@ -589,6 +594,7 @@ mod graph;
 mod models;
 #[path = "mailbox_mutations.rs"]
 mod mutations;
+use mutations::{flag_intent, set_flag};
 #[path = "mailbox_notifications.rs"]
 mod notifications;
 #[path = "mailbox_references.rs"]

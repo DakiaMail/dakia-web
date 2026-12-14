@@ -1,3 +1,4 @@
+import type { ThreadSummary } from "../api";
 import { needsAttention, classification, matchesClassification, optimisticClassification, type MailFilter } from "../classification";
 import type { Draft, MailRule, Message, MessageContent, Operation, SearchPage, Submission, SubmitRequest } from "@dakia/api-types";
 import type { CleanupJob, CleanupRequest } from "../cleanupJobs";
@@ -221,10 +222,12 @@ export class DemoMailbox {
     if (resource === "thread-counts" && get) {
       const ids = (url.searchParams.get("messages") || "").split(",");
       if (ids.length > 50 || ids.some(id => !id || id.length > 256)) return fail(400, "Invalid message list.");
-      const counts: Record<string, number> = {};
+      const counts: Record<string, ThreadSummary> = {};
       for (const id of ids) {
         const selected = s.contents[identity(account, id)]?.message;
-        if (selected) counts[id] = Object.values(s.contents).filter(c => c.message.account_id === account && c.message.thread_id === selected.thread_id && c.message.folder_ids.length > 0).length;
+        if (!selected) continue;
+        const count = Object.values(s.contents).filter(c => c.message.account_id === account && c.message.thread_id === selected.thread_id && c.message.folder_ids.length > 0).length;
+        counts[id] = url.searchParams.get("grouped") === "true" ? { count, key: selected.thread_id } : count;
       }
       return json(counts);
     }

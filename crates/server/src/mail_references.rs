@@ -141,6 +141,7 @@ impl MailRuntime {
             return Ok(true);
         }
         let provider = self.provider(store, a).await?;
+        let state = store.content_references(a, &m).await?;
         let observed_after = chrono::Utc::now().timestamp_micros();
         let resolved = provider
             .resolve_gmail_message(id, &folders)
@@ -156,11 +157,11 @@ impl MailRuntime {
                     "invalid_provider_metadata",
                 ));
             }
-            let folder = metadata.reference.folder.clone();
-            let epoch = metadata.reference.uidvalidity;
-            self.ingest_metadata_at(store, a, &folder, epoch, vec![metadata], observed_after)
+            let reference = serde_json::to_string(&metadata.reference).map_err(Error::from)?;
+            let repaired = store
+                .repair_content_reference(a, &m, &reference, &state.token, observed_after)
                 .await?;
-            tracing::info!(target:"dakia_server::diagnostics",message_key=crate::diagnostics::correlation(&m.id),operation="content_reference_recovery",outcome="resolved","mail_work");
+            tracing::info!(target:"dakia_server::diagnostics",message_key=crate::diagnostics::correlation(&m.id),operation="content_reference_recovery",outcome=if repaired {"resolved"} else {"superseded"},"mail_work");
         } else {
             tracing::info!(target:"dakia_server::diagnostics",message_key=crate::diagnostics::correlation(&m.id),operation="content_reference_recovery",outcome="unavailable","mail_work");
         }

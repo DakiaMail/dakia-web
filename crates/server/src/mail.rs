@@ -32,7 +32,11 @@ use tokio::sync::Mutex;
 pub(crate) const RECEIVED_MESSAGE_LIMIT: u32 = 40 * 1024 * 1024;
 type HeadLane = Arc<Mutex<HashMap<String, HeadRetry>>>;
 type InboxRefreshSlot = Arc<Mutex<Option<std::time::Instant>>>;
-type ConversationSlot = (String, Arc<Mutex<conversation::Discovery>>);
+struct ConversationSlot {
+    account: String,
+    seed: String,
+    state: Arc<Mutex<conversation::Discovery>>,
+}
 type ContentLanes = HashMap<(String, String, bool), std::sync::Weak<Mutex<()>>>;
 pub(crate) struct SyncActivity(Arc<std::sync::atomic::AtomicUsize>);
 impl Drop for SyncActivity {
@@ -653,9 +657,99 @@ impl MailRuntime {
         query: p::Search,
         continuation: Option<&str>,
     ) -> Result<SearchPage> {
-        self.page_limit(store, a, folder, query, continuation, 50)
+        self.scan_page(store, a, folder, query, continuation, false)
             .await
     }
+    pub(crate) async fn search_page(
+        &self,
+        store: &Store,
+        a: &AuthorizedAccount,
+        folder: &str,
+        query: p::Search,
+        continuation: Option<&str>,
+    ) -> Result<SearchPage> {
+        // Retry only the affected folder and cursor, before changing ranked
+        // results or consuming any of the caller's pagination state.
+        for attempt in 0..=2 {
+            match self
+                .scan_page(store, a, folder, query.clone(), continuation, true)
+                .await
+            {
+                Err(ApiFailure(StatusCode::CONFLICT, "provider_observation_superseded"))
+                    if attempt < 2 =>
+                {
+                    continue
+                }
+                result => return result,
+            }
+        }
+        unreachable!()
+    }
+
+    // Reuse local rows only when the query does not depend on mutable flags.
+    // Never use a stale provider response to write over current local metadata.
+    async fn saved_matches(
+        &self,
+        store: &Store,
+        a: &AuthorizedAccount,
+        folder: &str,
+        page: &p::Page,
+    ) -> Result<Option<Vec<Message>>> {
+        let epoch = store
+            .provider_document(a, &format!("thread:epoch:{folder}"))
+            .await?;
+        if epoch.as_deref() != Some(&page.uidvalidity.to_string()) {
+            return Ok(None);
+        }
+        let mut rows = vec![];
+        for item in &page.rows {
+            if item.reference.account_id != a.id()
+                || item.reference.folder != folder
+                || item.reference.uidvalidity != page.uidvalidity
+                || item.reference.uid == 0
+            {
+                return Err(ApiFailure(
+                    StatusCode::BAD_GATEWAY,
+                    "invalid_provider_metadata",
+                ));
+            }
+            let source = match &item.identity {
+                p::Identity::Gmail {
+                    account_id,
+                    message_id,
+                } if account_id == a.id() => format!("gmail:{message_id}"),
+                p::Identity::Graph {
+                    account_id,
+                    message_id,
+                } if account_id == a.id() => format!("graph:{message_id}"),
+                p::Identity::Imap(r) if r == &item.reference => {
+                    serde_json::to_string(r).map_err(Error::from)?
+                }
+                _ => return Err(ApiFailure(StatusCode::FORBIDDEN, "account_mismatch")),
+            };
+            let Some(message) = store.known_provider_message(a, &source).await? else {
+                return Ok(None);
+            };
+            let (key, document) = conversation::remembered_document(
+                &message.id,
+                &item.headers,
+                item.gmail_thread_id,
+                item.size,
+            )?;
+            if message.provider_id != source
+                || !message.folder_ids.iter().any(|f| f == folder)
+                || store.provider_document(a, &key).await?.as_ref() != Some(&document)
+            {
+                return Ok(None);
+            }
+            let message = store.visible_message(a, message).await?;
+            if message.folder_ids.iter().any(|f| f == folder) {
+                rows.push(message);
+            }
+        }
+        Ok(Some(rows))
+    }
+
     #[cfg(test)]
     pub(crate) async fn snapshot_page(
         &self,
@@ -680,17 +774,24 @@ impl MailRuntime {
         Ok(())
     }
     #[tracing::instrument(target = "dakia_server::diagnostics", skip_all, fields(account_key = crate::diagnostics::correlation(a.id()), folder_key = crate::diagnostics::correlation(folder)))]
-    async fn page_limit(
+    async fn scan_page(
         &self,
         store: &Store,
         a: &AuthorizedAccount,
         folder: &str,
         query: p::Search,
         continuation: Option<&str>,
-        limit: usize,
+        search: bool,
     ) -> Result<SearchPage> {
         let lane = self.reconciliation_lane(a).await;
         let observed = store.event_cursor(a).await?;
+        let discovery = query.conversation_id.is_some() || query.gmail_thread.is_some();
+        let membership = if discovery || (search && query.seen.is_none() && query.starred.is_none())
+        {
+            Some(store.thread_revision(a).await?)
+        } else {
+            None
+        };
         let provider = self.provider(store, a).await?;
         let token: Option<p::PageToken> = continuation
             .map(|s| {
@@ -703,19 +804,32 @@ impl MailRuntime {
             .transpose()?;
         let _activity = self.begin_sync(a).await;
         let page = provider
-            .scan(folder, &query, token.as_ref(), limit)
+            .scan(folder, &query, token.as_ref(), 50)
             .await
             .map_err(provider_error)?;
         let _guard = lane.lock().await;
-        if store.event_cursor(a).await? != observed {
-            return Err(ApiFailure(
-                StatusCode::CONFLICT,
-                "provider_observation_superseded",
-            ));
-        }
-        let rows = self
-            .ingest_metadata(store, a, folder, page.uidvalidity, page.rows)
-            .await?;
+        let superseded = store.event_cursor(a).await? != observed;
+        let saved = if (discovery || superseded)
+            && membership.is_some()
+            && membership == Some(store.thread_revision(a).await?)
+        {
+            self.saved_matches(store, a, folder, &page).await?
+        } else {
+            None
+        };
+        let rows = match saved {
+            Some(rows) => rows,
+            None if superseded => {
+                return Err(ApiFailure(
+                    StatusCode::CONFLICT,
+                    "provider_observation_superseded",
+                ))
+            }
+            None => {
+                self.ingest_metadata(store, a, folder, page.uidvalidity, page.rows)
+                    .await?
+            }
+        };
         let continuation = page
             .next
             .map(|t| serde_json::to_vec(&t).map(|b| URL_SAFE_NO_PAD.encode(b)))

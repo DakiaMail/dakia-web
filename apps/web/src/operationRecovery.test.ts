@@ -8,7 +8,7 @@ const message: Message = {
   category: null, category_status: "pending", revision: 4,
 };
 const op: Operation = { id: "pending", account_id: "one", target_id: "same", expected_revision: 4, change: { kind: "trash" }, status: "pending", revision: 0 };
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); sessionStorage.clear(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); sessionStorage.clear(); });
 it("retains a lost acknowledgement and recovers using the exact ID without another POST", async () => {
   vi.useFakeTimers();
   const queue = new OperationQueue(); queue.restore("user");
@@ -178,4 +178,29 @@ it("a confirmed Inbox restore supersedes an older archive retained for unavailab
   await queue.enqueue(message, { kind: "move", folder_id: "INBOX" }, () => {}, () => {});
   expect(new OperationQueue().restore("restore-projection-owner")).toEqual([]);
   expect(post).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the first tab recoverable when the second tab finishes first", async () => {
+  vi.useFakeTimers();
+  let lock = Promise.resolve();
+  const request = vi.fn((_key: string, write: () => void) => lock = lock.then(write));
+  vi.stubGlobal("navigator", { locks: { request } });
+  const a = new OperationQueue(), b = new OperationQueue();
+  a.restore("audit");
+  b.restore("audit");
+  const pending = () => new OperationQueue().restore("audit").map(op => op.target_id).sort();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(api, "operate").mockImplementation(async op => {
+    if (op.target_id === "A") await gate;
+    return { ...op, status: "applied", revision: 6 };
+  });
+  const first = a.enqueue({ ...message, id: "A" }, { kind: "archive" }, vi.fn(), vi.fn());
+  const second = b.enqueue({ ...message, id: "B" }, { kind: "trash" }, vi.fn(), vi.fn());
+  await second;
+  expect(pending()).toEqual(["A"]);
+  release();
+  await first;
+  expect(pending()).toEqual([]);
+  expect(request).toHaveBeenCalledTimes(4);
 });

@@ -5,6 +5,43 @@ use std::collections::{HashMap, HashSet};
 #[path = "reconcile_timing.rs"]
 mod timing;
 
+pub(super) struct Batch {
+    size: usize,
+    healthy: u8,
+}
+
+impl Default for Batch {
+    fn default() -> Self {
+        Self {
+            size: 50,
+            healthy: 0,
+        }
+    }
+}
+
+impl Batch {
+    fn observe(&mut self, attempted: usize, timeout: bool, healthy: bool) {
+        if self.size != attempted {
+            return;
+        }
+        if timeout {
+            self.size = (self.size / 2).max(1);
+            self.healthy = 0;
+        } else if healthy && self.size < 50 {
+            self.healthy += 1;
+            if self.healthy == 4 {
+                self.size = (self.size * 2).min(50);
+                self.healthy = 0;
+            }
+        } else {
+            self.healthy = 0;
+        }
+        if attempted != self.size {
+            tracing::info!(target:"dakia_server::provider_io",operation="reconcile_batch",batch=self.size,"provider_io");
+        }
+    }
+}
+
 pub(super) fn scoped_search(query: &str, token: Option<&PageToken>) -> Option<String> {
     match token {
         None => Some(query.to_owned()),
@@ -159,9 +196,8 @@ impl ImapProvider {
             ));
         }
         let operation_started = std::time::Instant::now();
-        let batch = self
-            .reconcile_batch
-            .load(std::sync::atomic::Ordering::Relaxed);
+        let batch = self.reconcile_batch.lock().unwrap().size;
+        let mut exercised_batch = false;
         let mut stage = "checkout";
         let result = self.bounded(async {
             let mut timing = timing::Timing::new();
@@ -256,11 +292,12 @@ impl ImapProvider {
                 if cold_page {
                     stage = "headers";
                     timing.stage(7);
-                    let (metadata, _) = self.metadata(&mut s, folder, validity, chunk).await?;
+                    let (metadata, attempted) = self.metadata(&mut s, folder, validity, chunk).await?;
+                    exercised_batch |= metadata.len() == batch;
                     bytes += metadata.iter().map(|m| m.headers.len()).sum::<usize>();
                     rows.extend(metadata.into_iter().map(MetadataChange::New));
-                    consumed += chunk.len();
-                    if bytes >= 2 * 1024 * 1024
+                    consumed += attempted;
+                    if attempted < chunk.len() || bytes >= 2 * 1024 * 1024
                         || started.elapsed() >= std::time::Duration::from_secs(2)
                     {
                         break;
@@ -293,6 +330,7 @@ impl ImapProvider {
                         timing.stage(7);
                         let (metadata, attempted) =
                             self.metadata(&mut s, folder, validity, chunk).await?;
+                        exercised_batch |= metadata.len() == batch;
                         bytes += metadata.iter().map(|m| m.headers.len()).sum::<usize>();
                         rows.extend(metadata.into_iter().map(MetadataChange::New));
                         consumed += attempted;
@@ -325,6 +363,7 @@ impl ImapProvider {
                 let mut observations = Vec::new();
                 stage = "mutable_fetch";
                 timing.stage(5);
+                exercised_batch |= fresh.len() == batch || (reusable.len() == batch && high != since.map(|c| c.modseq));
                 if !fresh.is_empty() {
                     observations.extend(fetches(&mut s, &sequence(&fresh), fields).await?);
                 }
@@ -475,19 +514,18 @@ impl ImapProvider {
             })
         })
         .await;
-        if matches!(&result, Err(e) if e.message == "IMAP operation deadline exceeded")
+        let timeout = matches!(&result, Err(e) if e.message == "IMAP operation deadline exceeded")
             && matches!(
                 stage,
                 "headers" | "mutable_fetch" | "identity_lookup" | "reference_lookup"
-            )
-        {
-            // No replay or cursor movement on failure. The next separately
-            // scheduled page uses a smaller wire unit on a fresh connection.
-            // Account-instance local, monotonic, bounded at one UID. Keep the
-            // existing deadline/page/byte budgets rather than extending them.
-            self.reconcile_batch
-                .fetch_min((batch / 2).max(1), std::sync::atomic::Ordering::Relaxed);
-        }
+            );
+        let healthy = exercised_batch
+            && result.is_ok()
+            && operation_started.elapsed() < self.config.timeout / 2;
+        self.reconcile_batch
+            .lock()
+            .unwrap()
+            .observe(batch, timeout, healthy);
         if result.is_err() {
             // Static stages only, never raw commands, responses or mailbox IDs.
             tracing::warn!(target: "dakia_server::provider_io", operation = "reconcile_failed",
@@ -503,6 +541,26 @@ impl ImapProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reduced_batches_recover_only_after_sustained_success() {
+        let mut b = Batch::default();
+        for size in [50, 25, 12, 6] {
+            b.observe(size, true, false);
+        }
+        assert_eq!(b.size, 3);
+        for _ in 0..3 {
+            b.observe(3, false, true);
+        }
+        b.observe(3, false, false);
+        for size in [3, 6, 12, 24, 48, 50] {
+            for _ in 0..3 {
+                b.observe(size, false, true);
+            }
+            assert_eq!(b.size, size);
+            b.observe(size, false, true);
+        }
+        assert_eq!(b.size, 50);
+    }
     #[test]
     fn scoped_search_never_sends_reversed_or_zero_range_and_preserves_query() {
         let mut token = PageToken {

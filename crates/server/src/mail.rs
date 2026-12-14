@@ -14,6 +14,7 @@ mod initial_sync_bench;
 #[path = "mail_tests.rs"]
 mod integration_tests;
 mod reconcile;
+pub(crate) use reconcile::GmailMaintenance;
 #[path = "mail_references.rs"]
 mod references;
 use super::{ApiFailure, Result};
@@ -802,7 +803,6 @@ impl MailRuntime {
                     .ok_or(ApiFailure(StatusCode::BAD_REQUEST, "invalid_continuation"))
             })
             .transpose()?;
-        let _activity = self.begin_sync(a).await;
         let page = provider
             .scan(folder, &query, token.as_ref(), 50)
             .await

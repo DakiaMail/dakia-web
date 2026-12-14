@@ -194,6 +194,21 @@ pub struct ModseqCheckpoint {
     pub uidvalidity: u32,
     pub modseq: u64,
 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChangeWindow {
+    pub since: u64,
+    pub through: u64,
+    pub upper: u32,
+}
+pub enum GmailChanges {
+    Unchanged,
+    Audit,
+    Page {
+        rows: Vec<MetadataChange>,
+        through: u64,
+        next: Option<ChangeWindow>,
+    },
+}
 pub struct ReconcilePage {
     pub rows: Vec<MetadataChange>,
     pub next: Option<PageToken>,

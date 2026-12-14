@@ -82,6 +82,15 @@ impl p::MetadataLookup for Lookup<'_> {
             .map_err(|_| p::error(p::ErrorKind::Retryable, "metadata lookup failed"))
     }
 }
+pub(crate) enum GmailMaintenance {
+    Audit,
+    Unchanged,
+    Applied {
+        count: usize,
+        next: Option<p::ChangeWindow>,
+    },
+}
+
 impl MailRuntime {
     /// The bool reports a successful provider check, so the scheduler charges
     /// it one turn instead of checking every completed folder in a burst.
@@ -102,7 +111,6 @@ impl MailRuntime {
                 checkpoint.filter(|c| c.account_id == a.id() && c.folder == folder)
             {
                 let provider = self.provider(store, a).await?;
-                let _activity = self.begin_sync(a).await;
                 if provider
                     .snapshot_unchanged(&checkpoint)
                     .await
@@ -158,29 +166,8 @@ impl MailRuntime {
             .provider_document(a, &key)
             .await?
             .and_then(|s| serde_json::from_str(&s).ok());
-        let probe: Option<p::Probe> = store
-            .provider_document(a, "probe")
-            .await?
-            .and_then(|s| serde_json::from_str(&s).ok());
-        let role = |name: &str| {
-            probe.as_ref().is_some_and(|p| {
-                p.folders.iter().any(|f| {
-                    f.name == folder
-                        && f.attributes
-                            .iter()
-                            .any(|a| a.trim_start_matches('\\').eq_ignore_ascii_case(name))
-                })
-            })
-        };
-        let lookup = Lookup {
-            store,
-            account: a,
-            sent: role("Sent")
-                || self.settings(store, a).await?.sent_folder.as_deref() == Some(folder),
-            drafts: role("Drafts"),
-        };
+        let (lookup, probe) = self.metadata_lookup(store, a, folder).await?;
         let provider = self.provider(store, a).await?;
-        let _activity = self.begin_sync(a).await;
         let observed_after = chrono::Utc::now().timestamp_micros();
         let page = provider
             .reconcile(folder, token.as_ref(), 200, &lookup, since.as_ref())
@@ -199,116 +186,10 @@ impl MailRuntime {
                 "provider_observation_superseded",
             ));
         }
-        if page.rows.len() > 200 {
-            return Err(ApiFailure(
-                StatusCode::BAD_GATEWAY,
-                "invalid_provider_metadata",
-            ));
-        }
-        let mut full = Vec::new();
-        let mut mutable = Vec::new();
-        for row in page.rows {
-            match row {
-                p::MetadataChange::New(m) => full.push(m),
-                other => mutable.push(other),
-            }
-        }
-        // Ingest full headers first, including epoch validation and all evidence.
-        // Any crash before the final transaction leaves the old modseq, so replay
-        // repeats observations rather than skipping uncommitted changes.
-        let mut rows = self
-            .ingest_metadata_at(store, a, folder, page.uidvalidity, full, observed_after)
+        let mut page = page;
+        let rows = self
+            .apply_observations(&lookup, folder, probe.as_ref(), &mut page, observed_after)
             .await?;
-        let mut messages = Vec::new();
-        let mut documents = Vec::new();
-        for row in mutable {
-            let (r, mut message, observation) = match row {
-                p::MetadataChange::Unchanged(r) => {
-                    let message = lookup.referenced(&r).await?.ok_or(ApiFailure(
-                        StatusCode::BAD_GATEWAY,
-                        "missing_immutable_metadata",
-                    ))?;
-                    (r, message, None)
-                }
-                p::MetadataChange::Mutable(m) => {
-                    let id = provider_id(&m.identity, a)?;
-                    let message = store
-                        .known_provider_message(a, &id)
-                        .await?
-                        .ok_or(ApiFailure(
-                            StatusCode::BAD_GATEWAY,
-                            "missing_immutable_metadata",
-                        ))?;
-                    (m.reference.clone(), message, Some(m))
-                }
-                p::MetadataChange::New(_) => unreachable!(),
-            };
-            if r.account_id != a.id()
-                || r.folder != folder
-                || r.uidvalidity != page.uidvalidity
-                || r.uid == 0
-            {
-                return Err(ApiFailure(
-                    StatusCode::BAD_GATEWAY,
-                    "invalid_provider_metadata",
-                ));
-            }
-            if let Some(m) = observation {
-                let mut folders = mailbox_memberships(folder, m.labels, probe.as_ref());
-                if matches!(m.identity, p::Identity::Gmail { .. }) {
-                    if let Some(probe) = &probe {
-                        retain_implicit_all_mail(&mut folders, &message.folder_ids, probe);
-                    }
-                }
-                message.folder_ids = folders;
-                message.unread = !m.seen;
-                message.starred = m.starred;
-            } else if !message.folder_ids.iter().any(|f| f == folder) {
-                // SEARCH, unlike an empty CHANGEDSINCE result, is membership
-                // evidence. Another Gmail view may have updated the projection.
-                message.folder_ids.push(folder.into());
-            }
-            let raw = serde_json::to_string(&r).map_err(Error::from)?;
-            documents.push((
-                format!("__content_observation:{}", message.id),
-                observed_after.to_string(),
-            ));
-            documents.push((format!("reference:{}", message.id), raw.clone()));
-            documents.push((format!("member-reference:{}:{}", message.id, folder), raw));
-            documents.push((reference_key(&r), message.id.clone()));
-            messages.push(message);
-        }
-        if let Some(checkpoint) = page.checkpoint {
-            if page.next.is_some()
-                || checkpoint.account_id != a.id()
-                || checkpoint.folder != folder
-                || checkpoint.uidvalidity != page.uidvalidity
-                || checkpoint.modseq == 0
-            {
-                return Err(ApiFailure(
-                    StatusCode::BAD_GATEWAY,
-                    "invalid_provider_metadata",
-                ));
-            }
-            documents.push((
-                key,
-                serde_json::to_string(&checkpoint).map_err(Error::from)?,
-            ));
-        }
-        // All mutable changes and their high watermark share one transaction.
-        // upsert_message_tx still projects pending read/star and categories.
-        for message in store.ingest_messages(a, messages, &documents).await? {
-            let message = store.visible_message(a, message).await?;
-            if !rows.iter().any(|m| m.id == message.id)
-                && (!folder.eq_ignore_ascii_case("INBOX")
-                    || message
-                        .folder_ids
-                        .iter()
-                        .any(|f| f.eq_ignore_ascii_case("INBOX")))
-            {
-                rows.push(message);
-            }
-        }
         let total = rows.len() as u32;
         let result = SearchPage {
             rows,
@@ -355,5 +236,233 @@ impl MailRuntime {
             store.record_scan(a, folder, current, &result).await?;
         }
         Ok(result)
+    }
+
+    async fn metadata_lookup<'a>(
+        &self,
+        store: &'a Store,
+        a: &'a AuthorizedAccount,
+        folder: &str,
+    ) -> Result<(Lookup<'a>, Option<p::Probe>)> {
+        let probe: Option<p::Probe> = store
+            .provider_document(a, "probe")
+            .await?
+            .and_then(|s| serde_json::from_str(&s).ok());
+        let role = |name: &str| {
+            probe.as_ref().is_some_and(|p| {
+                p.folders.iter().any(|f| {
+                    f.name == folder
+                        && f.attributes
+                            .iter()
+                            .any(|a| a.trim_start_matches('\\').eq_ignore_ascii_case(name))
+                })
+            })
+        };
+        let lookup = Lookup {
+            store,
+            account: a,
+            sent: role("Sent")
+                || self.settings(store, a).await?.sent_folder.as_deref() == Some(folder),
+            drafts: role("Drafts"),
+        };
+        Ok((lookup, probe))
+    }
+
+    async fn apply_observations(
+        &self,
+        lookup: &Lookup<'_>,
+        folder: &str,
+        probe: Option<&p::Probe>,
+        page: &mut p::ReconcilePage,
+        observed_after: i64,
+    ) -> Result<Vec<Message>> {
+        let (store, a) = (lookup.store, lookup.account);
+        if page.rows.len() > 200 {
+            return Err(ApiFailure(
+                StatusCode::BAD_GATEWAY,
+                "invalid_provider_metadata",
+            ));
+        }
+        let mut full = Vec::new();
+        let mut mutable = Vec::new();
+        for row in std::mem::take(&mut page.rows) {
+            match row {
+                p::MetadataChange::New(m) => full.push(m),
+                other => mutable.push(other),
+            }
+        }
+        // Ingest full headers first, including epoch validation and all evidence.
+        // Any crash before the final transaction leaves the old modseq, so replay
+        // repeats observations rather than skipping uncommitted changes.
+        let mut rows = self
+            .ingest_metadata_at(store, a, folder, page.uidvalidity, full, observed_after)
+            .await?;
+        let mut messages = Vec::new();
+        let mut documents = Vec::new();
+        for row in mutable {
+            let (r, mut message, observation) = match row {
+                p::MetadataChange::Unchanged(r) => {
+                    let message = lookup.referenced(&r).await?.ok_or(ApiFailure(
+                        StatusCode::BAD_GATEWAY,
+                        "missing_immutable_metadata",
+                    ))?;
+                    (r, message, None)
+                }
+                p::MetadataChange::Mutable(m) => {
+                    let id = provider_id(&m.identity, a)?;
+                    let message = store
+                        .known_provider_message(a, &id)
+                        .await?
+                        .ok_or(ApiFailure(
+                            StatusCode::BAD_GATEWAY,
+                            "missing_immutable_metadata",
+                        ))?;
+                    (m.reference.clone(), message, Some(m))
+                }
+                p::MetadataChange::New(_) => unreachable!(),
+            };
+            if r.account_id != a.id()
+                || r.folder != folder
+                || r.uidvalidity != page.uidvalidity
+                || r.uid == 0
+            {
+                return Err(ApiFailure(
+                    StatusCode::BAD_GATEWAY,
+                    "invalid_provider_metadata",
+                ));
+            }
+            if let Some(m) = observation {
+                let mut folders = mailbox_memberships(folder, m.labels, probe);
+                if matches!(m.identity, p::Identity::Gmail { .. }) {
+                    if let Some(probe) = probe {
+                        retain_implicit_all_mail(&mut folders, &message.folder_ids, probe);
+                    }
+                }
+                message.folder_ids = folders;
+                message.unread = !m.seen;
+                message.starred = m.starred;
+            } else if !message.folder_ids.iter().any(|f| f == folder) {
+                // SEARCH, unlike an empty CHANGEDSINCE result, is membership
+                // evidence. Another Gmail view may have updated the projection.
+                message.folder_ids.push(folder.into());
+            }
+            let raw = serde_json::to_string(&r).map_err(Error::from)?;
+            documents.push((
+                format!("__content_observation:{}", message.id),
+                observed_after.to_string(),
+            ));
+            documents.push((format!("reference:{}", message.id), raw.clone()));
+            documents.push((format!("member-reference:{}:{}", message.id, folder), raw));
+            documents.push((reference_key(&r), message.id.clone()));
+            messages.push(message);
+        }
+        if let Some(checkpoint) = page.checkpoint.as_ref() {
+            if page.next.is_some()
+                || checkpoint.account_id != a.id()
+                || checkpoint.folder != folder
+                || checkpoint.uidvalidity != page.uidvalidity
+                || checkpoint.modseq == 0
+            {
+                return Err(ApiFailure(
+                    StatusCode::BAD_GATEWAY,
+                    "invalid_provider_metadata",
+                ));
+            }
+            documents.push((
+                format!("sync:modseq:{folder}"),
+                serde_json::to_string(&checkpoint).map_err(Error::from)?,
+            ));
+        }
+        // All mutable changes and their high watermark share one transaction.
+        // upsert_message_tx still projects pending read/star and categories.
+        for message in store.ingest_messages(a, messages, &documents).await? {
+            let message = store.visible_message(a, message).await?;
+            if !rows.iter().any(|m| m.id == message.id)
+                && (!folder.eq_ignore_ascii_case("INBOX")
+                    || message
+                        .folder_ids
+                        .iter()
+                        .any(|f| f.eq_ignore_ascii_case("INBOX")))
+            {
+                rows.push(message);
+            }
+        }
+        Ok(rows)
+    }
+
+    /// The delta cursor never enters record_scan. Only a terminal delta may
+    /// replace the old MODSEQ, together with the last positive observations.
+    pub(crate) async fn gmail_changes(
+        &self,
+        store: &Store,
+        a: &AuthorizedAccount,
+        scan: &dakia_storage::TerminalScan,
+        cp: &p::ModseqCheckpoint,
+        cursor: Option<&p::ChangeWindow>,
+    ) -> Result<GmailMaintenance> {
+        let folder = &cp.folder;
+        let observed = store.event_cursor(a).await?;
+        let (lookup, probe) = self.metadata_lookup(store, a, folder).await?;
+        let provider = self.provider(store, a).await?;
+        let observed_after = chrono::Utc::now().timestamp_micros();
+        let result = provider
+            .gmail_changes(cp, cursor, &lookup)
+            .await
+            .map_err(provider_error)?;
+        let (rows, through, next) = match result {
+            p::GmailChanges::Unchanged => return Ok(GmailMaintenance::Unchanged),
+            p::GmailChanges::Audit => return Ok(GmailMaintenance::Audit),
+            p::GmailChanges::Page {
+                rows,
+                through,
+                next,
+            } => (rows, through, next),
+        };
+        let count = rows.len();
+        let lane = self.reconciliation_lane(a).await;
+        let _guard = lane.lock().await;
+        if store.event_cursor(a).await? != observed
+            || store.scan_generation(a, folder).await? != Some(scan.generation)
+            || store
+                .provider_document(a, &format!("thread:epoch:{folder}"))
+                .await?
+                .as_deref()
+                != Some(&cp.uidvalidity.to_string())
+        {
+            return Err(ApiFailure(
+                StatusCode::CONFLICT,
+                "provider_observation_superseded",
+            ));
+        }
+        if through <= cp.modseq
+            || cursor.is_some_and(|c| c.through != through || c.since != cp.modseq)
+            || next.as_ref().is_some_and(|n| {
+                n.through != through
+                    || n.since != cp.modseq
+                    || n.upper == 0
+                    || cursor.is_some_and(|c| n.upper >= c.upper)
+            })
+            || rows
+                .iter()
+                .any(|r| matches!(r, p::MetadataChange::Unchanged(_)))
+        {
+            return Err(ApiFailure(
+                StatusCode::BAD_GATEWAY,
+                "invalid_provider_metadata",
+            ));
+        }
+        let mut page = p::ReconcilePage {
+            rows,
+            next: None,
+            full_coverage: false,
+            uidvalidity: cp.uidvalidity,
+            checkpoint: next.is_none().then(|| p::ModseqCheckpoint {
+                modseq: through,
+                ..cp.clone()
+            }),
+        };
+        self.apply_observations(&lookup, folder, probe.as_ref(), &mut page, observed_after)
+            .await?;
+        Ok(GmailMaintenance::Applied { count, next })
     }
 }

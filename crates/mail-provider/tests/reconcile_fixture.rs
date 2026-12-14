@@ -374,3 +374,95 @@ async fn equal_modseq_omits_empty_delta_fetch_but_still_enumerates_membership() 
     );
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn gmail_partial_checkpoint_skips_enumeration_and_rejects_epoch_changes() {
+    for (epoch, high, same) in [(17, 50, true), (18, 50, false), (17, 49, false)] {
+        let (p, task) = scripted(vec![
+            ("CAPABILITY", caps("CONDSTORE")),
+            (
+                "EXAMINE \"INBOX\" (CONDSTORE)",
+                selected(epoch, &format!("* OK [HIGHESTMODSEQ {high}] high\r\n")),
+            ),
+        ])
+        .await;
+        let result = p.gmail_changes(&since(), None, &KNOWN).await.unwrap();
+        assert_eq!(matches!(result, GmailChanges::Unchanged), same);
+        task.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn gmail_change_windows_fetch_only_deltas_and_hold_the_first_watermark() {
+    let (p, task) = scripted(vec![
+        ("CAPABILITY", caps("CONDSTORE")),
+        (
+            "EXAMINE \"INBOX\" (CONDSTORE)",
+            selected(
+                17,
+                "* OK [HIGHESTMODSEQ 90] high\r\n* OK [UIDNEXT 65545] next\r\n",
+            ),
+        ),
+        (
+            "UID FETCH 9:65544 (UID FLAGS X-GM-MSGID X-GM-LABELS) (CHANGEDSINCE 50)",
+            ok(""),
+        ),
+        (
+            "EXAMINE \"INBOX\" (CONDSTORE)",
+            selected(
+                17,
+                "* OK [HIGHESTMODSEQ 99] high\r\n* OK [UIDNEXT 65548] next\r\n",
+            ),
+        ),
+        (
+            "UID FETCH 1:8 (UID FLAGS X-GM-MSGID X-GM-LABELS) (CHANGEDSINCE 50)",
+            changed(8),
+        ),
+    ])
+    .await;
+    let GmailChanges::Page {
+        next: Some(cursor),
+        rows,
+        through: 90,
+    } = p.gmail_changes(&since(), None, &KNOWN).await.unwrap()
+    else {
+        panic!("missing next range")
+    };
+    assert!(rows.is_empty());
+    let GmailChanges::Page {
+        next: None,
+        rows,
+        through: 90,
+    } = p
+        .gmail_changes(&since(), Some(&cursor), &KNOWN)
+        .await
+        .unwrap()
+    else {
+        panic!("wrong checkpoint")
+    };
+    assert!(matches!(&rows[..],[MetadataChange::Mutable(m)] if m.starred && m.reference.uid==8));
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn gmail_delta_fetches_headers_for_unknown_ids() {
+    let header = "From: synthetic@example.test\r\nSubject: fixture\r\n\r\n";
+    let (p,task)=scripted(vec![
+        ("CAPABILITY",caps("CONDSTORE")),
+        ("EXAMINE \"INBOX\" (CONDSTORE)",selected(17,"* OK [HIGHESTMODSEQ 90] high\r\n* OK [UIDNEXT 9] next\r\n")),
+        ("UID FETCH 1:8 (UID FLAGS X-GM-MSGID X-GM-LABELS) (CHANGEDSINCE 50)",changed(8)),
+        ("UID FETCH 8 (UID FLAGS RFC822.SIZE INTERNALDATE X-GM-MSGID X-GM-THRID X-GM-LABELS BODY.PEEK[HEADER]<0.65536>)", ok(&format!("* 1 FETCH (UID 8 FLAGS () RFC822.SIZE 100 INTERNALDATE \"29-Oct-2026 00:00:00 +0000\" X-GM-MSGID 999 X-GM-THRID 1001 X-GM-LABELS (\\Inbox) BODY[HEADER]<0> {{{}}}\r\n{header})\r\n", header.len()))),
+    ]).await;
+    let GmailChanges::Page {
+        next: None,
+        rows,
+        through: 90,
+    } = p.gmail_changes(&since(), None, &UNKNOWN).await.unwrap()
+    else {
+        panic!("missing new message")
+    };
+    assert!(
+        matches!(&rows[..],[MetadataChange::New(m)] if m.headers == header.as_bytes() && m.gmail_thread_id == Some(1001))
+    );
+    task.await.unwrap();
+}

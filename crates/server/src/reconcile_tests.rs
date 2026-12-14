@@ -69,6 +69,30 @@ impl p::MailProvider for DeltaProvider {
     ) -> p::Result<p::Page> {
         self.base.scan(f, q, t, n).await
     }
+    fn supports_gmail_changes(&self) -> bool {
+        self.mode.load(Ordering::SeqCst) >= 20
+    }
+    async fn gmail_changes(
+        &self,
+        cp: &p::ModseqCheckpoint,
+        cursor: Option<&p::ChangeWindow>,
+        _known: &dyn p::MetadataLookup,
+    ) -> p::Result<p::GmailChanges> {
+        self.checks.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(cp.modseq, 90);
+        if self.mode.load(Ordering::SeqCst) == 20 {
+            return Ok(p::GmailChanges::Unchanged);
+        }
+        Ok(p::GmailChanges::Page {
+            rows: vec![],
+            through: 95,
+            next: cursor.is_none().then_some(p::ChangeWindow {
+                since: 90,
+                through: 95,
+                upper: 10,
+            }),
+        })
+    }
     async fn snapshot_unchanged(&self, checkpoint: &p::ModseqCheckpoint) -> p::Result<bool> {
         assert_eq!(checkpoint.account_id, self.base.account);
         self.checks.fetch_add(1, Ordering::SeqCst);
@@ -544,4 +568,86 @@ async fn completed_folder_checks_charge_one_scheduler_turn_and_failures_do_not_s
             Some(1)
         );
     }
+}
+
+#[tokio::test]
+async fn partial_gmail_resumes_changes_without_certifying_coverage_and_periodically_audits() {
+    let (dir, app, _, a, base) = setup(2, 0).await;
+    app.mail
+        .page(&app.store, &a, "INBOX", p::Search::default(), None)
+        .await
+        .unwrap();
+    let provider = Arc::new(DeltaProvider {
+        base,
+        mode: AtomicUsize::new(0),
+        checks: AtomicUsize::new(0),
+        pages: AtomicUsize::new(0),
+    });
+    app.mail
+        .providers
+        .lock()
+        .await
+        .insert(a.id().into(), provider.clone());
+    let (generation, _) = app.store.scan_state(&a, "INBOX").await.unwrap().unwrap();
+    app.mail
+        .record_snapshot_page(&app.store, &a, "INBOX", generation, None)
+        .await
+        .unwrap();
+    let db = sqlx::SqlitePool::connect(&format!(
+        "sqlite://{}/accounts/{}.sqlite",
+        dir.path().display(),
+        a.id()
+    ))
+    .await
+    .unwrap();
+
+    sqlx::query("UPDATE folder_scans SET completed_at=NULL,coverage_limited=1,last_scanned_at=unixepoch('now')-301 WHERE folder='INBOX'").execute(&db).await.unwrap();
+    provider.mode.store(20, Ordering::SeqCst);
+    assert!(crate::sync::tick(&app, &a).await.unwrap());
+    assert!(!crate::sync::tick(&app, &a).await.unwrap());
+    assert_eq!(provider.checks.load(Ordering::SeqCst), 1);
+    let mut state: serde_json::Value = serde_json::from_str(
+        &app.store
+            .provider_document(&a, "sync:folders")
+            .await
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    state["maintenance"]["INBOX"]["due"] = 0.into();
+    app.store
+        .put_provider_document(&a, "sync:folders", &state.to_string())
+        .await
+        .unwrap();
+    provider.mode.store(21, Ordering::SeqCst);
+    for expected in [90, 95] {
+        assert!(crate::sync::tick(&app, &a).await.unwrap());
+        let cp: p::ModseqCheckpoint = serde_json::from_str(
+            &app.store
+                .provider_document(&a, "sync:modseq:INBOX")
+                .await
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cp.modseq, expected);
+        assert_eq!(
+            app.store.scan_generation(&a, "INBOX").await.unwrap(),
+            Some(generation)
+        );
+        assert!(!app
+            .store
+            .verified_snapshot_current(&a, "INBOX")
+            .await
+            .unwrap());
+        assert!(app.store.terminal_scans(&a).await.unwrap()[0].coverage_limited);
+    }
+    assert_eq!(provider.pages.load(Ordering::SeqCst), 1);
+    sqlx::query("UPDATE folder_scans SET last_scanned_at=0 WHERE folder='INBOX'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(crate::sync::tick(&app, &a).await.unwrap());
+    assert_eq!(provider.pages.load(Ordering::SeqCst), 2);
+    db.close().await;
 }

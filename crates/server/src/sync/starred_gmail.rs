@@ -90,7 +90,6 @@ pub(super) async fn tick(
     };
     let observed = app.store.event_cursor(a).await?;
     let timestamp = chrono::Utc::now().timestamp_micros();
-    let _activity = app.mail.begin_sync(a).await;
     let page = match provider
         .gmail_starred_page(folder, state.epoch, known)
         .await
@@ -303,7 +302,6 @@ async fn verify_message(
         return Ok(false);
     }
     let timestamp = chrono::Utc::now().timestamp_micros();
-    let _activity = app.mail.begin_sync(a).await;
     let result = provider
         .resolve_gmail_message(id, &candidates)
         .await

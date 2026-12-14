@@ -3,7 +3,9 @@ use crate::App;
 use dakia_mail_provider as p;
 use dakia_storage::AuthorizedAccount;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 pub(crate) mod full_text;
+mod gmail_history;
 pub(crate) mod recent_bodies;
 pub(crate) mod starred;
 #[derive(Default, Serialize, Deserialize)]
@@ -17,6 +19,8 @@ pub(crate) struct State {
     head_turn: bool,
     #[serde(default)]
     unfinished_turns: u8,
+    #[serde(default)]
+    maintenance: HashMap<String, gmail_history::Schedule>,
 }
 // Alternate priority after each attempted page, including errors. INBOX gets
 // at least every other background turn, and other folders cannot be starved by
@@ -103,8 +107,20 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
     // reached its end. scan_state rolls expired generations forward, so this
     // eligibility check must be read-only and precede that call. Missing folder
     // states are unfinished too. Coverage/pruning authority stays unchanged.
-    let terminal = app.store.terminal_scan_folders(a).await?;
-    let unfinished = state.folders.iter().any(|f| !terminal.contains(&f.name));
+    let terminal: HashMap<_, _> = app
+        .store
+        .terminal_scans(a)
+        .await?
+        .into_iter()
+        .map(|scan| (scan.folder.clone(), scan))
+        .collect();
+    state
+        .maintenance
+        .retain(|name, _| terminal.contains_key(name));
+    let unfinished = state
+        .folders
+        .iter()
+        .any(|f| !terminal.contains_key(&f.name));
     // A permanently failing folder must not suppress mutable reconciliation
     // elsewhere forever. Reserve one normal round-robin turn per 16 attempts.
     let defer_restarts = unfinished && state.unfinished_turns < 16;
@@ -132,7 +148,7 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
                 }
             }
         }
-        if defer_restarts && terminal.contains(&folder) {
+        if defer_restarts && terminal.contains_key(&folder) {
             if folder.eq_ignore_ascii_case("INBOX") {
                 // Arrival heads retain their independent due-time budget even
                 // when historical INBOX restarts yield to other folders.
@@ -140,7 +156,46 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<bool
             }
             continue;
         }
-        let (scan, verified) = match app.mail.prepare_scan(&app.store, a, &folder).await {
+        let prepared = if let Some(scan) = terminal
+            .get(&folder)
+            .filter(|s| s.coverage_limited && provider.supports_gmail_changes())
+        {
+            match gmail_history::check(
+                app,
+                a,
+                scan,
+                &state.folders[index],
+                state.maintenance.entry(folder.clone()).or_default(),
+            )
+            .await
+            {
+                Ok(gmail_history::Turn::Waiting) => {
+                    state.head_turn |= folder.eq_ignore_ascii_case("INBOX");
+                    continue;
+                }
+                Ok(gmail_history::Turn::Checked) => {
+                    // A partial observation consumes one turn but confers no
+                    // coverage, pruning authority or arrival freshness.
+                    state.index = (index + 1) % state.folders.len();
+                    state.backfill_turn = folder.eq_ignore_ascii_case("INBOX");
+                    state.head_turn |= state.backfill_turn;
+                    if state.backfill_turn {
+                        app.store.inbox_scan_result(a, None).await?;
+                    }
+                    state.unfinished_turns = 0;
+                    progressed = true;
+                    break;
+                }
+                Ok(gmail_history::Turn::Audit) => {
+                    state.maintenance.remove(&folder);
+                    app.mail.prepare_scan(&app.store, a, &folder).await
+                }
+                Err(error) => Err(error),
+            }
+        } else {
+            app.mail.prepare_scan(&app.store, a, &folder).await
+        };
+        let (scan, verified) = match prepared {
             Ok(result) => result,
             Err(error) if error.1 == "provider_observation_superseded" => {
                 // A concurrent arrival/mutation won the commit race. Retry

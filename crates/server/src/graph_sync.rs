@@ -188,7 +188,6 @@ pub(crate) async fn tick(
         }
         let lane = app.mail.reconciliation_lane(a).await;
         let guard = lane.lock().await;
-        let _activity = app.mail.begin_sync(a).await;
         let initial = state.as_ref().is_none_or(|s| s.cursor.initial);
         if state.is_none() {
             app.store.begin_graph_scan(a, &folder.name).await?;
@@ -344,7 +343,6 @@ pub(crate) async fn arrivals(
     }
     let lane = runtime.reconciliation_lane(a).await;
     let observed = store.event_cursor(a).await?;
-    let _activity = runtime.begin_sync(a).await;
     let page = match graph
         .arrivals("INBOX", &state.since, &state.until, state.next.as_deref())
         .await

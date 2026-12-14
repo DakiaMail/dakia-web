@@ -1,5 +1,21 @@
 use super::*;
+
+/// A finished traversal may still have limited coverage. Only the normal
+/// verification path can certify completeness or remove memberships.
+#[derive(sqlx::FromRow)]
+pub struct TerminalScan {
+    pub folder: String,
+    pub coverage_limited: bool,
+    pub generation: i64,
+    pub uidvalidity: Option<i64>,
+    pub last_scanned_at: Option<i64>,
+}
 impl Store {
+    pub async fn terminal_scans(&self, a: &AuthorizedAccount) -> Result<Vec<TerminalScan>> {
+        let _guard = self.gate.read().await;
+        self.account_repository(a).await?.terminal_scans().await
+    }
+
     pub async fn folder_rows(
         &self,
         a: &AuthorizedAccount,

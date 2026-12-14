@@ -107,7 +107,7 @@ for (const status of ["unconfirmed", "failed"] as const) test(`terminal ${status
 
 test("saved Inbox keeps unaffected mail on reload while archive readback and live Inbox are held", async ({ page }) => {
   const rows = ["Pending archive", "Unaffected saved mail"].map((subject, index) => ({
-    ...mail.rows[0], id: `saved-${index}`, account_id: accounts[0].id, subject,
+    ...mail.rows[0], id: `saved-${index}`, thread_id: `gmail-thread:${index + 1}`, account_id: accounts[0].id, subject,
     unread: false, revision: 1, folder_ids: ["INBOX"],
   }));
   let operation: Operation | undefined, providerWrites = 0, authorized = 0, liveHeld = false;

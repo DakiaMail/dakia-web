@@ -71,6 +71,21 @@ impl Store {
             .forget_empty_content_references(id, token)
             .await
     }
+    /// Repair a single Gmail pointer without re-ingesting stale flags or labels.
+    pub async fn repair_content_reference(
+        &self,
+        a: &AuthorizedAccount,
+        message: &Message,
+        reference: &str,
+        token: &str,
+        observed_after: i64,
+    ) -> Result<bool> {
+        let _guard = self.gate.read().await;
+        self.account_repository(a)
+            .await?
+            .repair_content_reference(message, reference, token, observed_after)
+            .await
+    }
     pub async fn claim_reference_recovery(&self, a: &AuthorizedAccount) -> Result<Option<Message>> {
         let _guard = self.gate.read().await;
         self.account_repository(a)

@@ -1,4 +1,4 @@
-import { useThreadCounts } from "./useThreadCounts";
+import { groupThreads, useThreadCounts } from "./useThreadCounts";
 import { AutomatedFilterRail } from "./AutomatedFilterRail";
 import { MatchingSelection } from "./MatchingSelection";
 import { snoozeTime } from "./snoozeTime";
@@ -91,7 +91,7 @@ import { KeyboardHints, ShortcutKeys, shortcutGroups, menuKeyboardHint, useKeybo
 import { Conversation } from "./Conversation";
 import { useCleanupProjection } from "./cleanupJobs";
 import { replyDraft } from "./reply";
-import { emptySelection, reconcileSelection, selectMail } from "./selection";
+import { emptySelection, reconcileSelection, selectMail, selectionMembers } from "./selection";
 import { classification, matchesClassification, type InboxTab, type MailFilter } from "./classification";
 import { MailDetails } from "./MailDetails";
 import { AttentionStrip } from "./AttentionStrip";
@@ -201,7 +201,7 @@ export function App() {
   const [selected, setSelected] = useState<Message | null>(null);
   const savedSelections = useRef<Record<string, ReturnType<typeof emptySelection>>>({});
   const [selection, setSelection] = useState(() => emptySelection("", "personal"));
-  const [matching, setMatching] = useState<{ scope: string; rows: Message[] }>();
+  const [matching, setMatching] = useState<{ scope: string; rows: Message[]; summaries?: Map<string, import("./api").ThreadSummary> }>();
   const [selectionReset, setSelectionReset] = useState(0);
   const [matchingBusy, setMatchingBusy] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, Message>>({});
@@ -410,7 +410,7 @@ export function App() {
   const primaryHasNext=mail.hasNextPage && !(providerRoots.length && !mail.data?.pages.at(-1)?.index_page);
   const hasNext=primaryHasNext || supplements.hasNextPage;
   const fetchingMore=mail.isFetchingNextPage || supplements.isFetching;
-  const { rows, searchGroups } = useMemo(() => {
+  const { filtered, loadedPages } = useMemo(() => {
     // A pending server projection may already have removed the cached row.
     // Keep failed originals in their source query until a fresh read reconciles.
     const restored = Object.values(restoredRows).filter(row => row.scope === JSON.stringify(listKey)).map(row => row.message);
@@ -427,11 +427,17 @@ export function App() {
     if (!q && nav === "Snoozed" && snoozeState.isSuccess) all = all.filter(m => !!snoozedThreads[`${m.account_id}/${m.thread_id}`]);
     if (nav === "Starred") all = all.filter((m) => m.starred);
     const filtered = all.filter(m => matchesClassification(m, inboxFilter));
-    if (!q) return { rows: filtered, searchGroups: { topMatches: [] as Message[], recent: filtered } };
-    const groups = mailSearchSections(filtered, loadedPages);
-    return { rows: [...groups.topMatches, ...groups.recent], searchGroups: groups };
+    return { filtered, loadedPages };
   }, [mail.data, supplements.pages, overrides, removed, restoredRows, nav, q, account, categoryFilter, accounts.data, cleanupRows, snoozedThreads, snoozeState.isSuccess, attentionNow]);
-  const threadCounts = useThreadCounts(rows);
+  const selectionScope = JSON.stringify([account, nav, q, view === "automated" ? typeFilter : "", ids, workspace]);
+  const matchingScope = `${selectionScope}/${view}`;
+  const allMatching = matching?.scope === matchingScope ? matching.rows : undefined;
+  const { messages, counts: threadCounts, representative, unread, members, summaries } =
+    useThreadCounts(filtered, allMatching ? matching?.summaries : undefined);
+  const searchGroups = q ? mailSearchSections(messages, loadedPages) : { topMatches: [], recent: messages };
+  const rows = [...searchGroups.topMatches, ...searchGroups.recent];
+  const rowId = (message: Message) => representative.get(identity(message)) ?? identity(message);
+  const selectedRow = selected && rowId(selected);
   const searchMatches=useMemo(()=>new Map([...mail.data?.pages||[],...supplements.pages].flatMap(page=>page.search?.matches||[]).map(match=>[`${match.account_id}/${match.message_id}`,match])),[mail.data,supplements.pages]);
   const lastContinuation = primaryHasNext ? mail.data?.pages.at(-1)?.continuation : undefined;
   // Start provider reconciliation after a preview without waiting for scroll.
@@ -493,19 +499,24 @@ export function App() {
   const infiniteScroll = useMailInfiniteLoading(listRef, `${sectionScope}/${view}`, !workspace && !mail.isFetching && !mail.isError && !["Drafts", "Scheduled"].includes(nav), loadMore);
   const selectionOrder = useMemo(() => items.flatMap(item =>
     item.kind === "mail" ? [identity(item.message)] : []), [items]);
-  const selectionScope = JSON.stringify([account, nav, q, view === "automated" ? typeFilter : "", ids, workspace]);
-  const matchingScope = `${selectionScope}/${view}`;
-  const allMatching = matching?.scope === matchingScope ? matching.rows : undefined;
+  const selectionRows = allMatching || filtered;
+  const selectionIds = selectionRows.map(identity);
+  // A later arrival can become the head without joining the frozen selection.
+  const combined = allMatching ? groupThreads([...filtered, ...allMatching], summaries).representative : representative;
+  const memberIds = selectionMembers(selectionIds, combined);
   const currentSelection = useMemo(() => {
     const saved = selection.view !== view ? savedSelections.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] : undefined;
     const candidate = saved || selection;
     if (mail.isPending && candidate.scope === selectionScope) return candidate;
-    return reconcileSelection(candidate, [...selectionOrder, ...(allMatching || []).map(identity), ...Object.keys(pendingTargets)], selectionScope, view);
-  }, [selection, selectionOrder, selectionScope, view, pendingTargets, mail.isPending, allMatching]);
+    return reconcileSelection(candidate, [...selectionIds, ...Object.keys(pendingTargets)], selectionScope, view);
+  }, [selection, selectionIds, selectionScope, view, pendingTargets, mail.isPending, allMatching]);
   const checked = currentSelection.checked;
+  const selectedHeads = new Set([...checked].map(id => combined.get(id) ?? id));
+  const readTargets = (message: Message) => members.get(rowId(message)) ?? [message];
   useEffect(() => {
     if (selection !== currentSelection) setSelection(currentSelection);
-  }, [selection, currentSelection]);
+    if (allMatching && !currentSelection.checked.size) setMatching(undefined);
+  }, [selection, currentSelection, allMatching]);
   function clearSelection() {
     setSelectionReset(n => n + 1);
     setMatching(undefined);
@@ -514,8 +525,8 @@ export function App() {
   function selectMessage(message: Message, range: boolean, value: boolean) {
     if (matchingBusy) setSelectionReset(n => n + 1);
     setSelection(old => selectMail(
-      reconcileSelection(old, [...selectionOrder, ...(allMatching || []).map(identity)], selectionScope, view),
-      selectionOrder, identity(message), range, value,
+      reconcileSelection(old, [...selectionIds], selectionScope, view),
+      selectionOrder, rowId(message), range, value, memberIds,
     ));
   }
   const virtual = useVirtualizer({
@@ -534,7 +545,7 @@ export function App() {
   });
   const active = selected
     ? overrides[identity(selected)] ||
-      rows.find((m) => identity(m) === identity(selected)) ||
+      filtered.find((m) => identity(m) === identity(selected)) ||
       selected
     : null;
 
@@ -544,9 +555,9 @@ export function App() {
     for (const item of items) {
       if (item.kind !== "mail") continue;
       if (found) return item.message;
-      found = item.message.id === active.id && item.message.account_id === active.account_id;
+      found = identity(item.message) === selectedRow;
     }
-  }, [items, active?.id, active?.account_id]);
+  }, [items, selectedRow]);
   const prefetch = useMessagePrefetch(JSON.stringify([session.data?.user_id, account, nav, q, categoryFilter, ids, workspace]), nextMessage, listRef, rows);
   const submitState = useQuery({
     queryKey: ["submission", submission?.account_id, submission?.id],
@@ -602,7 +613,7 @@ export function App() {
       const focusedId = (e.target as Element).closest<HTMLElement>("[data-message-id]")?.dataset.messageId;
       const focused = rows.find(message => identity(message) === focusedId);
       const target = focused || active;
-      const targets = checked.size ? rows.filter(message => checked.has(identity(message))) : target ? [target] : [];
+      const targets = checked.size ? bulk : target ? [target] : [];
       const pending = targets.some(message => pendingTargets[identity(message)] > 0 || !!cleanupRows[identity(message)]);
       const consume = (action: () => void) => { e.preventDefault(); action(); };
       if (key === "?") return consume(() => setShortcutHelp(true));
@@ -614,7 +625,7 @@ export function App() {
       });
       if ((key === "j" || key === "k") && !e.shiftKey) return consume(() => navigateMessage(key === "j" ? 1 : -1, target));
       if (!targets.length || pending) return;
-      if (key === "x" && !e.shiftKey && target) return consume(() => selectMessage(target, false, !checked.has(identity(target))));
+      if (key === "x" && !e.shiftKey && target) return consume(() => selectMessage(target, false, !selectedHeads.has(rowId(target))));
       if ((key === "r" || (key === "f" && !e.shiftKey)) && !checked.size && target) {
         // Use the focused message's own loaded content, never another email's body.
         consume(() => { void shortcutReply(target, key === "f" ? "forward" : e.shiftKey ? "all" : "reply"); });
@@ -627,7 +638,7 @@ export function App() {
         : key === "s" && !e.shiftKey ? { kind: "star", value: targets.some(message => !message.starred) }
         : key === "!" ? { kind: "spam" } : undefined;
       if (change) return consume(() => {
-        void act(targets, change);
+        void act(!checked.size && target && change.kind === "read" && change.value ? readTargets(target) : targets, change);
         if (["archive", "trash", "spam"].includes(change.kind) && active && targets.some(message => identity(message) === identity(active))) closeReader();
       });
       if (key === "m" && !e.shiftKey) return consume(() => setMove([...targets]));
@@ -785,7 +796,7 @@ export function App() {
   }
   function navigateMessage(direction: number, from: Message | null = active) {
     const visible = items.flatMap(item => item.kind === "mail" ? [item.message] : []);
-    const index = from ? visible.findIndex(message => identity(message) === identity(from)) : -1;
+    const index = from ? visible.findIndex(message => identity(message) === rowId(from)) : -1;
     const next = index < 0 ? (direction > 0 ? visible[0] : visible.at(-1)) : visible[index + direction];
     if (!next) return;
     virtual.scrollToIndex(items.findIndex(item => item.kind === "mail" && identity(item.message) === identity(next)), { align: "auto" });
@@ -836,8 +847,8 @@ export function App() {
     url.searchParams.set("account", m.account_id); url.searchParams.set("message", m.id);
     if (!selected || identity(selected) !== identity(m)) navigation.push({ ...route, account: linkedAccount || account, selected: m, workspace: false }, url.href);
     setSelection(old => ({
-      ...reconcileSelection(old, selectionOrder, selectionScope, view),
-      anchor: identity(m),
+      ...reconcileSelection(old, selectionIds, selectionScope, view),
+      anchor: rowId(m),
     }));
     setSidebar(false);
     if (m.unread && !pendingTargets[identity(m)] && !attemptedReads.current.has(identity(m))) {
@@ -904,9 +915,9 @@ export function App() {
     }
     else setQ(next);
   }
-  const currentRows = new Map(rows.map(m => [identity(m), m]));
+  const currentRows = new Map(filtered.map(m => [identity(m), m]));
   const bulk = checked.size
-    ? (allMatching || rows).filter((m) => checked.has(identity(m)) && !removed[identity(m)]).map(m => overrides[identity(m)] || currentRows.get(identity(m)) || m)
+    ? selectionRows.filter((m) => checked.has(identity(m)) && !removed[identity(m)]).map(m => overrides[identity(m)] || currentRows.get(identity(m)) || m)
     : active
       ? [active]
       : [];
@@ -918,7 +929,7 @@ export function App() {
     pending={matchingBusy || bulk.some(message => !!cleanupRows[identity(message)])}
     archive={() => removeFromReader("archive")}
     unread={() => void act(bulk, { kind: "read", value: false })}
-    read={() => void act(bulk, { kind: "read", value: true })}
+    read={() => void act(!checked.size && active ? readTargets(active) : bulk, { kind: "read", value: true })}
     starred={allStarred}
     toggleStar={() => void act(bulk, { kind: "star", value: !allStarred })}
     trash={() => removeFromReader("trash")}
@@ -930,9 +941,13 @@ export function App() {
   /> : null;
   const selectionControls = <MatchingSelection key={`${matchingScope}/${selectionReset}`}
           visible={virtual.getVirtualItems().filter(v => v.end > (listRef.current?.scrollTop || 0) && v.start < (listRef.current?.scrollTop || 0) + (listRef.current?.clientHeight || 0)).flatMap(v => { const item = items[v.index]; return item?.kind === "mail" ? [item.message] : []; })}
-          actions={checked.size ? messageActions : null} clear={clearSelection} checked={checked} expanded={allMatching} accounts={ids} busy={matchingBusy} setBusy={setMatchingBusy}
+          actions={checked.size ? messageActions : null} clear={clearSelection} checked={checked} selectedHeads={selectedHeads} expanded={allMatching} accounts={ids} busy={matchingBusy} setBusy={setMatchingBusy}
           fetchPage={(token, signal) => api.search(q || (nav === "Starred" ? "is:starred" : nav === "Snoozed" ? "is:snoozed" : `folder:${folderForNav(nav)}`), ids, token, undefined, signal, false, false, false, inboxFilter)}
-          select={(messages, expanded) => { setMatching(expanded ? { scope: matchingScope, rows: messages } : undefined); setSelection({ scope: selectionScope, view, checked: new Set(messages.map(identity)), anchor: null }); }} />;
+          select={(messages, expanded, frozen) => {
+            setMatching(expanded ? { scope: matchingScope, rows: messages, summaries: frozen } : undefined);
+            const targets = expanded ? messages : messages.flatMap(readTargets);
+            setSelection({ scope: selectionScope, view, checked: new Set(targets.map(identity)), anchor: null });
+          }} />;
   function emailCount(count: number, snoozed = false) {
     return `${count} ${snoozed ? "snoozed " : ""}${count === 1 ? "email" : "emails"}`;
   }
@@ -1208,27 +1223,27 @@ export function App() {
                   >
                       <div
                         data-message-id={identity(item.message)}
-                        className={`message-row ${selected && identity(item.message) === identity(selected) ? "selected" : ""} ${item.message.unread ? "unread" : ""}`}
+                        className={`message-row ${identity(item.message) === selectedRow ? "selected" : ""} ${unread.has(identity(item.message)) ? "unread" : ""}`}
                       >
                         <label className="message-select" onClick={(e) => {
                           // Label-forwarded checkbox clicks can lose modifier keys.
                           if (e.target instanceof HTMLInputElement) return;
                           e.preventDefault();
                           e.currentTarget.querySelector("input")?.focus();
-                          selectMessage(item.message, e.shiftKey, !checked.has(identity(item.message)));
+                          selectMessage(item.message, e.shiftKey, !selectedHeads.has(identity(item.message)));
                         }}>
                         <input
                           type="checkbox"
                           aria-label={`Select ${item.message.subject || "(No subject)"}`}
                           title="Shift-click or Shift+Space to select a range"
-                          checked={checked.has(identity(item.message))}
+                          checked={selectedHeads.has(identity(item.message))}
                           onChange={(e) => selectMessage(item.message,
                             (e.nativeEvent as MouseEvent).shiftKey === true, e.currentTarget.checked)}
                           onKeyDown={(e) => {
                             if (!plainKey(e.nativeEvent, true)) return;
                             if (e.key === " " && e.shiftKey) {
                               e.preventDefault();
-                              if (!e.repeat) selectMessage(item.message, true, !checked.has(identity(item.message)));
+                              if (!e.repeat) selectMessage(item.message, true, !selectedHeads.has(identity(item.message)));
                             }
                           }}
                         />
@@ -1254,8 +1269,8 @@ export function App() {
                         >
                           <span className="sender" title={item.message.sender.name || item.message.sender.email || "Unknown sender"}>
                             <span
-                              className={`unread-dot ${item.message.unread ? "" : "is-read"}`}
-                              aria-label={item.message.unread ? "Unread" : undefined}
+                              className={`unread-dot ${unread.has(identity(item.message)) ? "" : "is-read"}`}
+                              aria-label={unread.has(identity(item.message)) ? "Unread" : undefined}
                             />
                             <bdi className="sender-name">{item.message.sender.name || item.message.sender.email || "Unknown sender"}</bdi>
                             {threadCounts[identity(item.message)] > 1 && <span className="thread-message-count" aria-label={`${threadCounts[identity(item.message)]} messages in thread`}>{threadCounts[identity(item.message)]}</span>}
@@ -1289,7 +1304,7 @@ export function App() {
                               disabled={pendingTargets[identity(item.message)] > 0 || !!cleanupRows[identity(item.message)]}
                               onClick={() => {
                                 void act([item.message], { kind });
-                                if (selected && identity(selected) === identity(item.message)) closeReader();
+                                if (selectedRow === identity(item.message)) closeReader();
                               }}
                             >
                               <Icon size={16} aria-hidden="true" />

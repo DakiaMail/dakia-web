@@ -4,11 +4,11 @@ import type { Message, Operation } from "@dakia/api-types";
 import { accounts, page as mail } from "./fixtures";
 
 const initial: Message[] = Array.from({ length: 6 }, (_, i) => ({
-  ...mail.rows[0], id: `archive-${i}`, account_id: i === 3 ? accounts[1].id : accounts[0].id,
+  ...mail.rows[0], id: `archive-${i}`, thread_id: `gmail-thread:${i + 1}`, account_id: i === 3 ? accounts[1].id : accounts[0].id,
   subject: `Archive fixture ${i}`, unread: false, revision: 1, folder_ids: ["INBOX", "Important"],
 }));
 const checkbox = (page: Page, i: number) => page.getByRole("checkbox", { name: `Select Archive fixture ${i}`, exact: true });
-async function fixture(page: Page) {
+async function fixture(page: Page, messages = initial) {
   const operations = new Map<string, Operation>();
   let stalePending = true, paginated = false, reads = 0;
   await page.route("**/api/**", async route => {
@@ -25,7 +25,7 @@ async function fixture(page: Page) {
     if (path === "/api/search" || path.endsWith("/messages")) {
       reads++;
       const scope = path.match(/accounts\/([^/]+)/)?.[1] || url.searchParams.get("accounts") || "";
-      const rows = initial.filter(m => scope.includes(m.account_id) && ![...operations.values()].some(op =>
+      const rows = messages.filter(m => scope.includes(m.account_id) && ![...operations.values()].some(op =>
         op.account_id === m.account_id && op.target_id === m.id && (op.status === "applied" || (!stalePending && op.status === "pending"))));
       const next = url.searchParams.has("continuation");
       return respond({ ...mail, rows: paginated ? (next ? rows.slice(2) : rows.slice(0, 3)) : rows, continuation: paginated && !next ? "next" : null });
@@ -103,4 +103,20 @@ test("pending server projection protects reload and paginated refetch without re
   state.settle(0, "applied");
   await page.getByRole("button", { name: "Refresh mail", exact: true }).click();
   await expect(checkbox(page, 0)).toHaveCount(0);
+});
+
+test("unchecking a grouped conversation excludes its replies from archive", async ({ page }) => {
+  const messages = initial.map((row, i) => i === 1 ? { ...row, thread_id: initial[0].thread_id } : row);
+  const state = await fixture(page, messages);
+  await expect(page.locator(".message-row")).toHaveCount(5);
+  await expect(checkbox(page, 1)).toHaveCount(0);
+  await checkbox(page, 0).click();
+  await expect(page.getByText("2 selected", { exact: true })).toBeVisible();
+  await checkbox(page, 2).click();
+  await checkbox(page, 0).click();
+  await expect(page.getByText("1 selected", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect.poll(() => [...state.operations.values()].map(op => op.target_id)).toEqual(["archive-2"]);
+  state.settle(2, "applied");
+  await expect(checkbox(page, 0)).toBeVisible();
 });

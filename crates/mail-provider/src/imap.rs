@@ -1,5 +1,7 @@
 #[path = "imap_body_batch.rs"]
 mod body_batch;
+#[path = "imap_changes.rs"]
+mod changes;
 #[path = "verify_mutation.rs"]
 mod verify_mutation;
 use crate::*;
@@ -109,7 +111,7 @@ pub struct ImapProvider {
     arrival_lane: Mutex<Option<(std::time::Instant, Connection)>>,
     idle_lane: Mutex<Option<(std::time::Instant, Connection)>>,
     connection_backoff: ConnectionBackoff,
-    reconcile_batch: std::sync::atomic::AtomicUsize,
+    reconcile_batch: std::sync::Mutex<reconcile::Batch>,
     tls: native_tls::TlsConnector,
     retired: std::sync::atomic::AtomicBool,
     retirement: tokio::sync::watch::Sender<bool>,
@@ -131,7 +133,7 @@ impl ImapProvider {
             arrival_lane: Mutex::new(None),
             idle_lane: Mutex::new(None),
             connection_backoff: ConnectionBackoff::default(),
-            reconcile_batch: std::sync::atomic::AtomicUsize::new(50),
+            reconcile_batch: std::sync::Mutex::new(reconcile::Batch::default()),
             tls,
             retired: std::sync::atomic::AtomicBool::new(false),
             retirement: tokio::sync::watch::channel(false).0,

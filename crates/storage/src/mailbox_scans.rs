@@ -653,12 +653,20 @@ impl AccountRepository {
             .collect())
     }
     pub(crate) async fn terminal_scan_coverage(&self) -> Result<Vec<(String, bool)>> {
+        Ok(self
+            .terminal_scans()
+            .await?
+            .into_iter()
+            .map(|s| (s.folder, s.coverage_limited))
+            .collect())
+    }
+    pub(crate) async fn terminal_scans(&self) -> Result<Vec<crate::TerminalScan>> {
         transaction!(self, tx, local, false, {
             let rows = if local {
-                sqlx::query_as("SELECT f.folder,f.coverage_limited FROM folder_scans f LEFT JOIN provider_documents e ON e.key='thread:epoch:'||f.folder WHERE f.continuation IS NULL AND (f.completed_at IS NOT NULL OR f.coverage_limited=1) AND f.uidvalidity IS CAST(e.document AS INTEGER)")
+                sqlx::query_as("SELECT f.folder,f.coverage_limited,f.generation,f.uidvalidity,f.last_scanned_at FROM folder_scans f LEFT JOIN provider_documents e ON e.key='thread:epoch:'||f.folder WHERE f.continuation IS NULL AND (f.completed_at IS NOT NULL OR f.coverage_limited=1) AND f.uidvalidity IS CAST(e.document AS INTEGER)")
                     .fetch_all(&mut *tx).await?
             } else {
-                sqlx::query_as("SELECT f.folder,f.coverage_limited FROM folder_scans f LEFT JOIN provider_documents e ON e.account_id=f.account_id AND e.key='thread:epoch:'||f.folder WHERE f.account_id=$1 AND f.continuation IS NULL AND (f.completed_at IS NOT NULL OR f.coverage_limited) AND f.uidvalidity IS NOT DISTINCT FROM e.document::BIGINT")
+                sqlx::query_as("SELECT f.folder,f.coverage_limited,f.generation,f.uidvalidity,f.last_scanned_at FROM folder_scans f LEFT JOIN provider_documents e ON e.account_id=f.account_id AND e.key='thread:epoch:'||f.folder WHERE f.account_id=$1 AND f.continuation IS NULL AND (f.completed_at IS NOT NULL OR f.coverage_limited) AND f.uidvalidity IS NOT DISTINCT FROM e.document::BIGINT")
                     .bind(&self.account).fetch_all(&mut *tx).await?
             };
             Ok(rows)

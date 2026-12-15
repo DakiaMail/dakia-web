@@ -73,6 +73,17 @@ pub trait MailProvider: Send + Sync {
     async fn snapshot_unchanged(&self, _checkpoint: &ModseqCheckpoint) -> Result<bool> {
         Ok(false)
     }
+    fn supports_gmail_changes(&self) -> bool {
+        false
+    }
+    async fn gmail_changes(
+        &self,
+        _cp: &ModseqCheckpoint,
+        _cursor: Option<&ChangeWindow>,
+        _known: &dyn MetadataLookup,
+    ) -> Result<GmailChanges> {
+        Ok(GmailChanges::Audit)
+    }
     fn supports_gmail_starred(&self) -> bool {
         false
     }
@@ -251,6 +262,26 @@ impl MailProvider for AccountProvider {
     }
     fn account_id(&self) -> &str {
         &self.imap.config.account_id
+    }
+    fn supports_gmail_changes(&self) -> bool {
+        self.imap.config.kind == ProviderKind::Gmail
+    }
+    #[tracing::instrument(target = "dakia_server::provider_io", skip_all, fields(account_key = %crate::telemetry::key(&self.imap.config.account_id), folder_key = %crate::telemetry::key(&cp.folder), purpose="metadata", request_kind="gmail_changes"))]
+    async fn gmail_changes(
+        &self,
+        cp: &ModseqCheckpoint,
+        cursor: Option<&ChangeWindow>,
+        known: &dyn MetadataLookup,
+    ) -> Result<GmailChanges> {
+        self.lock_scan_cache("gmail_changes")
+            .await?
+            .uncached(|| async {
+                match self.imap.gmail_changes(cp, cursor, known).await {
+                    Err(e) if e.kind == ErrorKind::Unsupported => Ok(GmailChanges::Audit),
+                    other => other,
+                }
+            })
+            .await
     }
     fn supports_gmail_starred(&self) -> bool {
         self.imap.config.kind == ProviderKind::Gmail

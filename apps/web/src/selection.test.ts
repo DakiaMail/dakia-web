@@ -1,5 +1,9 @@
+import { page } from "../browser/fixtures";
+import { groupThreads } from "./useThreadCounts";
+import { identity } from "./mailRows";
+import { collectMatchingMail } from "./collectMatchingMail";
 import { describe, expect, it } from "vitest";
-import { emptySelection, reconcileSelection, selectMail } from "./selection";
+import { emptySelection, reconcileSelection, selectMail, selectionMembers } from "./selection";
 
 const order = ["work/a", "personal/a", "work/c", "work/d", "work/e"];
 const fresh = () => emptySelection("inbox", "list");
@@ -57,4 +61,34 @@ describe("visible mail range selection", () => {
     selectMail(state, order, order[4], true, true);
     expect(keys(state)).toEqual([order[0]]);
   });
+});
+
+it("deselects all frozen members across a range without including a later head", () => {
+  const members = new Map([["new", ["old", "older"]], ["b", ["b", "reply"]]]);
+  const rows = ["new", "b"];
+  const first = selectMail(fresh(), rows, "new", false, true, members);
+  const expanded = selectMail(first, rows, "b", true, true, members);
+  expect(keys(expanded)).toEqual(["b", "old", "older", "reply"]);
+  expect(keys(selectMail(expanded, rows, "b", true, false, members))).toEqual([]);
+});
+
+it("unchecking one conversation removes even offscreen matches after a new reply", async () => {
+  const rows = [false, true].map((unread, i) => ({
+    ...page.rows[0], id: String(i), account_id: "work", thread_id: "gmail-thread:123",
+    unread, received_at: "2025-01-01T00:00:00Z",
+  }));
+  const matches = await collectMatchingMail(async token => ({
+    ...page, rows: [rows[token ? 1 : 0]], continuation: token ? null : "next", pending: false,
+    coverage: [{ account_id: "work", folder_ids: ["INBOX"], state: "complete", error: null }],
+  }), ["work"], new AbortController().signal);
+  const grouped = groupThreads([{ ...rows[0], id: "new" }, ...matches], new Map());
+  const ids = matches.map(identity);
+  const members = selectionMembers(ids, grouped.representative);
+  const visible = grouped.messages.map(identity);
+  expect(visible).toEqual(["work/new"]);
+  expect(grouped.unread.has(visible[0])).toBe(true);
+  const state = reconcileSelection({ ...fresh(), checked: new Set(ids) }, ids, "inbox", "list");
+  const cleared = selectMail(state, visible, visible[0], false, false, members);
+  expect(keys(cleared)).toEqual([]);
+  expect(keys(selectMail(cleared, visible, visible[0], false, true, members))).toEqual(ids);
 });

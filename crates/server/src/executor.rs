@@ -278,6 +278,11 @@ async fn file(
 }
 pub async fn run(app: App) {
     let mut recovered = std::collections::HashSet::new();
+    // Keep ownership serial per account, not across unrelated providers.
+    let mut workers = tokio::task::JoinSet::<(bool, bool)>::new();
+    let mut owners = std::collections::HashMap::<tokio::task::Id, String>::new();
+    let mut scheduled = std::collections::HashSet::new();
+    let mut waiting = std::collections::VecDeque::new();
     let mut metadata = tokio::task::JoinSet::new();
     let mut active = std::collections::HashSet::new();
     let mut task_accounts = std::collections::HashMap::new();
@@ -289,9 +294,21 @@ pub async fn run(app: App) {
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let maintenance = tokio::select! {
-            // Due serial ownership takes priority over metadata completions.
+            // Admit due work even while another account is waiting on a provider.
             biased;
             _ = interval.tick() => true,
+            Some(result) = workers.join_next_with_id(), if !workers.is_empty() => {
+                let (task, (restored, ready)) = match result {
+                    Ok(result) => result,
+                    Err(error) => (error.id(), (false, false)),
+                };
+                if let Some(id) = owners.remove(&task) {
+                    scheduled.remove(&id);
+                    if restored { recovered.insert(id.clone()); }
+                    if ready { eligible.insert(id); }
+                }
+                false
+            }
             Some(result) = metadata.join_next_with_id(), if !metadata.is_empty() => {
                 let (task_id, progressed) = match result {
                     Ok((id, progressed)) => (id, progressed),
@@ -320,30 +337,37 @@ pub async fn run(app: App) {
             let count = accounts.len();
             accounts.rotate_left(first_account % count);
         }
-        let mut next_account = first_account;
-        for (offset, a) in accounts.into_iter().enumerate() {
-            if maintenance {
-                // Admission for arrivals is independent of serial mutation
-                // verification and the bounded historical/body worker slots.
+        if maintenance {
+            for a in &accounts {
+                if scheduled.insert(a.id().to_owned()) {
+                    waiting.push_back(a.id().to_owned());
+                }
+            }
+        }
+        // Recheck account eligibility before claiming work from an older window.
+        while workers.len() < 4 {
+            let Some(id) = waiting.pop_front() else { break };
+            let Some(a) = accounts.iter().find(|a| a.id() == id).cloned() else {
+                scheduled.remove(&id);
+                continue;
+            };
+            let app = app.clone();
+            let restore = !recovered.contains(&id);
+            let task = workers.spawn(async move {
                 if let Ok(provider) = app.mail.provider(&app.store, &a).await {
                     if provider.supports_head() || provider.graph().is_some() {
                         app.mail.refresh_inbox(&app.store, &a, false).await;
                     }
                 }
-                if !recovered.contains(a.id()) {
-                    if app.store.recover_mutations(&a).await.is_err() {
-                        continue;
-                    }
-                    recovered.insert(a.id().to_owned());
+                if restore && app.store.recover_mutations(&a).await.is_err() {
+                    return (false, false);
                 }
-                // Completion-driven turns cannot bypass failed serial work.
-                if tick(&app, &a).await.is_err() {
-                    continue;
-                }
-                eligible.insert(a.id().to_owned());
-            }
-            // Only metadata runs concurrently. Submission recovery, claims,
-            // delivery, filing and mutation leases retain their serial executor.
+                (true, tick(&app, &a).await.is_ok())
+            });
+            owners.insert(task.id(), id);
+        }
+        let mut next_account = first_account;
+        for (offset, a) in accounts.into_iter().enumerate() {
             let used = turns.get(a.id()).copied().unwrap_or(0);
             if eligible.contains(a.id())
                 && !active.contains(a.id())

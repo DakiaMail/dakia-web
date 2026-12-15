@@ -240,3 +240,37 @@ async fn idle_hint_waits_for_inflight_head_instead_of_waiting_for_poll_cadence()
         .unwrap());
     assert_eq!(provider.head_calls.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn single_idle_hint_survives_a_superseded_head_while_history_is_busy() {
+    let (_dir, app, _, a, provider) = paged(true).await;
+    provider.heads.store(true, Ordering::SeqCst);
+    assert!(app.mail.poll_head(&app.store, &a, "INBOX").await.unwrap());
+    let mut previous = app
+        .store
+        .inbox_rows(&a, None, None)
+        .await
+        .unwrap()
+        .remove(0);
+    provider.arrival_uid.store(1, Ordering::SeqCst);
+    let history = app.mail.sync_lane(&a).await;
+    let _busy = history.lock().await;
+    let lane = app.mail.reconciliation_lane(&a).await;
+    let commit = lane.lock().await;
+    let hint = app.mail.check_head_from_idle(&app.store, &a, "INBOX");
+    let change = async {
+        while provider.head_calls.load(Ordering::SeqCst) < 2 {
+            tokio::task::yield_now().await;
+        }
+        previous.starred = !previous.starred;
+        app.store.upsert_message(&a, previous).await.unwrap();
+        drop(commit);
+    };
+    let (result, _) =
+        tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(hint, change) })
+            .await
+            .unwrap();
+    assert!(result.unwrap());
+    assert_eq!(provider.head_calls.load(Ordering::SeqCst), 3);
+    assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 2);
+}

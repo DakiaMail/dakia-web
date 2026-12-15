@@ -187,12 +187,13 @@ pub(crate) async fn tick(
                 .await?;
         }
         let lane = app.mail.reconciliation_lane(a).await;
-        let _guard = lane.lock().await;
-        let _activity = app.mail.begin_sync(a).await;
+        let guard = lane.lock().await;
         let initial = state.as_ref().is_none_or(|s| s.cursor.initial);
         if state.is_none() {
             app.store.begin_graph_scan(a, &folder.name).await?;
         }
+        let observed = app.store.event_cursor(a).await?;
+        drop(guard);
         let known = Known {
             store: &app.store,
             account: a,
@@ -206,10 +207,21 @@ pub(crate) async fn tick(
                 .iter()
                 .any(|role| role.eq_ignore_ascii_case("Sent")),
         };
-        let page = match graph
+        let result = graph
             .delta(&folder.name, state.as_ref().map(|s| &s.cursor), &known)
-            .await
+            .await;
+        // Allow writes during Graph I/O. A superseded response must not
+        // advance the delta cursor, prune membership or undo a completed move.
+        let _guard = lane.lock().await;
+        if app.store.event_cursor(a).await? != observed
+            || app.store.provider_document(a, &key).await? != raw
         {
+            if requested {
+                app.store.put_provider_document(a, &request, "0").await?;
+            }
+            return Ok(false);
+        }
+        let page = match result {
             Ok(page) => page,
             Err(error) if error.kind == p::ErrorKind::StaleReference => {
                 graph.refresh_folders().await;
@@ -331,7 +343,6 @@ pub(crate) async fn arrivals(
     }
     let lane = runtime.reconciliation_lane(a).await;
     let observed = store.event_cursor(a).await?;
-    let _activity = runtime.begin_sync(a).await;
     let page = match graph
         .arrivals("INBOX", &state.since, &state.until, state.next.as_deref())
         .await

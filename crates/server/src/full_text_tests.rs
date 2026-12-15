@@ -1012,3 +1012,194 @@ async fn attachment_search_checks_provider_results_and_indexed_mime() {
         assert_eq!(rows.len(), if attached { 2 } else { 0 });
     }
 }
+
+#[tokio::test]
+async fn recovery_cannot_restore_an_older_folder_or_flag() {
+    let (_dir, app, _, a, provider, m) = gmail_reference_fixture().await;
+    *provider.failure.lock().await = Some(p::ErrorKind::StaleReference);
+    index_turn(&app, &a).await;
+    *provider.failure.lock().await = None;
+    let mut gate = provider.recovered.lock().await;
+    *gate = Some(provider.page.lock().await.rows[0].clone());
+    let recovery = app.mail.recover_content_reference(&app.store, &a);
+    let concurrent = async {
+        while provider.recovery_calls.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+        let mut newer = app.store.message(&a, &m.id).await.unwrap();
+        newer.folder_ids = vec!["Archive".into()];
+        newer.starred = !m.starred;
+        app.store.upsert_message(&a, newer).await.unwrap();
+        drop(gate);
+    };
+    let (result, _) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(recovery, concurrent)
+    })
+    .await
+    .unwrap();
+    assert!(result.unwrap());
+    let after = app.store.message(&a, &m.id).await.unwrap();
+    assert_eq!(after.folder_ids, vec!["Archive"]);
+    assert_ne!(after.starred, m.starred);
+}
+#[tokio::test]
+async fn rejected_star_restores_confirmed_state() {
+    let (_dir, app, _, a, provider, m) = gmail_reference_fixture().await;
+    *provider.failure.lock().await = Some(p::ErrorKind::Unsupported);
+    app.store
+        .operation(
+            &a,
+            Operation {
+                id: "audit".into(),
+                account_id: a.id().into(),
+                target_id: m.id.clone(),
+                expected_revision: m.revision,
+                change: Change::Star { value: !m.starred },
+                status: OperationStatus::Pending,
+                revision: 0,
+            },
+        )
+        .await
+        .unwrap();
+    crate::mutations::tick(&app, &a).await.unwrap();
+    let after = app.store.message(&a, &m.id).await.unwrap();
+    assert_eq!(
+        app.store
+            .operation_status(&a, "audit")
+            .await
+            .unwrap()
+            .status,
+        OperationStatus::Failed
+    );
+    assert_eq!(after.starred, m.starred);
+}
+
+#[tokio::test]
+async fn discovery_capacity_is_scoped_by_account() {
+    let (_dir, app, _, a, _, m) = gmail_reference_fixture().await;
+    let mut paused = None;
+    for i in 0..33 {
+        let mut row = m.clone();
+        row.id = format!("audit-{i}");
+        row.provider_id = format!("gmail:{}", 1000 + i);
+        row.thread_id = format!("gmail-thread:{}", 1000 + i);
+        let id = row.id.clone();
+        app.store.upsert_message(&a, row).await.unwrap();
+        let data = serde_json::json!({"ids":[],"gmail":1000+i,"fingerprint":"fixture","size":50,"date":null});
+        app.store
+            .put_provider_document(&a, &format!("thread-headers:{id}"), &data.to_string())
+            .await
+            .unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            app.mail.conversation(&app.store, &a, &id, None),
+        )
+        .await
+        .expect("unrelated conversation blocked");
+        if i == 0 {
+            let token = result.as_ref().unwrap().continuation.clone().unwrap();
+            let state = app.mail.conversations.lock().await[&token].state.clone();
+            paused = Some(state.lock_owned().await);
+        }
+        if i == 32 {
+            assert_eq!(result.unwrap_err().1, "conversation_busy");
+        } else {
+            assert!(result.unwrap().continuation.is_some());
+        }
+    }
+    drop(paused);
+    let user = a.user_id();
+    let input = app.store.credential(&a).await.unwrap();
+    let account = app.store.connect(user, &input).await.unwrap();
+    let b = app.store.authorize(user, &account.id).await.unwrap();
+    let mut other = m.clone();
+    other.account_id = b.id().into();
+    app.store.upsert_message(&b, other).await.unwrap();
+    let key = format!("thread-headers:{}", m.id);
+    let headers = app
+        .store
+        .provider_document(&a, &key)
+        .await
+        .unwrap()
+        .unwrap();
+    app.store
+        .put_provider_document(&b, &key, &headers)
+        .await
+        .unwrap();
+    assert!(app
+        .mail
+        .conversation(&app.store, &b, &m.id, None)
+        .await
+        .unwrap()
+        .continuation
+        .is_some());
+}
+
+#[tokio::test]
+async fn rejected_read_preserves_later_intent_then_restores_confirmed_state() {
+    let (_dir, app, _, a, _, m) = gmail_reference_fixture().await;
+    for id in ["first", "second"] {
+        let current = app.store.message(&a, &m.id).await.unwrap();
+        app.store
+            .operation(
+                &a,
+                Operation {
+                    id: id.into(),
+                    account_id: a.id().into(),
+                    target_id: m.id.clone(),
+                    expected_revision: current.revision,
+                    change: Change::Read { value: m.unread },
+                    status: OperationStatus::Pending,
+                    revision: 0,
+                },
+            )
+            .await
+            .unwrap();
+    }
+    for id in ["first", "second"] {
+        let mut op = app.store.claim_mutation(&a).await.unwrap().unwrap();
+        assert_eq!(op.id, id);
+        op.status = OperationStatus::Failed;
+        app.store.finish_mutation(&a, op, None).await.unwrap();
+        let actual = app.store.message(&a, &m.id).await.unwrap();
+        assert_eq!(
+            actual.unread,
+            if id == "first" { !m.unread } else { m.unread }
+        );
+    }
+}
+
+#[tokio::test]
+async fn concurrent_star_does_not_restart_or_overwrite_a_known_search_match() {
+    let (_dir, app, _, a, provider, m) = gmail_reference_fixture().await;
+    for discovery in [true, false] {
+        let before = provider.base.scans.load(Ordering::SeqCst);
+        let mut current = app.store.message(&a, &m.id).await.unwrap();
+        current.starred = !current.starred;
+        let expected = current.starred;
+        let gate = provider.page.lock().await;
+        let query = p::Search {
+            gmail_thread: discovery.then_some(123),
+            ..Default::default()
+        };
+        let request = app.mail.search_page(&app.store, &a, "INBOX", query, None);
+        let change = async {
+            while provider.base.scans.load(Ordering::SeqCst) == before {
+                tokio::task::yield_now().await;
+            }
+            app.store.upsert_message(&a, current).await.unwrap();
+            drop(gate);
+        };
+        let (page, _) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(request, change)
+        })
+        .await
+        .unwrap();
+        assert_eq!(page.unwrap().rows[0].starred, expected);
+        assert_eq!(provider.base.scans.load(Ordering::SeqCst), before + 1);
+        assert_eq!(
+            app.store.message(&a, &m.id).await.unwrap().starred,
+            expected
+        );
+    }
+}

@@ -85,9 +85,10 @@ export const key = (value: string) => encodeURIComponent(value);
 export const accountPath = (id: string) => `/accounts/${key(id)}`;
 export type SenderMailPage = { rows: Message[]; count: number; cutoff: string; after: string | null };
 export type SnoozedThread = { thread_id: string; until: string; message_count: number };
+export type ThreadSummary = number | { count: number; key: string };
 export const api = {
   threadCounts: (account: string, ids: string[], signal?: AbortSignal) =>
-    request<Record<string, number>>(`${accountPath(account)}/thread-counts?${new URLSearchParams({ messages: ids.join(",") })}`, { signal }),
+    request<Record<string, ThreadSummary>>(`${accountPath(account)}/thread-counts?${new URLSearchParams({ messages: ids.join(","), grouped: "true" })}`, { signal }),
   mailboxCounts: (account: string, signal?: AbortSignal) => request<{ starred: number; attention: number }>(`${accountPath(account)}/mailbox-counts`, { signal }),
   snoozes: (account: string, signal?: AbortSignal) => request<SnoozedThread[]>(`${accountPath(account)}/snoozes`, { signal }),
   senderMail: (message: Message, signal?: AbortSignal, cutoff?: string, after?: string) =>
@@ -257,39 +258,53 @@ export class OperationQueue {
   }
   private release() { const next = this.waiting.shift(); if (next) next(); else this.permits++; }
   private journal = new Map<string, Operation>();
-  private journalScheduled = false;
+  private journalBatch?: { changes: Map<string, Operation | null>; done: Promise<void> };
   private journalEpoch = 0;
   private chains = new Map<string, Promise<void>>();
   private revisions = new Map<string, number>();
   private latest = new Map<string, string>();
   restore(user: string): Operation[] {
-    if (this.journalScheduled) this.flushJournal();
+    this.journalBatch = undefined;
     this.journalEpoch++;
     this.chains.clear(); this.revisions.clear(); this.latest.clear();
     this.journalKey = `dakia-pending-operations:${user}`;
     this.owner = user;
-    try {
-      const saved: Operation[] = JSON.parse(localStorage.getItem(this.journalKey) || sessionStorage.getItem(this.journalKey) || "[]");
-      this.journal = new Map(saved.filter(op => op && typeof op.id === "string" && typeof op.account_id === "string" && typeof op.target_id === "string" && op.change).map(op => [op.id, op]));
-    } catch { this.journal.clear(); }
+    this.journal = this.readJournal(this.journalKey);
     return [...this.journal.values()];
   }
-  private remember(op: Operation, remove = false) {
+  private readJournal(key: string): Map<string, Operation> {
+    try {
+      const saved: Operation[] = JSON.parse(localStorage.getItem(key) || sessionStorage.getItem(key) || "[]");
+      return new Map(saved.filter(op => op && typeof op.id === "string" && typeof op.account_id === "string" && typeof op.target_id === "string" && op.change).map(op => [op.id, op]));
+    } catch { return new Map(); }
+  }
+  private remember(op: Operation, remove = false): Promise<void> {
     if (remove) this.journal.delete(op.id);
     else this.journal.set(op.id, op);
-    // Coalesce a bulk intent before its first network request, without storing mail content.
-    if (!this.journalScheduled) {
-      this.journalScheduled = true;
-      const epoch = this.journalEpoch;
-      queueMicrotask(() => { if (epoch === this.journalEpoch) this.flushJournal(); });
+    const key = this.journalKey;
+    if (!key) return Promise.resolve();
+    // Batch synchronous bulk submissions. Merge only this tab's changes under
+    // the owner's cross-tab lock, never write back a stale copy of the journal.
+    if (!this.journalBatch) {
+      const changes = new Map<string, Operation | null>();
+      const flush = () => {
+        const saved = this.readJournal(key);
+        for (const [id, value] of changes) {
+          if (value) saved.set(id, value);
+          else saved.delete(id);
+        }
+        localStorage.setItem(key, JSON.stringify([...saved.values()]));
+        sessionStorage.removeItem(key);
+      };
+      const done = Promise.resolve().then(async () => {
+        if (this.journalBatch?.changes === changes) this.journalBatch = undefined;
+        if (navigator.locks) await navigator.locks.request(key, flush);
+        else flush();
+      }).catch(() => { /* Storage denial must not prevent mail actions. */ });
+      this.journalBatch = { changes, done };
     }
-  }
-  private flushJournal() {
-    this.journalScheduled = false;
-    try { if (this.journalKey) {
-      localStorage.setItem(this.journalKey, JSON.stringify([...this.journal.values()]));
-      sessionStorage.removeItem(this.journalKey);
-    } } catch { /* Storage denial must not prevent mail actions. */ }
+    this.journalBatch.changes.set(op.id, remove ? null : op);
+    return this.journalBatch.done;
   }
 
   async resume(op: Operation): Promise<void> {
@@ -308,7 +323,7 @@ export class OperationQueue {
       } catch (error) {
         if (epoch !== this.journalEpoch) return;
         if (error instanceof ApiFailure && error.status === 404) {
-          this.remember(op, true);
+          await this.remember(op, true);
           throw new Error(`${actionLabel(op.change)} outcome is unknown. Refresh mail and check its current state before trying again.`);
         }
         // Network/poll failures are not provider rejections. Retain optimistic
@@ -327,8 +342,9 @@ export class OperationQueue {
       if (result.status === "applied" && op.change.kind === "move" && op.change.folder_id.toUpperCase() === "INBOX") {
         for (const prior of this.journal.values()) if (prior.account_id === op.account_id && prior.target_id === op.target_id && prior.change.kind === "archive" && prior.expected_revision < result.revision) this.remember(prior, true);
       }
-      this.remember(op, true);
+      await this.remember(op, true);
     }
+    if (epoch !== this.journalEpoch) return;
     this.revisions.set(`${op.account_id}/${op.target_id}`, result.revision);
     if (result.status === "unconfirmed") {
       throw new Error(`${actionLabel(op.change)} may have completed${subject ? ` for “${subject}”` : ""}. Check the message in your mailbox before trying again.`);
@@ -366,7 +382,7 @@ export class OperationQueue {
           status: "pending",
           revision: 0,
         };
-        this.remember(op);
+        await this.remember(op);
         let result: Operation;
         await this.acquire();
         try {
@@ -378,7 +394,7 @@ export class OperationQueue {
           // A known 4xx rejection was not queued. Network/5xx outcomes may
           // have been accepted, so retain the ID for read-only recovery.
           if (error instanceof ApiFailure && error.status >= 400 && error.status < 500) {
-            this.remember(op, true);
+            await this.remember(op, true);
             throw error;
           }
           // The server may have accepted it. Recover the exact operation ID

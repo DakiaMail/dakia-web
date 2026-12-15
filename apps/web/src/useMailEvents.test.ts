@@ -192,3 +192,20 @@ describe("provider mail generations",()=>{
     expect(client.getQueryData(["search-mail-generation","work"])).toBe(1);
   });
 });
+
+it.each([["conversation-snapshot", "work", "selected"], ["indexing", "work", ""]])(
+  "refreshes once after an event overlaps an initial %s request", async (resource, account, target) => {
+    const { wrapper } = mount();
+    let finish!: (value: number) => void;
+    const load = vi.fn().mockImplementationOnce(() => new Promise<number>(resolve => { finish = resolve; })).mockResolvedValue(2);
+    const key = [resource, account, target].filter(Boolean);
+    renderHook(() => useQuery({ queryKey: key, queryFn: load, staleTime: 30000 }), { wrapper });
+    const source = Source.instances.find(s => s.url.includes("/work/"))!;
+    act(() => { source.ready(0, false); source.emit(1); });
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    await act(async () => finish(1));
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(client.getQueryData(key)).toBe(2);
+    expect(load).toHaveBeenCalledTimes(2);
+  },
+);

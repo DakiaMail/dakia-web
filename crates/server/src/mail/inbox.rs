@@ -6,6 +6,8 @@ use tracing::Instrument;
 #[derive(Default)]
 pub(super) struct HeadRetry {
     failures: u32,
+    superseded: bool,
+    empty_sent: u8,
     retry_at: Option<Instant>,
 }
 
@@ -89,7 +91,14 @@ impl MailRuntime {
         if retry.retry_at.is_some_and(|at| at > Instant::now()) {
             return Ok(false);
         }
-        let result = self.head_if_due(store, a, folder, interval, retry).await;
+        // A single hint can race a local write. Retry once under the same
+        // arrival reservation without advancing the rejected watermark.
+        retry.superseded = false;
+        let mut result = self.head_if_due(store, a, folder, interval, retry).await;
+        if matches!(result, Ok(false)) && retry.superseded && folder.eq_ignore_ascii_case("INBOX") {
+            retry.superseded = false;
+            result = self.head_if_due(store, a, folder, 0, retry).await;
+        }
         if let Err(error) = &result {
             if error.1 == "account_reconnect_required" {
                 store.account_state(a, AccountState::Reconnect).await?;
@@ -130,6 +139,17 @@ impl MailRuntime {
             .provider_document(a, &at_key)
             .await?
             .and_then(|s| s.parse::<i64>().ok());
+        // A filing or explicit Sent refresh writes zero. It must win over
+        // quiet polling, but never bypass a provider failure deadline.
+        let sent = !folder.eq_ignore_ascii_case("INBOX");
+        if sent && at == Some(0) {
+            retry.empty_sent = 0;
+        }
+        let interval = if sent && interval == 15 {
+            interval << retry.empty_sent
+        } else {
+            interval
+        };
         if retry.failures == 0 && at.is_some_and(|at| now.saturating_sub(at) < interval) {
             return Ok(false);
         }
@@ -147,10 +167,10 @@ impl MailRuntime {
         let observed = store.event_cursor(a).await?;
         let epoch_key = format!("thread:epoch:{folder}");
         let starting_epoch = store.provider_document(a, &epoch_key).await?;
-        let _activity = self.begin_sync(a).await;
         let page = match provider.head(folder, after.as_ref()).await {
             Ok(page) => {
-                *retry = HeadRetry::default();
+                retry.failures = 0;
+                retry.retry_at = None;
                 page
             }
             Err(error) => {
@@ -166,6 +186,7 @@ impl MailRuntime {
             // Never advance the watermark for discarded observations. Make the
             // same read eligible again after the short coalescing window.
             store.put_provider_document(a, &at_key, "0").await?;
+            retry.superseded = true;
             tracing::info!(target: "dakia_server::provider_io",
                 operation = "arrival_observation_discarded",
                 inbox = folder.eq_ignore_ascii_case("INBOX"),
@@ -189,6 +210,7 @@ impl MailRuntime {
                 "invalid_provider_metadata",
             ));
         }
+        let empty = page.rows.is_empty();
         let rows = self
             .ingest_metadata(store, a, folder, page.checkpoint.uidvalidity, page.rows)
             .await?;
@@ -202,6 +224,12 @@ impl MailRuntime {
             .await?;
         if folder.eq_ignore_ascii_case("INBOX") {
             store.inbox_arrival_result(a, true).await?;
+        } else {
+            retry.empty_sent = if empty {
+                (retry.empty_sent + 1).min(3)
+            } else {
+                0
+            };
         }
         Ok(true)
     }
@@ -227,7 +255,7 @@ impl MailRuntime {
         SyncActivity(counter)
     }
 
-    /// Only actual provider refresh work, not scheduler checks or lock waits.
+    /// Account progress is reserved for explicit refreshes.
     pub(crate) async fn sync_active(&self, a: &AuthorizedAccount) -> bool {
         self.sync_activity
             .lock()
@@ -254,7 +282,11 @@ impl MailRuntime {
             lanes
                 .get(&(a.id().into(), true))
                 .and_then(|lane| lane.try_lock().ok())
-                .is_some_and(|heads| heads.get("INBOX").is_some_and(|retry| retry.failures > 0))
+                .is_some_and(|heads| {
+                    heads
+                        .get("INBOX")
+                        .is_some_and(|retry| retry.failures > 0 || retry.superseded)
+                })
         };
         // Failed arrival checks retain their own exponential retry deadline;
         // the successful-poll cooldown must not hide a due recovery attempt.
@@ -269,6 +301,7 @@ impl MailRuntime {
             account_key = crate::diagnostics::correlation(a.id()),
             refresh_key = %uuid::Uuid::new_v4());
         tokio::spawn(async move {
+            let _activity = if explicit { Some(runtime.begin_sync(&a).await) } else { None };
             let started = Instant::now();
             tracing::info!(target: "dakia_server::diagnostics", stage = "queued", "inbox refresh started");
             let mut lane_wait_ms = 0;

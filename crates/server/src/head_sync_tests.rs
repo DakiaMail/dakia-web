@@ -500,3 +500,67 @@ async fn sent_maintains_strict_reverse_chronological_order_across_accounts_and_p
     );
     assert_eq!(provider_a.head_calls.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn empty_sent_polls_back_off_and_filing_wakes_immediately() {
+    let (_dir, app, _, a, provider) = paged(true).await;
+    provider.heads.store(true, Ordering::SeqCst);
+    assert!(app.mail.poll_head(&app.store, &a, "Sent").await.unwrap());
+    for seconds in [15, 30, 60, 120, 120] {
+        let age = |seconds: i64| (chrono::Utc::now().timestamp() - seconds).to_string();
+        app.store
+            .put_provider_document(&a, "sync:head-at:Sent", &age(seconds - 5))
+            .await
+            .unwrap();
+        assert!(!app.mail.poll_head(&app.store, &a, "Sent").await.unwrap());
+        app.store
+            .put_provider_document(&a, "sync:head-at:Sent", &age(seconds + 1))
+            .await
+            .unwrap();
+        assert!(app.mail.poll_head(&app.store, &a, "Sent").await.unwrap());
+    }
+    provider.arrival_uid.store(1, Ordering::SeqCst);
+    app.store
+        .put_provider_document(&a, "sync:head-at:Sent", "0")
+        .await
+        .unwrap();
+    assert!(app.mail.poll_head(&app.store, &a, "Sent").await.unwrap());
+    assert_eq!(
+        app.store
+            .folder_rows(&a, &["Sent".into()], None)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn only_explicit_refresh_shows_account_progress() {
+    let (_dir, app, _, a, provider) = paged(true).await;
+    provider.heads.store(true, Ordering::SeqCst);
+    for explicit in [false, true] {
+        let lane = app.mail.reconciliation_lane(&a).await;
+        let commit = lane.lock().await;
+        app.store
+            .put_provider_document(&a, "sync:head-at:INBOX", "0")
+            .await
+            .unwrap();
+        let before = provider.head_calls.load(Ordering::SeqCst);
+        app.mail.refresh_inbox(&app.store, &a, explicit).await;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while provider.head_calls.load(Ordering::SeqCst) == before {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(app.mail.sync_active(&a).await, explicit);
+        drop(commit);
+        wait_refresh(&app, &a).await;
+        assert!(!app.mail.sync_active(&a).await);
+        if !explicit {
+            tokio::time::sleep(Duration::from_millis(5050)).await;
+        }
+    }
+}

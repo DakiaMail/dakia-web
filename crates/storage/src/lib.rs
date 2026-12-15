@@ -45,6 +45,7 @@ pub const SEARCH_ACCOUNT_CONCURRENCY: usize = 8;
 mod sender_key;
 mod sender_mail;
 mod sync;
+pub use sync::TerminalScan;
 mod thread_graph;
 mod timing;
 use aes_gcm::{

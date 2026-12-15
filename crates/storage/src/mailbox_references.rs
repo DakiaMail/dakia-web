@@ -191,6 +191,59 @@ impl AccountRepository {
             Ok(())
         })
     }
+    pub(crate) async fn repair_content_reference(
+        &self,
+        message: &Message,
+        reference: &str,
+        token: &str,
+        observed_after: i64,
+    ) -> Result<bool> {
+        let r: serde_json::Value = serde_json::from_str(reference)?;
+        let folder = r["folder"].as_str().ok_or(Error::Invalid)?;
+        let epoch = r["uidvalidity"].as_u64().ok_or(Error::Invalid)?.to_string();
+        if message.account_id != self.account
+            || r["account_id"] != self.account
+            || !message.provider_id.starts_with("gmail:")
+            || r["uid"].as_u64().unwrap_or(0) == 0
+        {
+            return Err(Error::Invalid);
+        }
+        scoped!(self, scope, true, {
+            let current = scope.message(&message.id).await?;
+            let key = format!("thread:epoch:{folder}");
+            let validity: Option<String> = value!(
+                scope,
+                "SELECT document FROM provider_documents WHERE key=?",
+                [&key],
+                "SELECT document FROM provider_documents WHERE account_id=$1 AND key=$2",
+                [&scope.account, &key],
+                fetch_optional
+            );
+            if current.revision != message.revision
+                || current.provider_id != message.provider_id
+                || current.folder_ids.is_empty()
+                || validity.is_some_and(|v| v != epoch)
+            {
+                return Ok(false);
+            }
+            let state = scope.content_references(&current).await?;
+            if state.token != token || state.blocked_at >= observed_after {
+                return Ok(false);
+            }
+            for key in [
+                format!("reference:{}", message.id),
+                format!("member-reference:{}:{folder}", message.id),
+            ] {
+                write!(scope, "INSERT INTO provider_documents(key,document) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET document=excluded.document",
+                    [&key,reference], "INSERT INTO provider_documents(account_id,key,document) VALUES($1,$2,$3) ON CONFLICT(account_id,key) DO UPDATE SET document=excluded.document",
+                    [&scope.account,&key,reference]);
+            }
+            scope
+                .observe_reference(&current, reference, observed_after)
+                .await?;
+            Ok::<_, Error>(true)
+        })
+    }
     pub(crate) async fn claim_reference_recovery(&self) -> Result<Option<Message>> {
         // An empty poll must not delay a gap that arrives immediately afterward.
         // Commit admission only when a candidate was actually selected.

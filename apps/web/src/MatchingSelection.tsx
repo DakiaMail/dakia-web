@@ -1,13 +1,15 @@
+import { selectionSummaries } from "./useThreadCounts";
+import type { ThreadSummary } from "./api";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Message, SearchPage } from "@dakia/api-types";
 import { X } from "@dakia/ui/icons";
 import { identity } from "./mailRows";
 import { collectMatchingMail } from "./collectMatchingMail";
 
-export function MatchingSelection({ visible, checked, expanded, accounts, fetchPage, select, busy, setBusy, actions, clear }: {
-  visible: Message[]; checked: Set<string>; expanded: Message[] | undefined; accounts: string[];
+export function MatchingSelection({ visible, checked, selectedHeads, expanded, accounts, fetchPage, select, busy, setBusy, actions, clear }: {
+  visible: Message[]; checked: Set<string>; selectedHeads: Set<string>; expanded: Message[] | undefined; accounts: string[];
   fetchPage: (token: string | null, signal: AbortSignal) => Promise<SearchPage>;
-  select: (rows: Message[], expanded: boolean) => void;
+  select: (rows: Message[], expanded: boolean, summaries?: Map<string, ThreadSummary>) => void;
   actions: ReactNode; clear: () => void;
   busy: boolean; setBusy: (value: boolean) => void;
 }) {
@@ -16,9 +18,9 @@ export function MatchingSelection({ visible, checked, expanded, accounts, fetchP
   const request = useRef<AbortController | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => () => { const current = request.current; request.current = null; current?.abort(); setBusy(false); }, []);
-  const allVisible = visible.length > 0 && visible.every(m => checked.has(identity(m)));
-  const someVisible = visible.some(m => checked.has(identity(m)));
-  const offer = !expanded && batch.length > 0 && batch.every(id => checked.has(id));
+  const allVisible = visible.length > 0 && visible.every(m => selectedHeads.has(identity(m)));
+  const someVisible = visible.some(m => selectedHeads.has(identity(m)));
+  const offer = !expanded && batch.length > 0 && batch.every(id => selectedHeads.has(id));
   function finish() {
     request.current = null;
     setBusy(false);
@@ -32,7 +34,8 @@ export function MatchingSelection({ visible, checked, expanded, accounts, fetchP
     setBusy(true); setError("");
     try {
       const rows = await collectMatchingMail(fetchPage, accounts, controller.signal);
-      if (!controller.signal.aborted) select(rows, true);
+      const summaries = await selectionSummaries(rows, controller.signal);
+      if (!controller.signal.aborted) select(rows, true, summaries);
     } catch {
       if (!controller.signal.aborted) setError("Couldn’t check every match. Your selection is still available.");
     } finally {

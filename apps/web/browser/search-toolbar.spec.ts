@@ -58,7 +58,7 @@ for (const theme of ["light", "dark"]) {
     const color = await compose.evaluate(button => getComputedStyle(button).backgroundColor);
     const radius = await compose.evaluate(button => getComputedStyle(button).getPropertyValue("--ui-icon-button-radius").trim());
     const controlRadius = await compose.evaluate(button => getComputedStyle(button).getPropertyValue("--ui-control-radius").trim());
-    const automated = page.getByRole("tab", { name: "Automated", exact: true });
+    const automated = page.getByRole("tab", { name: "All", exact: true });
     await automated.click();
     await expect(automated).toHaveCSS("border-radius", controlRadius);
     const category = page.getByRole("button", { name: "Transactions", exact: true });
@@ -287,8 +287,8 @@ for (const theme of ["light", "dark"]) for (const width of [320, 390]) {
     await selectAccount(page, accounts[0].id);
     await expect(page.locator('nav[aria-label="Accounts"] button.selected')).toContainText(accounts[0].display_name);
     await expect(page.locator(".mailbox")).toBeFocused();
-    await page.getByRole("tab", { name: "Automated", exact: true }).click(); await page.reload();
-    await expect(page.getByRole("tab", { name: "Automated", exact: true })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: "All", exact: true }).click(); await page.reload();
+    await expect(page.getByRole("tab", { name: "All", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `artifacts/search-toolbar/mobile-inbox-${theme}-${width}.png` });

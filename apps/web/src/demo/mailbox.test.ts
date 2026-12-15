@@ -16,6 +16,18 @@ function fixture(initial: unknown = seed()) {
 }
 
 describe("browser-local mailbox", () => {
+  it("shows a strict subset in Conversations and keeps transaction filters in All", async () => {
+    const { call } = fixture();
+    const scope = "/search?q=folder%3AINBOX";
+    const all = (await call(scope)).data.rows;
+    const direct = (await call(scope+"&conversations=true")).data.rows;
+    const purchases = (await call(scope+"&transactions=true")).data.rows;
+    expect(direct.length).toBeGreaterThan(0);
+    expect(direct.length).toBeLessThan(all.length);
+    expect(direct.every((m: MessageContent["message"]) => m.classification?.conversation_at)).toBe(true);
+    expect(purchases.length).toBeGreaterThan(0);
+    for (const m of purchases) expect(m.classification.types.some((t:string)=>["invoice","receipt"].includes(t))).toBe(true);
+  });
   it("provides typed session, two accounts, searchable bodies and complete conversations", async () => {
     const { call } = fixture();
     expect((await call("/session")).data.user_id).toMatch(/^sandbox-/);

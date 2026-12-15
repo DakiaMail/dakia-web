@@ -21,6 +21,7 @@ impl MailboxTransaction<'_> {
             .unwrap_or_default();
         if raw.is_none() && c.source != ClassificationSource::Automatic {
             c.kind = InboxKind::Personal;
+            c.conversation_at = None;
         }
         let sender:Option<String> = value!(self,"SELECT kind FROM classification_senders WHERE sender=lower(trim(?))",[&m.sender.email],"SELECT kind FROM classification_senders WHERE account_id=$1 AND sender=lower(trim($2))",[&self.account,&m.sender.email],fetch_optional);
         c.source = ClassificationSource::Automatic;
@@ -41,6 +42,7 @@ impl MailboxTransaction<'_> {
         }
         c.types.retain(|t| !removed.contains(t));
         c.attention_override = attention;
+        c.conversation_at = self.conversation_time(m, &c).await?;
         m.category_status = c.status.clone();
         if c.status == CategoryStatus::Ready {
             m.category = Some(c.legacy_category().into());
@@ -156,6 +158,7 @@ impl MailboxTransaction<'_> {
                         ClassificationSource::Message | ClassificationSource::Sender
                     ) {
                         c.kind = InboxKind::Personal;
+                        c.conversation_at = None;
                     }
                 }
                 message.revision = message.revision.checked_add(1).ok_or(Error::Invalid)?;

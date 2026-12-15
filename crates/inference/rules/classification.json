@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "revision": "personal-first-9",
+  "revision": "conversations-2",
   "type_phrases": [
     {
       "type": "receipt",
@@ -119,6 +119,12 @@
     }
   ],
   "phrases": {
+    "first_person_request": ["i'd like to join ", "i’d like to join ", "i would like to join ", "i would like to apply ", "i'm applying for ", "i’m applying for ", "soovin liituda ", "soovin kandideerida "],
+    "personal_introduction": ["i'm reaching out ", "i’m reaching out ", "i wanted to introduce ", "i would like to apply ", "i'd like to schedule ", "would love to schedule ", "i'm available ", "i’m available ", "soovin kokku leppida ", "soovin kandideerida "],
+    "group_coordination": ["palun kanda ", "saadan ka siin ", "palun vastake ", "please bring ", "please confirm whether ", "who can bring "],
+    "personal_greeting": ["hi ", "hi,", "hey ", "hello ", "hello,", "dear ", "tere ", "tere,", "tere!", "hei ", "hallo ", "hola ", "bonjour ", "moi "],
+    "personal_request": ["can we ", "could we ", "could you ", "can you ", "would you ", "would it ", "let me know", "following up on our", "kas sa ", "kas te ", "kas sobib", "palun anna", "palun andke", "könnten sie ", "peux-tu ", "voisitko "],
+    "automatic_acknowledgement": ["we received your request", "we have received your", "your ticket has been", "your request has been received", "automatic reply:", "out of office:", "appointment reminder", "kohtumise meeldetuletus", "teie päring on registreeritud", "thank you for contacting", "scheduled power outage", "enable 2fa", "your account verification", "your activation was successful"],
     "service_notice": [
       "your pre-payment has been used",
       "restore nameservers for",
@@ -199,6 +205,7 @@
     "verification_code": "(?i)(?:verification code|security code|one[- ]time code|login code|sign-in code|authentication code|pin code|one[- ]time password|otp)\\s*(?:is|:|=)?\\s*([A-Z0-9]{4,10})\\b",
     "flight_route": "(?i)\\bfrom\\s+([A-Z]{3}\\s+to\\s+[A-Z]{3})\\b",
     "flight_number": "(?i)flight\\s*(?:number|no\\.?|#)?\\s*([A-Z]{2}\\s?\\d{1,4})\\b",
+    "machine_sender": "(?i)(?:^|[._-])(?:no[-_.]?(?:reply|replies|response)|do[-_.]?not[-_.]?(?:reply|respond)|unmonitored|mailer[-_.]?daemon|autoresponder|auto[-_.]?reply|notifications?|newsletters?|digests?|reminders?|bounces?|alerts?|bot)[0-9]*(?:[+._-]|$)",
     "delivery_role_sender": "(?i)^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|notifications?|billing|invoices?|receipts?)(?:[+._-].*)?$",
     "receipt_subject": "(?i)\\byour(?: [\\p{L}\\p{N}'’-]+){0,4} receipt\\b|\\byour recent purchase\\b|^(?:thank you|thanks) for your(?: [\\p{L}\\p{N}'’-]+){0,4} purchase[!.]?\\s*$",
     "event_title": "(?s)^Invitation:(.*)",

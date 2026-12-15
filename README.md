@@ -5,17 +5,13 @@
 
 Dakia is a free, open-source email client you run on your own server. Bring your existing mailboxes together, keep personal conversations in focus, and translate emails on your device.
 
-![Personal inbox across Work and Personal accounts, with a conversation and attachment open](docs/images/personal.webp)
+## All and Conversations
 
-## An inbox that starts with people
+**All** opens with every message in your inbox. Choose **Conversations** to catch up on exchanges with people and likely first messages. A later automated acknowledgment won’t move a conversation up the list. Open the thread to read the entire exchange.
 
-**Personal** keeps correspondence together. **Automated** gives receipts, newsletters, notifications, and other generated mail their own space. **All** shows everything together. Reading a message doesn't move it out of its tab.
+In **All**, filter by **Transactions**, **Orders**, **Shipping**, **Invitations**, **Codes**, **Flights**, **Newsletters**, **Offers**, or **Security alerts**. Transactions includes both receipts and invoices.
 
-Within Automated, narrow the list to **Transactions**, **Orders**, **Shipping**, **Invitations**, **Codes**, **Flights**, **Newsletters**, **Offers**, or **Security alerts**. Transactions brings receipts and invoices together. A message can belong to more than one filter.
-
-![Automated inbox with its type filters, a receipt, and the extracted total](docs/images/automated.webp)
-
-If Dakia gets something wrong, correct the message or remember a sender's preference for that mailbox. Uncertain mail stays in Personal so it remains easy to find.
+If a new contact is missing, find the message in All and choose **More actions → Inbox tab → Show in Conversations**. You can also save a preference for a sender in that mailbox.
 
 ## Important mail still gets through
 
@@ -62,8 +58,6 @@ Archive, star, snooze, move, or clean up mail in bulk. Unsubscribe from supporte
 Use the responsive web app or install it as a PWA. Sign in with the same Dakia login to use your mailboxes on another device. Recent mail is saved in your browser for faster reopening.
 
 <p align="center">
-  <img src="docs/images/inbox-mobile.webp" alt="Personal inbox on a mobile browser with an expandable attention summary" width="320">
-  &nbsp;&nbsp;
   <img src="docs/images/reader-mobile.webp" alt="Mobile conversation reader in dark theme with an attachment and reply controls" width="320">
 </p>
 

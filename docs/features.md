@@ -2,17 +2,13 @@
 
 Dakia brings your existing mailboxes into one app. Connect Gmail with Google sign-in or an app password, Outlook.com and Microsoft 365 with Microsoft sign-in, or another provider through IMAP/SMTP. Start with [getting started](getting-started.md).
 
-## Personal and Automated
+## All and Conversations
 
-The inbox starts with **Personal**. **Automated** keeps generated mail together, and **All** shows both. Dakia remembers your last inbox tab. Read messages stay in their tab, and uncertain mail stays in Personal.
+**All** shows the full inbox. Choose **Conversations** for exchanges with people and likely first messages. Dakia remembers your last tab. Reading a message keeps it in place. If you’re expecting a new contact, check All too.
 
-![Personal inbox with a conversation open](images/personal.webp)
+**All** has filters for Transactions, Orders, Shipping, Invitations, Codes, Flights, Newsletters, Offers, and Security alerts. **Transactions** includes receipts and invoices. Choose **All types** to clear a filter.
 
-Automated has filters for Transactions, Orders, Shipping, Invitations, Codes, Flights, Newsletters, Offers, and Security alerts. **Transactions** includes receipts and invoices. Types can overlap, so an order confirmation can also appear under Shipping when both are detected.
-
-![Automated mail with type filters and a receipt open](images/automated.webp)
-
-Use **More actions** in a message to correct Personal/Automated, remember or forget a sender preference for that mailbox, edit detected types, or change attention. An individual message correction takes priority over a sender preference. Classification runs on your server with local rules. Detection is best effort, especially outside English; see the [classification reference](personal-first-classification.md).
+From **More actions → Inbox tab**, choose **Show in Conversations** or **Remove from Conversations**. You can also remember a preference for that sender in the current account. A message correction takes priority over a sender preference. [How Dakia chooses conversations](personal-first-classification.md)
 
 ## Email to calendar
 
@@ -26,7 +22,7 @@ See [calendar behavior and validation](testing/email-to-calendar.md) for limits 
 
 ## Needs attention
 
-Important items can surface above every inbox tab, including when they are Automated. **Needs attention** in the sidebar gives them a separate view. Examples include verification codes, flight changes, and payment problems. Where Dakia finds useful details, copy a code or open a labelled link directly from the list.
+Important items can surface above every inbox tab, even for automated mail. **Needs attention** in the sidebar gives them a separate view. Examples include verification codes, flight changes, and payment problems. Where Dakia finds useful details, copy a code or open a labelled link directly from the list.
 
 ![Attention view with a verification code and cancelled flight](images/attention.webp)
 
@@ -76,7 +72,7 @@ On supported browsers, **Workspace → Email links → Use Dakia for email links
 
 Mobile browsers show a dismissible installation invitation after you have opened Dakia. The installation guide uses `@khmyznikov/pwa-install` for platform-specific steps. Dismissal pauses the invitation for 30 days on this browser, while Workspace always keeps installation available. Installing does not add offline sign-in or download a complete mailbox.
 
-Optional push notifications require [host configuration](../workers/README.md) and browser permission. Personal mail and active attention items are eligible, subject to unread, block, and snooze rules. Notifications can display a message summary fetched by the signed-in browser; see [privacy](privacy.md).
+Optional push notifications require [host configuration](../workers/README.md) and browser permission. Mail that isn’t classified as automated and active attention items are eligible, subject to unread, block, and snooze rules. Notifications can display a message summary fetched by the signed-in browser; see [privacy](privacy.md).
 
 ## Separate logins and mailboxes
 

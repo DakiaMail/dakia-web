@@ -358,11 +358,19 @@ impl AccountRepository {
                 } else {
                     "messages m"
                 };
+                let order = if filter.conversations {
+                    "json_extract(m.document,'$.classification.conversation_at')"
+                } else {
+                    "json_extract(m.document,'$.received_at')"
+                };
                 let mut q = sqlx::QueryBuilder::<sqlx::Sqlite>::new(format!(
                     "SELECT m.document FROM {source} CROSS JOIN (SELECT "
                 ));
                 q.push_bind(serde_json::to_string(filter)?)
                     .push(" AS filter) cf WHERE 1=1");
+                if filter.conversations {
+                    q.push(" AND json_extract(m.document,'$.classification.conversation_at') IS NOT NULL");
+                }
                 if let Some(kind) = &filter.inbox_kind {
                     q.push(" AND COALESCE(json_extract(m.document,'$.classification.kind'),'personal')=")
                 .push_bind(match kind {
@@ -384,10 +392,12 @@ impl AccountRepository {
              {attention}
              {classification}
              AND (? IS NULL OR json_extract(m.document,'$.category') IS NULL OR json_extract(m.document,'$.category')=?)
-             AND (? IS NULL OR (json_extract(m.document,'$.received_at'),m.id)<(?,?))
+             AND (? IS NULL OR ({order},m.id)<(?,?))
              "#, classification=crate::classification::CLASSIFICATION_SQL,
         ));
-                q.push(if filter.email_type.is_some() {
+                q.push(if filter.conversations {
+                    " ORDER BY json_extract(m.document,'$.classification.conversation_at') DESC,m.id DESC LIMIT 51"
+                } else if filter.email_type.is_some() {
                     " ORDER BY t.received_at DESC,t.message_id DESC LIMIT 51"
                 } else {
                     " ORDER BY json_extract(m.document,'$.received_at') DESC,m.id DESC LIMIT 51"
@@ -416,6 +426,11 @@ impl AccountRepository {
                     "SELECT m.document FROM {source} WHERE m.account_id="
                 ));
                 q.push_bind(&self.account).push(" AND m.upper_folders @> ARRAY['INBOX']::TEXT[] AND NOT EXISTS(SELECT 1 FROM provider_documents v WHERE v.account_id=m.account_id AND v.key='thread:epoch:'||m.provider_folder AND v.document::BIGINT<>m.provider_epoch) AND NOT EXISTS(SELECT 1 FROM operations o WHERE o.account_id=m.account_id AND o.target_id=m.id AND o.status='pending' AND o.change_kind IN ('archive','spam','trash')) AND NOT EXISTS(SELECT 1 FROM snoozes s WHERE s.account_id=m.account_id AND s.thread_id=m.thread_id AND s.until>").push_bind(now()).push(")");
+                if filter.conversations {
+                    q.push(
+                        " AND m.document::jsonb#>>'{classification,conversation_at}' IS NOT NULL",
+                    );
+                }
                 if let Some(kind) = &filter.inbox_kind {
                     q.push(
                         " AND COALESCE(m.document::jsonb#>>'{classification,kind}','personal')=",
@@ -436,13 +451,15 @@ impl AccountRepository {
                         .push(")");
                 }
                 if let Some((date, id)) = before {
-                    q.push(" AND (m.received_at,m.id COLLATE \"C\")<(")
+                    q.push(if filter.conversations { " AND ((m.document::jsonb#>>'{classification,conversation_at}'),m.id COLLATE \"C\")<(" } else { " AND (m.received_at,m.id COLLATE \"C\")<(" })
                         .push_bind(date)
                         .push(",")
                         .push_bind(id)
                         .push(")");
                 }
-                q.push(if filter.email_type.is_some() {
+                q.push(if filter.conversations {
+                    " ORDER BY (m.document::jsonb#>>'{classification,conversation_at}') DESC,m.id COLLATE \"C\" DESC LIMIT 51"
+                } else if filter.email_type.is_some() {
                     " ORDER BY t.received_at DESC,t.message_id COLLATE \"C\" DESC LIMIT 51"
                 } else {
                     " ORDER BY m.received_at DESC,m.id COLLATE \"C\" DESC LIMIT 51"

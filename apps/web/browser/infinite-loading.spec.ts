@@ -117,7 +117,7 @@ test("short empty pages never cascade; native fallback reaches the end", async (
   const fallback = page.getByRole("button", { name: "Load more", exact: true });
   await fallback.focus(); await page.keyboard.press("Space");
   await expect.poll(() => state.calls).toEqual(["initial", "1", "2"]);
-  await expect(page.getByText("No personal mail", { exact: true })).toBeVisible();
+  await expect(page.getByText("All caught up", { exact: true })).toBeVisible();
 });
 
 test("provider cursor cycle stops after one progress page", async ({ page }) => {

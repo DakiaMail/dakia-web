@@ -5,14 +5,17 @@ async function open(page: Page, n: number) { const target = row(page,n).locator(
 async function menu(page: Page, submenu: string, item: string, checked = false) {
   const trigger = page.getByRole("button",{name:"More actions",exact:true}); await trigger.focus(); await page.keyboard.press("Enter");
   await page.getByRole("menuitem",{name:submenu,exact:true}).focus(); await page.keyboard.press("ArrowRight");
-  await page.getByRole(checked ? "menuitemcheckbox" : item === "Personal" || item === "Automated" ? "menuitemradio" : "menuitem",{name:item,exact:true}).focus(); await page.keyboard.press("Enter");
+  await page.getByRole(checked ? "menuitemcheckbox" : item === "Show in Conversations" || item === "Remove from Conversations" ? "menuitemradio" : "menuitem",{name:item,exact:true}).focus(); await page.keyboard.press("Enter");
   await expect(trigger).toBeFocused();
 }
 test.beforeEach(async({context})=>{await context.addCookies([{name:"__Host-dakia",value:"release-browser-fixture",url:"https://127.0.0.1:4327/",secure:true,sameSite:"Lax"}]);});
-test("personal-first inbox, independent attention, and durable keyboard corrections",async({page},info)=>{
+test("conversation inbox, independent attention, and durable keyboard corrections",async({page},info)=>{
   test.setTimeout(120000);
   await page.goto("/");
-  await expect(page.getByRole("tab",{name:"Personal",exact:true})).toHaveAttribute("aria-selected","true");
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.getByRole("tab",{name:"All",exact:true})).toHaveAttribute("aria-selected","true");
+  await page.getByRole("tab",{name:"Conversations",exact:true}).click();
+  await expect(page.getByRole("tab",{name:"Conversations",exact:true})).toHaveAttribute("aria-selected","true");
   await expect(row(page,0)).toBeVisible(); await expect(row(page,2)).toHaveCount(0);
   const attention=page.getByRole("region",{name:"Needs attention"});
   const attentionToggle=attention.locator(".attention-toggle");
@@ -25,8 +28,8 @@ test("personal-first inbox, independent attention, and durable keyboard correcti
   await attention.getByRole("button",{name:"Dismiss attention for Synthetic 0",exact:true}).focus();await page.keyboard.press("Enter");
   await expect(attention.getByText("Synthetic 0",{exact:true})).toHaveCount(0);
 
-  await page.getByRole("tab",{name:"Personal",exact:true}).focus(); await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab",{name:"Automated",exact:true})).toHaveAttribute("aria-selected","true");
+  await page.getByRole("tab",{name:"Conversations",exact:true}).focus(); await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab",{name:"All",exact:true})).toHaveAttribute("aria-selected","true");
   await page.getByRole("button",{name:"Transactions",exact:true}).focus(); await page.keyboard.press("Enter");
   await expect(row(page,2)).toBeVisible(); await expect(page.locator(".message-row")).toHaveCount(1);
   await page.getByRole("button",{name:"Orders",exact:true}).click(); await expect(row(page,2)).toBeVisible();
@@ -40,7 +43,7 @@ test("personal-first inbox, independent attention, and durable keyboard correcti
   await open(page,3);
   await expect(page.locator('.reader-mail-details .detail-value')).toHaveText("ABC123");
   await page.keyboard.press("Escape");
-  await page.getByRole("button",{name:"All automated",exact:true}).click(); await expect(row(page,7)).toBeVisible();
+  await page.getByRole("button",{name:"All types",exact:true}).click(); await expect(row(page,7)).toBeVisible();
   await expect(page.locator('.detected-types')).toHaveCount(0);
   await row(page,2).locator('.message-open').click();
   await expect(page.locator('.conversation-title h2')).toHaveText('Synthetic 2');
@@ -57,7 +60,7 @@ test("personal-first inbox, independent attention, and durable keyboard correcti
     await page.screenshot({path:info.outputPath(`inbox-${width}-${height}-${theme}.png`),animations:"disabled"});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await open(page,2);
-    for (const name of ["Personal or Automated","Detected types"]) {
+    for (const name of ["Inbox tab","Detected types"]) {
       const trigger=page.getByRole("button",{name:"More actions",exact:true});await trigger.focus();await page.keyboard.press("Enter");
       await page.getByRole("menuitem",{name,exact:true}).focus();await page.keyboard.press("ArrowRight");
       const panel=page.getByRole("menu",{name,exact:true});await expect(panel).toBeVisible();
@@ -71,17 +74,17 @@ test("personal-first inbox, independent attention, and durable keyboard correcti
   await page.setViewportSize({width:1480,height:980});
   await attention.getByRole("button",{name:"Dismiss attention for Synthetic 3",exact:true}).focus(); await page.keyboard.press("Enter");
   await expect(attention.getByText("Synthetic 3",{exact:true})).toHaveCount(0); await expect(row(page,3)).toBeVisible();
-  await open(page,3); await menu(page,"Personal or Automated","Personal");
-  await expect(row(page,3)).toHaveCount(0); await expect(page.locator(".conversation-title h2")).toHaveText("Synthetic 3");
+  await open(page,3); await menu(page,"Inbox tab","Show in Conversations");
+  await expect(row(page,3)).toBeVisible(); await expect(page.locator(".conversation-title h2")).toHaveText("Synthetic 3");
   await page.keyboard.press("Escape");
-  await page.getByRole("tab",{name:"Personal",exact:true}).click(); await expect(row(page,3)).toBeVisible();
+  await page.getByRole("tab",{name:"Conversations",exact:true}).click(); await expect(row(page,3)).toBeVisible();
   await open(page,0); await menu(page,"Detected types","Flights",true); await page.keyboard.press("Escape");
   await page.reload(); await expect(row(page,0)).toBeVisible(); await expect(row(page,0).locator(".detected-types")).toHaveCount(0); await expect(row(page,0).locator(".mail-details button")).toHaveCount(0);
   await expect(row(page,3)).toBeVisible(); await expect(attention.getByText("Synthetic 3",{exact:true})).toHaveCount(0);
-  await open(page,0); await menu(page,"Personal or Automated","Always Automated for this sender"); await page.keyboard.press("Escape");
+  await open(page,0); await menu(page,"Inbox tab","Always exclude this sender from Conversations"); await page.keyboard.press("Escape");
   await expect(row(page,0)).toHaveCount(0); await expect(row(page,3)).toBeVisible();
-  await page.getByRole("tab",{name:"Automated",exact:true}).click(); await expect(row(page,0)).toBeVisible();
-  await open(page,0); await menu(page,"Personal or Automated","Forget sender preference"); await page.keyboard.press("Escape");
-  await page.getByRole("tab",{name:"Personal",exact:true}).click(); await expect(row(page,0)).toBeVisible();
+  await page.getByRole("tab",{name:"All",exact:true}).click(); await expect(row(page,0)).toBeVisible();
+  await open(page,0); await menu(page,"Inbox tab","Forget sender preference"); await page.keyboard.press("Escape");
+  await page.getByRole("tab",{name:"Conversations",exact:true}).click(); await expect(row(page,0)).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

@@ -160,6 +160,8 @@ pub(super) struct SearchRequest {
     #[serde(default)]
     transactions: bool,
     #[serde(default)]
+    conversations: bool,
+    #[serde(default)]
     exclude_trash: bool,
     #[serde(default)]
     refresh: bool,
@@ -175,6 +177,7 @@ impl SearchRequest {
             email_type: self.email_type.clone(),
             attention: self.attention,
             transactions: self.transactions,
+            conversations: self.conversations,
         }
     }
 }
@@ -724,6 +727,15 @@ async fn inbox(
     scopes: Vec<dakia_storage::AuthorizedAccount>,
     mut cursor: Cursor,
 ) -> Result<Json<SearchPage>> {
+    let by_conversation =
+        r.conversations && !cursor.local_sent && !cursor.local_starred && !cursor.local_snoozed;
+    let activity = |m: &Message| {
+        if by_conversation {
+            m.conversation_at().unwrap_or(&m.received_at).to_owned()
+        } else {
+            m.received_at.clone()
+        }
+    };
     let mut rows = vec![];
     let mut coverage = vec![];
     let mut more = false;
@@ -767,7 +779,7 @@ async fn inbox(
                 if let Some(last) = page.last() {
                     cursor.pages.insert(
                         a.id().into(),
-                        serde_json::to_string(&(&last.received_at, &last.id))
+                        serde_json::to_string(&(activity(last), &last.id))
                             .map_err(StorageError::from)?,
                     );
                 }
@@ -797,8 +809,8 @@ async fn inbox(
         }
     }
     rows.sort_by(|a, b| {
-        b.received_at
-            .cmp(&a.received_at)
+        activity(b)
+            .cmp(&activity(a))
             .then_with(|| a.account_id.cmp(&b.account_id))
             .then_with(|| b.id.cmp(&a.id))
     });

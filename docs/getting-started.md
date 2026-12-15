@@ -38,7 +38,7 @@ Open a message and check its attachments. Send a short test message to an addres
 
 ## Find and organize mail
 
-Your inbox opens on **Personal** and remembers your last tab. **Automated** groups generated mail and offers filters such as Transactions, Orders, Shipping, and Newsletters. **All** shows both. **Needs attention** surfaces important items across those tabs. Use **More actions** in a message to correct a classification or remember a sender's preference for that mailbox.
+Start in **All** for every inbox message, or choose **Conversations** for direct notes and ongoing exchanges. Dakia remembers your last tab. Find receipts and newsletters using the filters in All. **Needs attention** works across both views. Choose **More actions → Inbox tab** to correct a message or save a sender preference.
 
 Choose **Translate to English** while reading a supported message. The installation owner chooses whether translation runs on devices, on the server, or on devices with server fallback in **Workspace → Translation**. The first on-device use downloads a language pack. See [translation settings](on-device-translation.md).
 

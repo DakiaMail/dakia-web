@@ -92,7 +92,7 @@ import { Conversation } from "./Conversation";
 import { useCleanupProjection } from "./cleanupJobs";
 import { replyDraft } from "./reply";
 import { emptySelection, reconcileSelection, selectMail, selectionMembers } from "./selection";
-import { classification, matchesClassification, type InboxTab, type MailFilter } from "./classification";
+import { classification, correctionTargets, matchesClassification, type InboxTab, type MailFilter } from "./classification";
 import { MailDetails } from "./MailDetails";
 import { AttentionStrip } from "./AttentionStrip";
 import { mailRows, mailSearchSections } from "./mailRows";
@@ -176,7 +176,7 @@ export function App() {
   const [shortcutHelp, setShortcutHelp] = useState(false);
   const [account, setAccount] = useState("all");
   const [nav, setNav] = useState<Nav>("INBOX");
-  const [view, setView] = useState<InboxTab>("personal");
+  const [view, setView] = useState<InboxTab>("all");
   const [typeFilter, setTypeFilter] = useState<(typeof automatedFilters)[number]["value"] | "">("");
   const tabOwner = useRef("");
   useEffect(() => {
@@ -184,23 +184,25 @@ export function App() {
     if (!owner) return;
     if (tabOwner.current !== owner) {
       tabOwner.current = owner;
-      try { const saved = localStorage.getItem(`dakia-inbox-tab:${owner}`); setView(saved === "automated" || saved === "all" ? saved : "personal"); } catch { setView("personal"); }
+      try { const saved = localStorage.getItem(`dakia-inbox-tab:${owner}`); setView(saved === "conversations" || saved === "personal" ? "conversations" : "all"); } catch { setView("all"); }
     }
   }, [session.data?.user_id]);
   function changeTab(tab: InboxTab) {
     positions.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] = listRef.current?.scrollTop || 0;
     savedSelections.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] = currentSelection;
+    if (tab === "all") setTypeFilter("");
     setView(tab);
     try { if (session.data) localStorage.setItem(`dakia-inbox-tab:${session.data.user_id}`, tab); } catch { /* denied storage */ }
   }
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
-  const inboxFilter: MailFilter = !q && nav === "INBOX" ? { ...(view !== "all" ? { inbox_kind: view } : {}), ...(view === "automated" && typeFilter ? typeFilter === "transactions" ? { transactions: true } : { email_type: typeFilter } : {}) } : !q && nav === "Needs attention" ? { attention: true } : {};
-  const categoryFilter = JSON.stringify({ revision: "personal-first-4-attention-30d-transactions", ...inboxFilter });
+  const inboxFilter: MailFilter = !q && nav === "INBOX" ? { ...(view === "conversations" ? { conversations: true } : {}), ...(view === "all" && typeFilter ? typeFilter === "transactions" ? { transactions: true } : { email_type: typeFilter } : {}) } : !q && nav === "Needs attention" ? { attention: true } : {};
+  const listDate = (m: Message) => inboxFilter.conversations ? m.classification?.conversation_at ?? m.received_at : m.received_at;
+  const categoryFilter = JSON.stringify({ revision: "conversations-2", ...inboxFilter });
 
   const [selected, setSelected] = useState<Message | null>(null);
   const savedSelections = useRef<Record<string, ReturnType<typeof emptySelection>>>({});
-  const [selection, setSelection] = useState(() => emptySelection("", "personal"));
+  const [selection, setSelection] = useState(() => emptySelection("", "all"));
   const [matching, setMatching] = useState<{ scope: string; rows: Message[]; summaries?: Map<string, import("./api").ThreadSummary> }>();
   const [selectionReset, setSelectionReset] = useState(0);
   const [matchingBusy, setMatchingBusy] = useState(false);
@@ -415,7 +417,7 @@ export function App() {
     // Keep failed originals in their source query until a fresh read reconciles.
     const restored = Object.values(restoredRows).filter(row => row.scope === JSON.stringify(listKey)).map(row => row.message);
     const loadedPages = [...(mail.data?.pages || []), ...supplements.pages];
-    let all = mailRows([...loadedPages, { rows: restored }], overrides).filter(m => !removed[identity(m)]);
+    let all = mailRows([...loadedPages, { rows: restored }], overrides, inboxFilter.conversations).filter(m => !removed[identity(m)]);
     // Frozen cleanup targets use the same account/message identity and Trash
     // projection as ordinary mail actions, independent of stale cached pages.
     if (nav === "Trash" && !q) all = mailRows([{ rows: all }, { rows: Object.values(cleanupRows).filter(m => ids.includes(m.account_id)) }], cleanupRows);
@@ -429,7 +431,7 @@ export function App() {
     const filtered = all.filter(m => matchesClassification(m, inboxFilter));
     return { filtered, loadedPages };
   }, [mail.data, supplements.pages, overrides, removed, restoredRows, nav, q, account, categoryFilter, accounts.data, cleanupRows, snoozedThreads, snoozeState.isSuccess, attentionNow]);
-  const selectionScope = JSON.stringify([account, nav, q, view === "automated" ? typeFilter : "", ids, workspace]);
+  const selectionScope = JSON.stringify([account, nav, q, view === "all" ? typeFilter : "", ids, workspace]);
   const matchingScope = `${selectionScope}/${view}`;
   const allMatching = matching?.scope === matchingScope ? matching.rows : undefined;
   const { messages, counts: threadCounts, representative, unread, members, summaries } =
@@ -937,7 +939,16 @@ export function App() {
     restore={bulk.every(m => !!snoozedThreads[`${m.account_id}/${m.thread_id}`]) ? () => void restoreInbox([...bulk]) : undefined}
     snooze={() => setSnooze([...bulk])} move={() => setMove([...bulk])}
     messages={bulk}
-    classify={change => void act(bulk, change)}
+    classify={change => {
+      if (checked.size || !active || nav !== "INBOX" || q || change.kind !== "inbox_kind" || change.sender || change.value === "personal") {
+        void act(bulk, change);
+        return;
+      }
+      // Include older inbox members discovered in the reader, even off-page.
+      const snapshot = client.getQueryData<{ rows: Message[] }>(["conversation-snapshot", active.account_id, active.id]);
+      const rows = [...(snapshot?.rows ?? []), ...readTargets(active)].map(m => overrides[identity(m)] ?? m);
+      void act(correctionTargets(active, rows, change.value === null), change);
+    }}
   /> : null;
   const selectionControls = <MatchingSelection key={`${matchingScope}/${selectionReset}`}
           visible={virtual.getVirtualItems().filter(v => v.end > (listRef.current?.scrollTop || 0) && v.start < (listRef.current?.scrollTop || 0) + (listRef.current?.clientHeight || 0)).flatMap(v => { const item = items[v.index]; return item?.kind === "mail" ? [item.message] : []; })}
@@ -1132,13 +1143,13 @@ export function App() {
             tabs[next]?.focus();
             tabs[next]?.click();
           }}>
-            {(["all", "personal", "automated"] as const).map(tab => <button key={tab} role="tab" aria-selected={view === tab} tabIndex={view === tab ? 0 : -1} className={view === tab ? "active" : ""} onClick={() => changeTab(tab)}>{tab[0].toUpperCase() + tab.slice(1)}</button>)}
+            {(["all", "conversations"] as const).map(tab => <button key={tab} role="tab" aria-selected={view === tab} tabIndex={view === tab ? 0 : -1} className={view === tab ? "active" : ""} onClick={() => changeTab(tab)}>{tab === "all" ? "All" : "Conversations"}</button>)}
           </div>}
 
 
         </div>
-        {nav === "INBOX" && !q && view === "automated" && <AutomatedFilterRail>
-          <button aria-pressed={!typeFilter} onClick={() => setTypeFilter("")}><Layers size={14} aria-hidden="true" />All automated</button>
+        {nav === "INBOX" && !q && view === "all" && <AutomatedFilterRail>
+          <button aria-pressed={!typeFilter} onClick={() => setTypeFilter("")}><Layers size={14} aria-hidden="true" />All types</button>
           {automatedFilters.map(({ value, label, icon: Icon }) => <button key={value} aria-pressed={typeFilter === value} onClick={() => setTypeFilter(value)}><Icon size={14} aria-hidden="true" />{label}</button>)}
         </AutomatedFilterRail>}
         <div className="mail-list-area">
@@ -1163,7 +1174,7 @@ export function App() {
         ) : mail.isPending ? (
           <Empty title="Loading mail…" />
         ) : !rows.length && !mail.error && !supplements.hasError && !hasNext && !supplements.isFetching && !paginationStalled ? (
-          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No matches" : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Checking for mail…" : nav === "INBOX" ? view === "personal" ? "No personal mail" : view === "automated" ? "No matching automated mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
+          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No matches" : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Checking for mail…" : nav === "INBOX" ? view === "conversations" ? "No conversations" : typeFilter ? "No matching mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
             {q && <p>{coverage?.coverage.some(c => c.state !== "complete") ? "Try searching again in a moment." : "Try a different search."}</p>}
           </Empty></div>
         ) : (
@@ -1275,7 +1286,7 @@ export function App() {
                             <bdi className="sender-name">{item.message.sender.name || item.message.sender.email || "Unknown sender"}</bdi>
                             {threadCounts[identity(item.message)] > 1 && <span className="thread-message-count" aria-label={`${threadCounts[identity(item.message)]} messages in thread`}>{threadCounts[identity(item.message)]}</span>}
                           </span>
-                          <time dateTime={item.message.received_at} title={item.message.received_at}>{time(item.message.received_at)}</time>
+                          <time dateTime={listDate(item.message)} title={listDate(item.message)}>{time(listDate(item.message))}</time>
                           <span className="message-summary">
                             <span className="subject" title={item.message.subject || "(No subject)"} dir="auto">
                               {item.message.subject || "(No subject)"}

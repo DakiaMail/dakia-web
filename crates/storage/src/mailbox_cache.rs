@@ -24,6 +24,9 @@ impl MailboxTransaction<'_> {
             let raw = serde_json::to_string(address)?;
             write!(self,"INSERT INTO recipient_evidence(source_id,email,document,observed_at) VALUES(?,?,?,?) ON CONFLICT(source_id,email) DO UPDATE SET document=excluded.document,observed_at=excluded.observed_at",[source,email,&raw,&at],"INSERT INTO recipient_evidence(account_id,source_id,email,document,observed_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(account_id,source_id,email_key) DO UPDATE SET document=excluded.document,observed_at=excluded.observed_at",[&self.account,source,email,&raw,&at]);
         }
+        if let Some(id) = source.strip_prefix("sent:") {
+            self.refresh_replies(id).await?;
+        }
         Ok(())
     }
     async fn message_ids(&mut self, providers: &[String]) -> Result<Vec<String>> {
@@ -119,6 +122,37 @@ impl AccountRepository {
             rows.into_iter()
                 .map(|raw| Ok(serde_json::from_str(&raw)?))
                 .collect()
+        })
+    }
+    pub(crate) async fn sender_subjects(&self, message: &Message) -> Result<Vec<String>> {
+        let sender = crate::sender_key::normalize(&message.sender.email);
+        transaction!(self, tx, local, false, {
+            // A mailbox copy can have a different local ID. Compare the entire
+            // sorted RFC ID set (including the message's own ID), never just
+            // a common parent. Fall back to the delivery time without headers.
+            Ok(scalar!(local,tx,
+                "WITH recent AS (
+                    SELECT id,json_extract(document,'$.subject') AS subject,json_extract(document,'$.received_at') AS stamp
+                    FROM messages WHERE sender_key=? AND id<>? ORDER BY json_extract(document,'$.received_at') DESC LIMIT 20
+                )
+                SELECT max(r.subject) FROM recent r
+                LEFT JOIN provider_documents h ON h.key='thread-headers:'||r.id
+                LEFT JOIN provider_documents own ON own.key='thread-headers:'||?
+                WHERE r.stamp<>? AND (nullif(json_extract(h.document,'$.ids'),'[]') IS NULL
+                    OR json_extract(h.document,'$.ids') IS NOT json_extract(own.document,'$.ids'))
+                GROUP BY coalesce(nullif(json_extract(h.document,'$.ids'),'[]'),r.stamp)",
+                [&sender,&message.id,&message.id,&message.received_at],
+                "WITH recent AS (
+                    SELECT id,document::jsonb->>'subject' AS subject,received_at AS stamp
+                    FROM messages WHERE account_id=$1 AND sender_key=$2 AND id<>$3 ORDER BY received_at DESC LIMIT 20
+                )
+                SELECT max(r.subject) FROM recent r
+                LEFT JOIN provider_documents h ON h.account_id=$1 AND h.key='thread-headers:'||r.id
+                LEFT JOIN provider_documents own ON own.account_id=$1 AND own.key='thread-headers:'||$3
+                WHERE r.stamp<>$4 AND (nullif(h.document::jsonb->>'ids','[]') IS NULL
+                    OR h.document::jsonb->>'ids' IS DISTINCT FROM own.document::jsonb->>'ids')
+                GROUP BY coalesce(nullif(h.document::jsonb->>'ids','[]'),r.stamp)",
+                [&self.account,&sender,&message.id,&message.received_at],fetch_all))
         })
     }
     pub(crate) async fn known_recipient(&self, email: &str) -> Result<bool> {

@@ -11,11 +11,11 @@ test("single-account folders show cached mail before reconciliation and reuse vi
     if (url.pathname === "/api/accounts") return route.fulfill({ json: [accounts[0]] });
     if (url.pathname === "/api/search") {
       if (url.searchParams.get("attention")) return route.fulfill({ json: { ...mail, rows: [] } });
-      const scope = [url.searchParams.get("q"), url.searchParams.get("inbox_kind"), url.searchParams.get("email_type"),url.searchParams.get("transactions")].join("/");
+      const scope = [url.searchParams.get("q"), url.searchParams.has("conversations") ? "conversations" : "", url.searchParams.get("email_type"),url.searchParams.get("transactions")].join("/");
       calls.push(scope);
-      const kind = url.searchParams.get("inbox_kind") || "automated";
+      const kind = url.searchParams.has("conversations") ? "personal" : "automated";
       const type = url.searchParams.get("email_type");
-      const rows = [{ ...mail.rows[0], account_id: accounts[0].id, subject: `Cached ${scope}`, classification: { kind, status: "ready", types: type ? [type] : url.searchParams.get("transactions") ? ["receipt","invoice"] : [], details: [], attention: [], attention_override: null, source: "automatic", policy_revision: "personal-first-1" } }];
+      const rows = [{ ...mail.rows[0], account_id: accounts[0].id, subject: `Cached ${scope}`, classification: { kind, conversation_at: kind === "personal" ? mail.rows[0].received_at : undefined, status: "ready", types: type ? [type] : url.searchParams.get("transactions") ? ["receipt","invoice"] : [], details: [], attention: [], attention_override: null, source: "automatic", policy_revision: "personal-first-1" } }];
       if (url.searchParams.get("q") !== "folder:INBOX") {
         if (url.searchParams.get("continuation")) {
           await new Promise<void>(resolve => reconcile.push(resolve));
@@ -26,19 +26,20 @@ test("single-account folders show cached mail before reconciliation and reuse vi
     if (url.pathname.endsWith("/messages")) { direct++; return route.fulfill({ json: { ...mail, rows: [] } }); }
     return route.fulfill({ json: [] });
   });
+  await page.addInitScript(() => localStorage.setItem("dakia-inbox-tab:fast-fixture","conversations"));
   await page.goto("/");
   await expect(page.locator(".message-row")).toHaveCount(1);
-  await page.getByRole("tab", { name: "Automated", exact: true }).click();
-  await expect(page.getByText("Cached folder:INBOX/automated//", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "All", exact: true }).click();
+  await expect(page.getByText("Cached folder:INBOX///", { exact: true })).toBeVisible();
   for (const [label, type] of [["Transactions", "transactions"], ["Orders", "order"]]) {
     await page.getByRole("button", { name: label, exact: true }).click();
-    await expect(page.getByText(`Cached folder:INBOX/automated/${type === "transactions" ? "/true" : type+"/"}`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`Cached folder:INBOX//${type === "transactions" ? "/true" : type+"/"}`, { exact: true })).toBeVisible();
   }
   const before = calls.length;
   await page.getByRole("button", { name: "Transactions", exact: true }).click();
-  await expect(page.getByText("Cached folder:INBOX/automated//true", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Personal", exact: true }).click();
-  await expect(page.getByText("Cached folder:INBOX/personal//", { exact: true })).toBeVisible();
+  await expect(page.getByText("Cached folder:INBOX///true", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Conversations", exact: true }).click();
+  await expect(page.getByText("Cached folder:INBOX/conversations//", { exact: true })).toBeVisible();
   expect(calls.length).toBe(before);
   for (const nav of ["Sent", "Trash"]) {
     await page.getByRole("button", { name: nav, exact: true }).click();

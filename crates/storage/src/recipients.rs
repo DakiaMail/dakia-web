@@ -24,6 +24,19 @@ impl Store {
             .recipient_suggestions(needle)
             .await
     }
+    pub async fn sender_subjects(
+        &self,
+        a: &AuthorizedAccount,
+        message: &Message,
+    ) -> Result<Vec<String>> {
+        if a.id() != message.account_id {
+            return Err(Error::Invalid);
+        }
+        self.account_repository(a)
+            .await?
+            .sender_subjects(message)
+            .await
+    }
     pub async fn known_recipient(&self, a: &AuthorizedAccount, email: &str) -> Result<bool> {
         self.account_repository(a)
             .await?

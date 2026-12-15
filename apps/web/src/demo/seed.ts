@@ -63,6 +63,7 @@ export function seed(now = Date.now()): DemoState {
     };
     const classification: Classification = { kind: previous || category === "People" ? "personal" : "automated", status: "ready", types: previous ? [] : category === "Newsletters" ? ["newsletter"] : i % scenes.length === 7 ? ["receipt"] : [], details: [], attention: [], attention_override: null, source: "automatic", policy_revision: "personal-first-1" };
     if (i % scenes.length === 7 && !previous) classification.details = [{ email_type: "receipt", label: "Total", value: "EUR 22.00", action: null }];
+    if (classification.kind === "personal") classification.conversation_at = content.message.received_at;
     content.message.classification = classification;
     state.automaticClassifications[identity(account, id)] = structuredClone(classification);
     if (i === 0 || i === 7) {

@@ -1,11 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { Operation } from "@dakia/api-types";
+import { classification } from "../src/classification";
 import { accounts, page as mail } from "./fixtures";
 
-// Hydration uses this complete query key. Personal/attention snapshots can have
+// Hydration uses this complete query key. Conversations/attention snapshots can have
 // the same fixture rows while the All snapshot is still waiting to be saved.
 const inboxQuery = (personal = false) => ["mail", "all", "INBOX", "", JSON.stringify({
-  revision: "personal-first-4-attention-30d-transactions", ...(personal ? { inbox_kind: "personal" } : {}),
+  revision: "conversations-2", ...(personal ? { conversations: true } : {}),
 }), [accounts[0].id]];
 async function savedInbox(page: Page, owner: string, personal = false) {
   return page.evaluate(async ({ owner, query }) => {
@@ -30,7 +31,7 @@ async function savedInbox(page: Page, owner: string, personal = false) {
 for (const recovery of ["503", "held then 503"] as const) {
   test(`confirmed archive cannot return from saved cache when settlement refresh fails: ${recovery}`, async ({ page }) => {
     const owner = "archive-settlement-fixture";
-    const rows = ["Archive settlement target", "Unchanged saved message"].map((subject, i) => ({ ...mail.rows[0], id: `settlement-${i}`, thread_id: `settlement-thread-${i}`, account_id: accounts[0].id, subject, unread: false, folder_ids: ["INBOX"] }));
+    const rows = ["Archive settlement target", "Unchanged saved message"].map((subject, i) => ({ ...mail.rows[0], classification: {...classification(mail.rows[0]),conversation_at:mail.rows[0].received_at}, id: `settlement-${i}`, thread_id: `settlement-thread-${i}`, account_id: accounts[0].id, subject, unread: false, folder_ids: ["INBOX"] }));
     let operation: Operation | undefined, offline = false, applied = false, writes = 0, finishedFailedReads = 0, heldReads = 0;
     let releaseReads!: () => void;
     const readsHeld = new Promise<void>(resolve => { releaseReads = resolve; });
@@ -51,18 +52,22 @@ for (const recovery of ["503", "held then 503"] as const) {
           return;
         }
         // Reproduce the tag trace: Personal was saved before All completed.
-        if (!url.searchParams.has("inbox_kind")) await new Promise(resolve => setTimeout(resolve, 400));
+        if (!url.searchParams.has("conversations")) await new Promise(resolve => setTimeout(resolve, 400));
         return route.fulfill({ json: { ...mail, rows: applied ? rows.slice(1) : rows, continuation: null, coverage: [mail.coverage[0]] } });
       }
       return route.fulfill({ json: [] });
     });
+    await page.addInitScript(owner => {
+      const key = "dakia-inbox-tab:" + owner;
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, "conversations");
+    }, owner);
     await page.goto("/");
     await expect(page.locator(".message-row")).toHaveCount(2);
     const saved = (personal = false) => ({ owner, accounts: [accounts[0].id], query: inboxQuery(personal),
       rows: rows.map(({ id, account_id, folder_ids }) => ({ id, account_id, folder_ids })) });
     await expect.poll(() => savedInbox(page, owner, true)).toEqual(saved(true));
     await Promise.all([
-      page.waitForResponse(response => response.url().includes("cache_first=true") && !response.url().includes("inbox_kind")),
+      page.waitForResponse(response => response.url().includes("cache_first=true") && !response.url().includes("conversations")),
       page.getByRole("tab", { name: "All", exact: true }).click(),
     ]);
     await expect(page.locator(".message-row")).toHaveCount(2);

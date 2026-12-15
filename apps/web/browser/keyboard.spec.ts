@@ -136,7 +136,7 @@ test("tab and range keys only act without OS modifiers and leave native focus na
     await expect(list).toHaveAttribute("aria-selected", "true");
   }
   await page.keyboard.press("Home");
-  await expect(page.getByRole("tab", { name: "Personal", exact: true })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "Conversations", exact: true })).toBeFocused();
   await page.keyboard.press("End");
   await expect(list).toBeFocused();
   const checks = page.locator(".message-select input");

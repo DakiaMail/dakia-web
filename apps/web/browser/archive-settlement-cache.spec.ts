@@ -57,7 +57,10 @@ for (const recovery of ["503", "held then 503"] as const) {
       }
       return route.fulfill({ json: [] });
     });
-    await page.addInitScript(owner => localStorage.setItem("dakia-inbox-tab:"+owner,"conversations"),owner);
+    await page.addInitScript(owner => {
+      const key = "dakia-inbox-tab:" + owner;
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, "conversations");
+    }, owner);
     await page.goto("/");
     await expect(page.locator(".message-row")).toHaveCount(2);
     const saved = (personal = false) => ({ owner, accounts: [accounts[0].id], query: inboxQuery(personal),

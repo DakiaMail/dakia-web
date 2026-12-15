@@ -108,7 +108,7 @@ export function matches(content: MessageContent, query: string): boolean {
       case "is": found = value === "unread" ? m.unread : value === "read" ? !m.unread : value === "starred" && m.starred; break;
       case "before": found = Date.parse(m.received_at) < Date.parse(value); break;
       case "after": found = Date.parse(m.received_at) >= Date.parse(value); break;
-      case "in": case "folder": found = m.folder_ids.some(f => f.toLowerCase() === value); break;
+      case "in": case "folder": found = m.folder_ids.some(f => f.toLowerCase() === value || (value === "junk" && f === "Spam")); break;
       default: found = `${m.subject} ${m.sender.name} ${m.sender.email} ${content.text}`.toLowerCase().includes(token);
     }
     return negative ? !found : found;

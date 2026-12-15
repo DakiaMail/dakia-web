@@ -190,3 +190,29 @@ test("an older verified archive cannot erase a later Inbox restore in saved mail
   expect(next.getQueryData(folder)).toMatchObject({ pages: [{ rows }] });
   await fresh.clear(); next.clear();
 });
+
+test("late inbox refreshes respect verified archives and allow replies and newer restores", async () => {
+  const seed = mail.rows[0];
+  const reply = { ...seed, id: "reply" };
+  const other = { ...seed, account_id: accounts[1].id };
+  await cache.archiveVerified("alice", seed.account_id, seed.id, 4);
+  await cache.archiveVerified("alice", seed.account_id, seed.id, 2);
+  const page = { ...mail, rows: [{ ...seed, revision: 3 }, reply, other, { ...seed, revision: 5 }] };
+  expect(cache.projectVerified(page).rows.map(m => m.folder_ids)).toEqual([[], ["INBOX"], ["INBOX"], ["INBOX"]]);
+  await cache.clear();
+  expect(cache.projectVerified(page)).toEqual(page);
+});
+
+test("late pages cannot undo delete, spam or a newer flag change", () => {
+  const [a, b] = mail.rows;
+  for (const [row, kind] of [[a, "trash"], [b, "spam"]] as const) {
+    const target = { account_id: row.account_id, target_id: row.id };
+    cache.recordVerified("alice", { ...target, revision: 3, change: { kind } });
+    cache.recordVerified("alice", { ...target, revision: 5, change: { kind: "star", value: true } });
+    cache.recordVerified("alice", { ...target, revision: 4, change: { kind: "star", value: false } });
+    cache.recordVerified("alice", { ...target, revision: 6, change: { kind: "read", value: true } });
+  }
+  const rows = [a, b].map(row => ({ ...row, revision: 2, starred: false, unread: true }));
+  for (const row of cache.projectVerified({ ...mail, rows }).rows)
+    expect(row).toMatchObject({ folder_ids: [], starred: true, unread: false });
+});

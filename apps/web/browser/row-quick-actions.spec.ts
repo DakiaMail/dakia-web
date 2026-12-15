@@ -24,6 +24,7 @@ async function fixture(page: Page, failed = false) {
     }
     if (path.includes("/operations/")) return respond(operations.find(op => path.endsWith(op.id)));
     if (path === "/api/search" || path.endsWith("/messages")) return respond({ ...mail, rows: rows.filter(row => !operations.some(op => op.account_id === row.account_id && op.status === "applied")), continuation: null });
+    if (path.endsWith("/thread-counts")) return respond({ "same-id": 1 });
     if (path.endsWith("/conversation")) { discoveries++; return respond({ rows: [rows[0]], complete: true, continuation: null }); }
     if (path.endsWith("/unsubscribe")) return respond(null);
     if (path.includes("/messages/")) { bodyReads.push(path); return respond({ ...content, message: rows.find(row => path.includes(`/accounts/${row.account_id}/`)) || rows[0] }); }

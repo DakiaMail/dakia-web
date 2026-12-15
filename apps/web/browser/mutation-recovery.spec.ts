@@ -28,6 +28,7 @@ function providerFixture(lostAck = false) {
         if (offline) return route.fulfill({ status: 503, contentType: "application/json", body: '{"code":"offline","message":"Synthetic read unavailable"}' });
         return respond(operations.get(path.split("/").at(-1)!));
       }
+      if (path.endsWith("/conversation")) return respond({ rows: [message], complete: true, continuation: null });
       // Deliberately stale snapshots challenge the optimistic projection.
       if (path === "/api/search" || path.endsWith("/messages")) return respond({ ...mail, rows: [...operations.values()].some(op => op.status === "applied") ? [] : [message], continuation: null });
       return respond([]);
@@ -126,6 +127,7 @@ test("saved Inbox keeps unaffected mail on reload while archive readback and liv
       operation = { ...route.request().postDataJSON(), status: "pending", revision: 2 };
       return respond(operation);
     }
+    if (path.endsWith("/conversation")) return respond({ rows: [rows[0]], complete: true, continuation: null });
     if (path.includes("/operations/")) { await readback; return respond({ ...operation!, status: "applied", revision: 3 }); }
     if (path === "/api/search" || path.endsWith("/messages")) {
       if (liveHeld) await inbox;

@@ -1,10 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import type { Operation } from "@dakia/api-types";
+import { classification } from "../src/classification";
 import { accounts, content, page as mail } from "./fixtures";
 
 async function fixture(page: Page, failed = false) {
   const rows = [0, 1, 2].map(i => ({ ...mail.rows[0], id: `notice-${i}`, thread_id: `notice-${i}`,
-    subject: `Notice ${i}`, account_id: "work", category: "Notifications", unread: true }));
+    classification: {...classification(mail.rows[0]),conversation_at:mail.rows[0].received_at}, subject: `Notice ${i}`, account_id: "work", category: "Notifications", unread: true }));
   const operations: Operation[] = [];
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
@@ -66,7 +67,7 @@ test("switching tabs preserves the selected reader after reading", async ({ page
   await expect(notice(page, 0)).not.toHaveClass(/unread/);
   await page.getByRole("tab", { name: "All", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Notice 0", exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Personal", exact: true }).click();
+  await page.getByRole("tab", { name: "Conversations", exact: true }).click();
   await expect(notice(page, 0)).toHaveClass(/selected/);
   await expect(page.locator(".message-row")).toHaveCount(3);
 });

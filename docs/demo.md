@@ -2,7 +2,7 @@
 
 Try [demo.dakiamail.com](https://demo.dakiamail.com) with fictional Work and Personal mailboxes. The demo uses the real frontend with a mailbox stored in your browser. It doesn't connect to an email provider or send real mail.
 
-Explore Personal and Automated, type filters, Needs attention, search, conversations, drafts, snooze, cleanup, and scheduling. Actions change only this browser's demo mailbox. Translation uses a prepared example; it doesn't run the translation engine. Account connection and other actions that need a real server are unavailable.
+Explore All and Conversations, type filters, Needs attention, search, conversations, drafts, snooze, cleanup, and scheduling. Actions change only this browser's demo mailbox. Translation uses a prepared example; it doesn't run the translation engine. Account connection and other actions that need a real server are unavailable.
 
 Open the demo with `?reset=1` to restore its starting mailbox. Demo data can survive reloads in IndexedDB; clearing site data also resets it.
 

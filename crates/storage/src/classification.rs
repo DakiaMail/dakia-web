@@ -3,6 +3,7 @@ use super::*;
 // Shared by every local query before LIMIT/keyset pagination. Overrides are
 // materialized transactionally, so cached/provider projections use the same facts.
 pub(crate) const CLASSIFICATION_SQL: &str = "
+ AND (COALESCE(json_extract(cf.filter,'$.conversations'),0)=0 OR json_extract(m.document,'$.classification.conversation_at') IS NOT NULL)
  AND (json_extract(cf.filter,'$.inbox_kind') IS NULL OR COALESCE(json_extract(m.document,'$.classification.kind'),'personal')=json_extract(cf.filter,'$.inbox_kind'))
  AND (json_extract(cf.filter,'$.email_type') IS NULL OR EXISTS(SELECT 1 FROM json_each(m.document,'$.classification.types') t WHERE t.value=json_extract(cf.filter,'$.email_type')))
  AND (COALESCE(json_extract(cf.filter,'$.transactions'),0)=0 OR EXISTS(SELECT 1 FROM json_each(m.document,'$.classification.types') t WHERE t.value IN ('receipt','invoice')))
@@ -53,6 +54,7 @@ impl Store {
 }
 
 pub(crate) const CLASSIFICATION_PG_SQL: &str = "
+ AND (NOT COALESCE((cf.filter::jsonb->>'conversations')::BOOLEAN,FALSE) OR m.document::jsonb#>>'{classification,conversation_at}' IS NOT NULL)
  AND (cf.filter::jsonb->>'inbox_kind' IS NULL OR COALESCE(m.document::jsonb#>>'{classification,kind}','personal')=cf.filter::jsonb->>'inbox_kind')
  AND (cf.filter::jsonb->>'email_type' IS NULL OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(m.document::jsonb#>'{classification,types}') t WHERE t=cf.filter::jsonb->>'email_type'))
  AND (NOT COALESCE((cf.filter::jsonb->>'transactions')::BOOLEAN,FALSE) OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(m.document::jsonb#>'{classification,types}') t WHERE t IN ('receipt','invoice')))

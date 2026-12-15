@@ -131,19 +131,19 @@ test("classification submenu is keyboard operable and persists after reload", as
   const menu = page.getByRole("menu", { name: "More message actions", exact: true });
   await expect(menu.getByRole("menuitem", { name: "Move", exact: true })).toBeFocused();
   await page.keyboard.press("p"); await page.keyboard.press("ArrowRight");
-  const categories = page.getByRole("menu", { name: "Personal or Automated", exact: true });
+  const categories = page.getByRole("menu", { name: "Inbox tab", exact: true });
   await expect(categories.getByRole("menuitemradio").first()).toBeFocused();
   await page.keyboard.press("a");
-  await expect(categories.getByRole("menuitemradio", { name: "Automated", exact: true })).toBeFocused();
+  await expect(categories.getByRole("menuitemradio", { name: "Remove from Conversations", exact: true })).toBeFocused();
   await page.keyboard.press("Enter"); await expect(menu).toHaveCount(0);
   await expect.poll(async () => {
     const accounts = await (await page.request.get("/api/accounts")).json();
     const rows = await (await page.request.get(`/api/accounts/${accounts[0].id}/messages?folder=INBOX`)).json();
     return rows.rows.find((message: { subject: string; classification?: {kind:string} }) => message.subject === "Synthetic 1")?.classification?.kind;
   }).toBe("automated");
-  await page.reload(); await page.getByRole("tab", {name:"Automated",exact:true}).click(); await tabTo(page, row.locator(".message-open")); await page.keyboard.press("Enter");
+  await page.reload(); await page.getByRole("tab", {name:"All",exact:true}).click(); await tabTo(page, row.locator(".message-open")); await page.keyboard.press("Enter");
   await tabTo(page, more); await page.keyboard.press("Enter"); await page.keyboard.press("p"); await page.keyboard.press("ArrowRight");
-  await expect(categories.getByRole("menuitemradio", { name: "Automated", exact: true })).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape"); await expect(menu.getByRole("menuitem", { name: "Personal or Automated", exact: true })).toBeFocused();
+  await expect(categories.getByRole("menuitemradio", { name: "Remove from Conversations", exact: true })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape"); await expect(menu.getByRole("menuitem", { name: "Inbox tab", exact: true })).toBeFocused();
   await page.keyboard.press("Escape"); await expect(more).toBeFocused();
 });

@@ -25,7 +25,7 @@ async function fixture(page: Page, incomplete = false, slow = false, preselect =
     if(p.includes("/messages/")) return respond({ ...content, message: rows.find(m => p.endsWith(m.id)) || rows[0] });
     return respond([]);
   });
-  await page.goto("/"); await page.getByRole("tab", { name: "Automated", exact: true }).click();
+  await page.goto("/"); await page.getByRole("tab", { name: "All", exact: true }).click();
   await page.getByRole("button", { name: "Security alerts", exact: true }).click();
   await expect(page.locator('.message-row').first()).toBeVisible();
   if (preselect) await page.locator(".message-select input").first().check();

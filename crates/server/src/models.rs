@@ -350,6 +350,27 @@ pub(crate) async fn execute(
             .known_recipient(a, &content.message.sender.email)
             .await?,
     );
+    let m = &content.message;
+    let mailbox = app
+        .store
+        .accounts(a.user_id())
+        .await?
+        .into_iter()
+        .find(|mailbox| mailbox.id == a.id())
+        .ok_or(Error::NotFound)?;
+    input.direct_recipient = m.to.len() == 1
+        && m.to[0].email.eq_ignore_ascii_case(&mailbox.email)
+        && !m.sender.email.eq_ignore_ascii_case(&mailbox.email);
+    input.recipient_count = m.to.len();
+    input.group_recipient = (2..=32).contains(&m.to.len())
+        && m.to
+            .iter()
+            .any(|to| to.email.eq_ignore_ascii_case(&mailbox.email))
+        && !m.sender.email.eq_ignore_ascii_case(&mailbox.email);
+    if !signals.contains("Reply thread header present") && !m.subject.trim().is_empty() {
+        let recent = app.store.sender_subjects(a, m).await?;
+        input.repeated_template = repeated_subject(&m.subject, &recent);
+    }
     input.received_at = content.message.received_at.clone();
     input.html = content.html.chars().take(256_000).collect();
     input.calendar = parsed
@@ -378,6 +399,26 @@ pub(crate) async fn execute(
     Ok(Some((Some(category), None)))
 }
 
+// Dates and sequence numbers vary in recurring reports. Do not equate
+// short greetings or repeated reply subjects with a generated template.
+fn repeated_subject(subject: &str, recent: &[String]) -> bool {
+    fn shape(subject: &str) -> String {
+        subject
+            .chars()
+            .take(500)
+            .map(|c| if c.is_numeric() { ' ' } else { c })
+            .collect::<String>()
+            .to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+    let key = shape(subject);
+    key.chars().filter(|c| c.is_alphabetic()).count() >= 12
+        && !key.starts_with("re:")
+        && recent.iter().filter(|s| shape(s) == key).take(2).count() == 2
+}
+
 fn content_failure_reason(error: &ApiFailure) -> ModelFailureReason {
     if error.0.is_server_error() && error.1 == "provider_unavailable" {
         ModelFailureReason::ContentUnavailable
@@ -389,6 +430,25 @@ fn content_failure_reason(error: &ApiFailure) -> ModelFailureReason {
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+    #[test]
+    fn reports_need_repetition_and_do_not_swallow_replies() {
+        let recent = vec![
+            "Weekly account report 2026-12-01".into(),
+            "Weekly account report 2026-12-08".into(),
+        ];
+        assert!(super::repeated_subject(
+            "Weekly account report 2026-12-15",
+            &recent
+        ));
+        assert!(!super::repeated_subject(
+            "Re: Weekly account report 2026-12-15",
+            &recent
+        ));
+        assert!(!super::repeated_subject(
+            "Weekly account report 2026-12-15",
+            &recent[..1]
+        ));
+    }
     #[test]
     fn every_registered_english_model_is_accepted_as_source() {
         let registry: serde_json::Value =

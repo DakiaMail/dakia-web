@@ -51,6 +51,7 @@ impl Rules {
         ensure!(!rules.revision.trim().is_empty(), "missing rules revision");
         for key in [
             "receipt_subject",
+            "machine_sender",
             "delivery_role_sender",
             "flight_number",
             "flight_route",
@@ -87,6 +88,12 @@ impl Rules {
             "patterns must not match empty input"
         );
         for key in [
+            "first_person_request",
+            "personal_introduction",
+            "group_coordination",
+            "personal_greeting",
+            "personal_request",
+            "automatic_acknowledgement",
             "service_notice",
             "job_offer",
             "payment_failure",

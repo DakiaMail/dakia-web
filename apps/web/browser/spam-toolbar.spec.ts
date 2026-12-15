@@ -68,7 +68,7 @@ for (const width of [320, 390, 768, 901, 1024, 1480]) for (const theme of ["ligh
       await page.keyboard.press("ArrowDown");
       await expect(page.getByRole("menuitem", { name: "Mark as spam", exact: true })).toBeFocused();
       await page.keyboard.press("ArrowDown");
-      await expect(page.getByRole("menuitem", { name: "Personal or Automated", exact: true })).toBeFocused();
+      await expect(page.getByRole("menuitem", { name: "Inbox tab", exact: true })).toBeFocused();
       await page.keyboard.press("ArrowRight");
       await expect(page.getByRole("menuitemradio").first()).toBeFocused();
       await page.keyboard.press("ArrowLeft");

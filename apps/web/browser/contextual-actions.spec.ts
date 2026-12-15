@@ -54,7 +54,7 @@ async function fixture(page: Page, stubClipboard = true) {
     }}});
   }, stubClipboard);
   await page.goto("/");
-  await page.getByRole("tab",{name:"Automated",exact:true}).click();
+  await page.getByRole("tab",{name:"All",exact:true}).click();
   await expect(page.locator(".message-row")).toHaveCount(fixtures.length);
   await page.evaluate(() => {document.title="Dakia · SYNTHETIC FIXTURE evidence"; const label=document.createElement("div"); label.textContent="SYNTHETIC FIXTURE · local UI review · no live mail";label.style.cssText="padding:5px 8px;background:#f2f1f7;color:#555;font:10px sans-serif;text-align:center;flex-shrink:0";document.querySelector(".mailbox")?.prepend(label);});
   return writes;

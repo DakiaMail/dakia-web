@@ -66,6 +66,7 @@ async fn read_mail_is_classified_and_overlapping_filters_run_before_paging() {
         email_type: Some(DetectedType::Receipt),
         attention: false,
         transactions: false,
+        conversations: false,
     };
     let rows = s
         .inbox_rows_filtered(&a, None, None, &filter)
@@ -810,33 +811,113 @@ async fn type_filter_tracks_overlapping_corrections_and_pages_before_limiting() 
     for i in 0..60 {
         let id = format!("typed{i:03}");
         s.upsert_message(&a, message(&a, &id)).await.unwrap();
-        detect(&s, &a, &id, automated(vec![DetectedType::Receipt, DetectedType::Invoice, DetectedType::Order])).await;
+        detect(
+            &s,
+            &a,
+            &id,
+            automated(vec![
+                DetectedType::Receipt,
+                DetectedType::Invoice,
+                DetectedType::Order,
+            ]),
+        )
+        .await;
     }
-    let filter = ClassificationFilter { inbox_kind: Some(InboxKind::Automated), email_type: Some(DetectedType::Receipt), attention: false, transactions: false };
-    let mut first = s.inbox_rows_filtered(&a, None, None, &filter).await.unwrap();
+    let filter = ClassificationFilter {
+        inbox_kind: Some(InboxKind::Automated),
+        email_type: Some(DetectedType::Receipt),
+        attention: false,
+        transactions: false,
+        conversations: false,
+    };
+    let mut first = s
+        .inbox_rows_filtered(&a, None, None, &filter)
+        .await
+        .unwrap();
     assert_eq!(first.len(), 51);
     first.truncate(50);
     let last = first.last().unwrap();
-    let next = s.inbox_rows_filtered(&a, Some((&last.received_at, &last.id)), None, &filter).await.unwrap();
+    let next = s
+        .inbox_rows_filtered(&a, Some((&last.received_at, &last.id)), None, &filter)
+        .await
+        .unwrap();
     assert_eq!(next.len(), 10);
     assert!(next.iter().all(|m| !first.iter().any(|old| old.id == m.id)));
-    let transactions = ClassificationFilter { inbox_kind: Some(InboxKind::Automated), transactions: true, ..Default::default() };
-    let mut transaction_page = s.inbox_rows_filtered(&a, None, None, &transactions).await.unwrap();
+    let transactions = ClassificationFilter {
+        inbox_kind: Some(InboxKind::Automated),
+        transactions: true,
+        ..Default::default()
+    };
+    let mut transaction_page = s
+        .inbox_rows_filtered(&a, None, None, &transactions)
+        .await
+        .unwrap();
     assert_eq!(transaction_page.len(), 51);
     transaction_page.truncate(50);
     let last_transaction = transaction_page.last().unwrap();
-    let tail = s.inbox_rows_filtered(&a, Some((&last_transaction.received_at, &last_transaction.id)), None, &transactions).await.unwrap();
+    let tail = s
+        .inbox_rows_filtered(
+            &a,
+            Some((&last_transaction.received_at, &last_transaction.id)),
+            None,
+            &transactions,
+        )
+        .await
+        .unwrap();
     assert_eq!(tail.len(), 10);
-    assert!(tail.iter().all(|m| !transaction_page.iter().any(|old| old.id==m.id)));
-    change(&s, &a, "typed000", Change::DetectedType { value: DetectedType::Receipt, present: false }).await;
+    assert!(tail
+        .iter()
+        .all(|m| !transaction_page.iter().any(|old| old.id == m.id)));
+    change(
+        &s,
+        &a,
+        "typed000",
+        Change::DetectedType {
+            value: DetectedType::Receipt,
+            present: false,
+        },
+    )
+    .await;
     let db = s.db(&a).await.unwrap();
-    let types: Vec<String> = sqlx::query_scalar("SELECT email_type FROM message_types WHERE message_id='typed000'").fetch_all(&db).await.unwrap();
+    let types: Vec<String> =
+        sqlx::query_scalar("SELECT email_type FROM message_types WHERE message_id='typed000'")
+            .fetch_all(&db)
+            .await
+            .unwrap();
     assert_eq!(types, vec!["invoice", "order"]);
-    change(&s, &a, "typed000", Change::InboxKind { value: Some(InboxKind::Personal), sender: false }).await;
-    let filter = ClassificationFilter { inbox_kind: Some(InboxKind::Personal), email_type: Some(DetectedType::Order), attention: false, transactions: false };
-    assert_eq!(s.inbox_rows_filtered(&a, None, None, &filter).await.unwrap().len(), 1);
-    sqlx::query("DELETE FROM messages WHERE id='typed000'").execute(&db).await.unwrap();
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM message_types WHERE message_id='typed000'").fetch_one(&db).await.unwrap();
+    change(
+        &s,
+        &a,
+        "typed000",
+        Change::InboxKind {
+            value: Some(InboxKind::Personal),
+            sender: false,
+        },
+    )
+    .await;
+    let filter = ClassificationFilter {
+        inbox_kind: Some(InboxKind::Personal),
+        email_type: Some(DetectedType::Order),
+        attention: false,
+        transactions: false,
+        conversations: false,
+    };
+    assert_eq!(
+        s.inbox_rows_filtered(&a, None, None, &filter)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    sqlx::query("DELETE FROM messages WHERE id='typed000'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM message_types WHERE message_id='typed000'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
     assert_eq!(count, 0);
 }
 
@@ -902,5 +983,116 @@ async fn mailbox_counts_are_totals_and_match_folder_filters() {
     assert_eq!(
         store.mailbox_counts(&a).await.unwrap(),
         serde_json::json!({"starred":69,"attention":66})
+    );
+}
+
+#[tokio::test]
+async fn conversation_order_uses_sent_evidence_and_excludes_later_notices() {
+    let (_d, s, _u, a, _) = fixture().await;
+    let filter = ClassificationFilter {
+        conversations: true,
+        ..Default::default()
+    };
+    for (id, day) in [
+        ("incoming", 10),
+        ("unrelated", 11),
+        ("mine", 12),
+        ("notice", 13),
+        ("uncertain", 14),
+    ] {
+        let mut m = message(&a, id);
+        m.received_at = format!("2026-10-{day}T00:00:00.000Z");
+        if id == "mine" {
+            m.folder_ids = vec!["Sent".into()];
+            m.sender.email = "me@example.invalid".into();
+        }
+        s.upsert_message(&a, m.clone()).await.unwrap();
+        if id != "unrelated" && id != "uncertain" {
+            s.put_provider_document(
+                &a,
+                &format!("thread-headers:{id}"),
+                r#"{"ids":["topic@example.invalid"],"gmail":null,"fingerprint":"test"}"#,
+            )
+            .await
+            .unwrap();
+        }
+        if id != "mine" {
+            let mut c = automated(vec![]);
+            if id != "notice" {
+                c.kind = InboxKind::Personal;
+            }
+            if id == "unrelated" {
+                c.conversation_at = Some(m.received_at.clone());
+            }
+            detect(&s, &a, id, c).await;
+        }
+    }
+    let rows = s
+        .inbox_rows_filtered(&a, None, None, &filter)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    let incoming = s.message(&a, "incoming").await.unwrap();
+    let sent = s.message(&a, "mine").await.unwrap();
+    s.learn_recipients(
+        &a,
+        "sent:mine",
+        &[incoming.sender.clone()],
+        &sent.received_at,
+    )
+    .await
+    .unwrap();
+    let rows = s
+        .inbox_rows_filtered(&a, None, None, &filter)
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        ["incoming", "unrelated"]
+    );
+    assert_eq!(rows[0].conversation_at(), Some(sent.received_at.as_str()));
+    assert_eq!(rows[0].received_at, incoming.received_at);
+    let next = s
+        .inbox_rows_filtered(&a, Some((&sent.received_at, "incoming")), None, &filter)
+        .await
+        .unwrap();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].id, "unrelated");
+    change(
+        &s,
+        &a,
+        "incoming",
+        Change::InboxKind {
+            value: Some(InboxKind::Automated),
+            sender: false,
+        },
+    )
+    .await;
+    assert_eq!(
+        s.inbox_rows_filtered(&a, None, None, &filter)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    change(
+        &s,
+        &a,
+        "uncertain",
+        Change::InboxKind {
+            value: Some(InboxKind::Personal),
+            sender: false,
+        },
+    )
+    .await;
+    s.requeue_classification_policy(&a, "future-policy")
+        .await
+        .unwrap();
+    assert_eq!(
+        s.inbox_rows_filtered(&a, None, None, &filter)
+            .await
+            .unwrap()[0]
+            .id,
+        "uncertain"
     );
 }

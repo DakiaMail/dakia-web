@@ -37,12 +37,12 @@ function ActionToolbar(props: Props & { senderAction?: SenderAction }) {
     <DropdownMenuItem label="Move" icon={<FolderInput size={18} />} shortcutHint={<KeyHint keys="M" />} disabled={props.pending} onClick={props.move} />
     <DropdownMenuItem label="Mark as spam" icon={<ShieldAlert size={18} />} shortcutHint={<KeyHint keys="!" />} disabled={props.pending} onClick={props.spam} />
     {<>
-      <DropdownSubmenu label="Personal or Automated" disabled={props.pending}>
-        {(["personal", "automated"] as const).map(value => <DropdownMenuItem key={value} label={value === "personal" ? "Personal" : "Automated"} checked={props.messages.every(m => classification(m).kind === value)} onClick={() => props.classify({ kind: "inbox_kind", value, sender: false })} />)}
+      <DropdownSubmenu label="Inbox tab" disabled={props.pending}>
+        {(["personal", "automated"] as const).map(value => <DropdownMenuItem key={value} label={value === "personal" ? "Show in Conversations" : "Remove from Conversations"} checked={props.messages.every(m => value === "personal" ? !!classification(m).conversation_at : !classification(m).conversation_at)} onClick={() => props.classify({ kind: "inbox_kind", value, sender: false })} />)}
         <DropdownMenuItem label="Use automatic classification" onClick={() => props.classify({ kind: "inbox_kind", value: null, sender: false })} />
         {props.messages.length === 1 && <>
-          <DropdownMenuItem label="Always Personal for this sender" onClick={() => props.classify({ kind: "inbox_kind", value: "personal", sender: true })} />
-          <DropdownMenuItem label="Always Automated for this sender" onClick={() => props.classify({ kind: "inbox_kind", value: "automated", sender: true })} />
+          <DropdownMenuItem label="Always show this sender in Conversations" onClick={() => props.classify({ kind: "inbox_kind", value: "personal", sender: true })} />
+          <DropdownMenuItem label="Always exclude this sender from Conversations" onClick={() => props.classify({ kind: "inbox_kind", value: "automated", sender: true })} />
           <DropdownMenuItem label="Forget sender preference" onClick={() => props.classify({ kind: "inbox_kind", value: null, sender: true })} />
         </>}
       </DropdownSubmenu>

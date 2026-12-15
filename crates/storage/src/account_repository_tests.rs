@@ -293,6 +293,7 @@ async fn contract(a: AccountRepository, b: AccountRepository) {
     merged_main_contract(&a, &b).await;
     graph_delta_contract(&a, &b).await;
     archive::contract(&a).await;
+    distinct_deliveries_contract(&a).await;
 }
 
 async fn make_mutation_due(repository: &AccountRepository, id: &str) {
@@ -1567,6 +1568,34 @@ async fn postgres_account_submission_contract() {
 }
 
 async fn merged_main_contract(a: &AccountRepository, b: &AccountRepository) {
+    let mut direct = message(&a.account, "conversation-activity");
+    direct.folder_ids = vec!["INBOX".into()];
+    direct.classification = Some(Classification {
+        status: CategoryStatus::Ready,
+        conversation_at: Some(direct.received_at.clone()),
+        ..Default::default()
+    });
+    a.ingest_messages(vec![direct.clone()], &[], &[], None)
+        .await
+        .unwrap();
+    let focused = ClassificationFilter {
+        conversations: true,
+        ..Default::default()
+    };
+    let matches = a.inbox_rows(None, None, &focused).await.unwrap();
+    assert!(matches.iter().any(|m| m.id == direct.id));
+    assert!(!b
+        .inbox_rows(None, None, &focused)
+        .await
+        .unwrap()
+        .iter()
+        .any(|m| m.id == direct.id));
+    assert!(!a
+        .inbox_rows(Some((&direct.received_at, &direct.id)), None, &focused)
+        .await
+        .unwrap()
+        .iter()
+        .any(|m| m.id == direct.id));
     let mut original = message(&a.account, "main-merge-classification");
     original.received_at = now();
     original.sender.email = "main-merge@example.invalid".into();
@@ -1790,4 +1819,26 @@ async fn graph_delta_contract(a: &AccountRepository, b: &AccountRepository) {
             .as_deref(),
         Some("confirmed-removal")
     );
+}
+
+async fn distinct_deliveries_contract(a: &AccountRepository) {
+    let mut deliveries = Vec::new();
+    for (i, key) in ["one", "one", "two", "two", "three"].iter().enumerate() {
+        let mut row = message(&a.account, &format!("delivery-{i}"));
+        row.received_at = format!("2030-10-10T00:00:0{i}.000Z");
+        row.sender.email = "deliveries@example.invalid".into();
+        row.subject = format!("Project update {key}");
+        a.ingest_messages(vec![row.clone()], &[], &[], None)
+            .await
+            .unwrap();
+        let headers =
+            serde_json::json!({"ids":["common@example.invalid",format!("{key}@example.invalid")]});
+        a.put_provider_document(&format!("thread-headers:{}", row.id), &headers.to_string())
+            .await
+            .unwrap();
+        deliveries.push(row);
+    }
+    let mut subjects = a.sender_subjects(&deliveries[0]).await.unwrap();
+    subjects.sort();
+    assert_eq!(subjects, ["Project update three", "Project update two"]);
 }

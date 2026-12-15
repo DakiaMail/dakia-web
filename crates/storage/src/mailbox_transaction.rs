@@ -632,3 +632,5 @@ impl AccountRepository {
 
 #[path = "mailbox_classification.rs"]
 mod classification;
+#[path = "mailbox_conversations.rs"]
+mod conversations;

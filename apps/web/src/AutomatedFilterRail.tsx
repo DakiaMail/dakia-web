@@ -41,7 +41,7 @@ export function AutomatedFilterRail({ children }: { children: ReactNode }) {
   const overflow = edges.previous || edges.next;
   return <div className="automated-filter-bar">
     {overflow && <button className="filter-scroll" aria-label="Scroll filters left" disabled={!edges.previous} onClick={() => page(-1)}><ChevronLeft size={16} /></button>}
-    <div ref={rail} className="email-type-filters" role="group" aria-label="Filter automated email"
+    <div ref={rail} className="email-type-filters" role="group" aria-label="Filter by email type"
       onPointerDown={event => {
         dragged.current = false;
         if (event.pointerType === "mouse" && event.button === 0)

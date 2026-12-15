@@ -310,7 +310,7 @@ test("workspace management consolidates accounts, settings and notification cont
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await page.goBack();
   await expect(page.locator('nav[aria-label="Accounts"] button.selected')).toContainText("Work");
-  await expect(page.getByRole("tab", { name: "Personal" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Conversations" })).toBeVisible();
 });
 test("mobile compact toolbar, compose and real touch pull refresh have bounded requests", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -318,7 +318,7 @@ test("mobile compact toolbar, compose and real touch pull refresh have bounded r
   let searches = 0;
   page.on("request", (request) => { const url = new URL(request.url()); if (url.pathname === "/api/search" && !url.searchParams.has("attention")) searches++; });
   await page.goto("/");
-  await expect(page.getByRole("tab", { name: "Personal" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Conversations" })).toBeVisible();
   await expect(page.locator(".mail-search-toolbar .header-refresh")).toHaveCount(0);
   await expect(page.getByLabel("Loaded messages", { exact: true })).toBeHidden();
   const menu = await page.getByRole("button", { name: "Open navigation" }).boundingBox();
@@ -1138,7 +1138,7 @@ test("inbox tabs retain the reader and separate scroll positions", async ({
   ).toBeVisible();
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
   await list.evaluate((el) => { el.scrollTop = 80; });
-  await page.getByRole("tab", { name: "Personal", exact: true }).click();
+  await page.getByRole("tab", { name: "Conversations", exact: true }).click();
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(160);
   await page.getByRole("tab", { name: "All", exact: true }).click();
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(80);

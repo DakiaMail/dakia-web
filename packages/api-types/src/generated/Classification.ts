@@ -6,4 +6,4 @@ import type { DetectedType } from "./DetectedType";
 import type { InboxKind } from "./InboxKind";
 import type { MailDetail } from "./MailDetail";
 
-export type Classification = { kind: InboxKind, status: CategoryStatus, types: Array<DetectedType>, details: Array<MailDetail>, attention: Array<AttentionReason>, attention_override: boolean | null, source: ClassificationSource, policy_revision: string, };
+export type Classification = { kind: InboxKind, status: CategoryStatus, types: Array<DetectedType>, details: Array<MailDetail>, attention: Array<AttentionReason>, attention_override: boolean | null, source: ClassificationSource, policy_revision: string, conversation_at?: string, };

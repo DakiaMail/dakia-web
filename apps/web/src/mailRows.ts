@@ -20,7 +20,7 @@ function sortByReceivedDesc(rows: Message[]): Message[] {
 
 // Each federated page is sorted independently, not relative to earlier pages.
 // Merge the complete loaded set before list virtualization.
-export function mailRows(pages: { rows: Message[], cache_preview?: boolean | null, coverage?: { state: string }[], search?: SearchMetadata | null }[], overrides: Record<string, Message>): Message[] {
+export function mailRows(pages: { rows: Message[], cache_preview?: boolean | null, coverage?: { state: string }[], search?: SearchMetadata | null }[], overrides: Record<string, Message>, conversations = false): Message[] {
   const unique = new Map<string, Message>();
   const complete = pages.filter(p => p.coverage).at(-1)?.coverage?.every(c => c.state === "complete");
   const ranked=pages.some(p=>p.search?.ranked);
@@ -37,7 +37,7 @@ export function mailRows(pages: { rows: Message[], cache_preview?: boolean | nul
   }
   return [...unique.values()]
     .map(message => {
-      const parsed = Date.parse(message.received_at);
+      const parsed = Date.parse(conversations ? message.classification?.conversation_at ?? message.received_at : message.received_at);
       return { message, timestamp: Number.isFinite(parsed) ? parsed : -Infinity };
     })
     // Stable ties preserve the API's existing account/keyset order. Invalid

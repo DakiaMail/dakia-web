@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use url::Url;
 
 use crate::rules::{policy_revision, RULES};
+mod conversation;
 const MAX_TEXT: usize = 16_000;
 #[derive(Debug, Clone)]
 pub struct EmailClassificationInput {
@@ -17,6 +18,10 @@ pub struct EmailClassificationInput {
     pub body_text: String,
     pub classification_signals: String,
     pub known_correspondence: bool,
+    pub direct_recipient: bool,
+    pub recipient_count: usize,
+    pub group_recipient: bool,
+    pub repeated_template: bool,
     pub received_at: String,
     pub html: String,
     pub calendar: String,
@@ -36,6 +41,10 @@ impl EmailClassificationInput {
             body_text: body.chars().take(MAX_TEXT).collect(),
             classification_signals: signals.into(),
             known_correspondence: false,
+            direct_recipient: false,
+            recipient_count: 0,
+            group_recipient: false,
+            repeated_template: false,
             received_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
             html: String::new(),
             calendar: String::new(),
@@ -438,6 +447,58 @@ pub fn detect(input: &EmailClassificationInput) -> Classification {
                 && RULES.has("invoice_subject", &subject)))
     {
         out.kind = InboxKind::Automated;
+    }
+    // Conversation admission is positive evidence, independent of extracted types.
+    // Unknown messages remain available in All without a conversation timestamp.
+    let local = input.from_address.trim().split('@').next().unwrap_or("");
+    let prose = conversation::original(&input.body_text, &body);
+    let test = conversation::delivery_test(&subject, &prose);
+    let machine = test
+        || RULES.pattern("machine_sender").is_match(local)
+        || generated
+        || list
+        || (unsubscribe && !direct_reply)
+        || delivered_notice
+        || (generated_document && !direct_reply)
+        || generated_notice
+        || input.repeated_template
+        || RULES.has("automatic_acknowledgement", &subject)
+        || (signals.iter().any(|s| {
+            matches!(
+                s.as_str(),
+                "gmail category: updates" | "gmail category: social" | "gmail category: forums"
+            )
+        }) && (delivery_service || service_notice || machine_transaction));
+    if machine {
+        out.kind = InboxKind::Automated;
+    }
+    let human = conversation::authored(input, &prose);
+    // A verified wrapper may be generated even though the enclosed text
+    // is an original message. Do not treat other mail from it as human.
+    let relay = input.direct_recipient
+        && !generated
+        && !machine_transaction
+        && !test
+        && !service_notice
+        && conversation::relay(input, &subject, &prose);
+    if relay {
+        out.kind = InboxKind::Personal;
+    }
+    let outreach = conversation::outreach(input, &prose);
+    if relay
+        || ((human || outreach)
+            && !machine
+            && (!delivery_service || outreach)
+            && !service_notice
+            && !payment_failure
+            && !receipt_subject
+            && !machine_transaction
+            && !signals
+                .iter()
+                .any(|s| s.starts_with("gmail category: ") && s != "gmail category: personal")
+            && out.kind == InboxKind::Personal)
+    {
+        out.conversation_at = Some(input.received_at.clone());
     }
     if out.types.contains(&DetectedType::FlightBooking) {
         if let Some(number) = regex(RULES.pattern("flight_number"), &own) {
@@ -925,7 +986,7 @@ mod tests {
         }
     }
     #[test]
-    fn sender_names_alone_do_not_hide_personal_mail() {
+    fn distinguish_machine_addresses_from_shared_inboxes() {
         for sender in [
             "info",
             "INFO",
@@ -975,16 +1036,36 @@ mod tests {
             "robot",
             "bot",
         ] {
+            let expected = if matches!(
+                sender,
+                "info"
+                    | "INFO"
+                    | "info+customers"
+                    | "automated"
+                    | "automated-mail"
+                    | "automatic-reply"
+                    | "updates"
+                    | "news"
+                    | "announcements"
+                    | "bulletin"
+                    | "mailing-list"
+                    | "postmaster"
+                    | "robot"
+            ) {
+                InboxKind::Personal
+            } else {
+                InboxKind::Automated
+            };
             for subject in ["Teade", "Re: Hello", "Invitation: lunch"] {
                 let mut m = mail(subject, "You have been invited").with_known_correspondence(true);
                 m.from_address = format!("{sender}@example.test");
                 m.classification_signals = "Reply thread header present".into();
-                assert_eq!(detect(&m).kind, InboxKind::Personal, "{sender}: {subject}");
+                assert_eq!(detect(&m).kind, expected, "{sender}: {subject}");
             }
             let mut m = mail("Teade", "Teie konto");
             m.from_address = format!("{sender}@example.test");
             let c = detect(&m);
-            assert_eq!(c.kind, InboxKind::Personal, "{sender}");
+            assert_eq!(c.kind, expected, "{sender}");
             assert!(c.types.is_empty(), "{sender}");
             assert!(c.attention.is_empty(), "{sender}");
         }
@@ -1049,7 +1130,7 @@ mod tests {
     fn language_independent_delivery_and_footer_evidence_stay_message_specific() {
         let mut m = mail("Teade", "Teie konto");
         m.from_address = "no-reply@example.test".into();
-        assert_eq!(detect(&m).kind, InboxKind::Personal);
+        assert_eq!(detect(&m).kind, InboxKind::Automated);
         m.classification_signals = "Bulk delivery service header present".into();
         assert_eq!(detect(&m).kind, InboxKind::Automated);
         m.from_address = "alex@example.test".into();
@@ -1189,7 +1270,7 @@ fn billing_delivery_evidence_does_not_override_human_supplier_or_recruiter_repli
     assert_eq!(detect(&invoice).kind, InboxKind::Automated);
     invoice.classification_signals = "PDF document attachment present".into();
     assert_eq!(detect(&invoice).kind, InboxKind::Personal);
-    for sender in ["support", "billing", "no-reply", "recruiter"] {
+    for sender in ["support", "billing", "recruiter"] {
         for subject in ["Re: Your invoice", "Re: Interview availability"] {
             let mut reply = tests::mail(subject, "Hi, Tuesday works for me. Thanks!");
             reply.from_address = format!("{sender}@example.test");
@@ -1197,4 +1278,38 @@ fn billing_delivery_evidence_does_not_override_human_supplier_or_recruiter_repli
             assert_eq!(detect(&reply).kind, InboxKind::Personal);
         }
     }
+}
+
+#[test]
+fn conversations_require_direct_human_evidence() {
+    for body in [
+        "Could we talk about the project tomorrow?",
+        "Tere, kas sobib kohtuda reedel kell kolm?",
+    ] {
+        let mut m = tests::mail("Project", body);
+        assert!(detect(&m).conversation_at.is_none());
+        m.direct_recipient = true;
+        assert!(detect(&m).conversation_at.is_some());
+        m.repeated_template = true;
+        assert!(detect(&m).conversation_at.is_none());
+    }
+    for sender in [
+        "noreply",
+        "accounts-no-reply",
+        "notifications",
+        "do_not_reply",
+        "alerts",
+        "newsletter",
+    ] {
+        let mut m = tests::mail("Re: Welcome", "Hello, can we help with your account?");
+        m.from_address = format!("{sender}@example.test");
+        m.known_correspondence = true;
+        m.direct_recipient = true;
+        m.classification_signals = "Reply thread header present".into();
+        assert_eq!(detect(&m).kind, InboxKind::Automated);
+        assert!(detect(&m).conversation_at.is_none());
+    }
+    let mut m = tests::mail("Re: Welcome", "Your request has been received.");
+    m.direct_recipient = true;
+    assert!(detect(&m).conversation_at.is_none());
 }

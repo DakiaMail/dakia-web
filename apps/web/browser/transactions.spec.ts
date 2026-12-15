@@ -20,8 +20,8 @@ for(const width of [390,1480])test(`Transactions combines both types across page
   }
   return respond([]);
  });
- await page.goto('/');await page.getByRole('tab',{name:'Automated',exact:true}).click();
- const categories=page.getByRole('group',{name:'Filter automated email',exact:true});
+ await page.goto('/');await page.getByRole('tab',{name:'All',exact:true}).click();
+ const categories=page.getByRole('group',{name:'Filter by email type',exact:true});
  await categories.getByRole('button',{name:'Transactions',exact:true}).click();
  await expect(categories.getByRole('button',{name:'Receipts',exact:true})).toHaveCount(0);await expect(categories.getByRole('button',{name:'Invoices',exact:true})).toHaveCount(0);
  expect(await categories.locator('button').count()).toBe(10);expect(await categories.locator('button svg[aria-hidden="true"]').count()).toBe(10);

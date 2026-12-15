@@ -68,6 +68,7 @@ function apply(message: Message, change: Operation["change"], state: DemoState):
         const c = structuredClone(state.automaticClassifications[k] || classification(m));
         const sender = state.senderClassifications[identity(m.account_id, m.sender.email.toLowerCase())];
         c.kind = o.kind || sender || c.kind; c.source = o.kind ? "message" : sender ? "sender" : "automatic";
+        if (c.source !== "automatic") c.conversation_at = c.kind === "personal" ? m.received_at : undefined;
         c.types = [...new Set([...c.types, ...(o.added || [])])].filter(t => !o.removed?.includes(t));
         c.attention_override = o.attention ?? null;
         return { ...m, classification: c };
@@ -124,7 +125,15 @@ export class DemoMailbox {
     if (this.memoryOnly) return;
     try {
       const saved = await this.persistence.read();
-      if (compatible(saved)) this.state = saved;
+      if (compatible(saved)) {
+        this.state = saved;
+        // Preserve local edits in existing fictional mailboxes.
+        for (const [key, {message}] of Object.entries(saved.contents)) {
+          for (const c of [message.classification, saved.automaticClassifications[key]]) {
+            if (c?.kind === "personal" && c.policy_revision === "personal-first-1") c.conversation_at ??= message.received_at;
+          }
+        }
+      }
       else { this.state = seed(this.now()); await this.persistence.write(this.state); }
     } catch { this.memoryOnly = true; }
   }
@@ -385,7 +394,7 @@ export class DemoMailbox {
     if (folder) contents = contents.filter(c => folder === "Starred" ? c.message.starred : c.message.folder_ids.includes(folder));
     if (params.get("exclude_trash") === "true") contents = contents.filter(c => !c.message.folder_ids.includes("Trash"));
     if (params.get("category")) contents = contents.filter(c => c.message.category === params.get("category"));
-    const filter = { inbox_kind: params.get("inbox_kind") || undefined, email_type: params.get("email_type") || undefined, attention: params.get("attention") === "true" } as MailFilter;
+    const filter = { conversations: params.get("conversations") === "true", transactions: params.get("transactions") === "true", inbox_kind: params.get("inbox_kind") || undefined, email_type: params.get("email_type") || undefined, attention: params.get("attention") === "true" } as MailFilter;
     contents = contents.filter(c => matchesClassification(c.message, filter, this.now()));
     const query = params.get("q") || "";
     const hideSnoozed = /(?:^|\s)(?:folder|in):INBOX(?:\s|$)/i.test(query);

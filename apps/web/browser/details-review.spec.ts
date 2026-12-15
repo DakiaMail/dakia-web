@@ -44,7 +44,7 @@ for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,a
  await page.getByRole('button',{name:'Mark unread',exact:true}).click();await expect.poll(()=>state.operations.length).toBe(53);
  if(width<700)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
  await page.getByRole('navigation',{name:'Mailboxes',exact:true}).getByRole('button',{name:/Unified inbox/}).click();
- await page.getByRole('tab',{name:'Automated',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
+ await page.getByRole('tab',{name:'All',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
  await expect(page.locator('.detected-types')).toHaveCount(0);await page.getByRole('button',{name:'Copy code',exact:true}).click();
  expect(await page.evaluate(()=>(window as any).copied)).toBe('937449');await expect(page.locator('.conversation-title')).toHaveCount(0);
  await page.getByRole('button',{name:'Transactions',exact:true}).click();await expect(page.getByText('Total: 12,50 €',{exact:true})).toBeVisible();
@@ -62,14 +62,14 @@ test('attention ages out after 30 days without hiding ordinary mail or its code'
  await expect(page.locator('.message-row')).toHaveCount(0);
  await page.getByRole('navigation',{name:'Mailboxes',exact:true}).getByRole('button',{name:/Unified inbox/}).click();
  await expect(page.locator('.attention-strip')).toHaveCount(0);
- await page.getByRole('tab',{name:'Automated',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
+ await page.getByRole('tab',{name:'All',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
  await expect(page.getByRole('button',{name:'Copy code',exact:true})).toBeVisible();
 });
 
 for(const [width,dark,reduced] of [[390,true,true],[1480,true,false],[1480,false,true]] as const)test(`shared copy button keyboard and motion ${width} ${dark} ${reduced}`,async({page},info)=>{
  await page.setViewportSize({width,height:980});await page.emulateMedia({reducedMotion:reduced?'reduce':'no-preference'});
  if(dark)await page.addInitScript(()=>localStorage.setItem('dakia-theme','dark'));
- await fixture(page);await page.getByRole('tab',{name:'Automated',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
+ await fixture(page);await page.getByRole('tab',{name:'All',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
  await page.evaluate(()=>document.fonts.ready);
  const button=page.getByRole('button',{name:'Copy code',exact:true});const before=await button.boundingBox();await button.focus();await page.keyboard.press('Enter');
  await expect(button).toHaveAttribute('data-copy-state','copied');await expect(button).toBeFocused();await expect(button).toHaveAttribute('title','Copied');

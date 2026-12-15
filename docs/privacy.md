@@ -7,7 +7,7 @@ Dakia runs on the server you choose and connects to your existing email provider
 | Activity | Where it happens |
 | --- | --- |
 | Sync, search, drafts, and sending | Your Dakia server and the connected email provider |
-| Personal/Automated classification and detected details | Local rules on your Dakia server |
+| Conversation detection and detected details | Local rules on your Dakia server |
 | On-device translation | Your browser, using downloaded language packs |
 | Server translation, including enabled fallback | The translation worker on your Dakia server |
 | Recent-mail cache | This browser's local storage, scoped to the signed-in user and accounts |

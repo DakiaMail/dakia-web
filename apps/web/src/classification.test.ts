@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Message } from "@dakia/api-types";
-import { classification, matchesClassification, needsAttention, optimisticClassification, safeDetailLink } from "./classification";
+import { classification, correctionTargets, matchesClassification, needsAttention, optimisticClassification, safeDetailLink } from "./classification";
 const message: Message = { id:"one",account_id:"a",provider_id:"one",thread_id:"one",folder_ids:["INBOX"],sender:{email:"alex@example.test",name:"Alex"},to:[],subject:"Hello",preview:"",received_at:"2026-11-12T10:00:00.000Z",unread:false,starred:false,category:"transactions",category_status:"ready",revision:1 };
 it("keeps unknown and read mail in Personal without treating old categories as new evidence",()=>{
  expect(matchesClassification(message,{inbox_kind:"personal"})).toBe(true);
@@ -40,4 +40,22 @@ it("attention is limited to the last 30 days even for manual marks",()=>{
 it("Transactions includes receipts or invoices once, without including order-only mail",()=>{
  for(const types of [["receipt"],["invoice"],["receipt","invoice"]] as const)expect(matchesClassification({...message,classification:{...classification(message),types:[...types]}},{transactions:true})).toBe(true);
  expect(matchesClassification({...message,classification:{...classification(message),types:["order"]}},{transactions:true})).toBe(false);
+});
+
+it("requires conversation evidence and honors an explicit correction without hiding mail in All", () => {
+ const filter = { conversations: true };
+ expect(matchesClassification(message, filter)).toBe(false);
+ const included = optimisticClassification(message, {kind:"inbox_kind",value:"personal",sender:false});
+ expect(matchesClassification(included, filter)).toBe(true);
+ const excluded = optimisticClassification(included, {kind:"inbox_kind",value:"automated",sender:false});
+ expect(matchesClassification(excluded, filter)).toBe(false);
+ expect(matchesClassification(excluded, {})).toBe(true);
+});
+
+it("removes the known inbox exchange without changing receipts, Sent or other accounts", () => {
+  const reply = optimisticClassification({...message, id:"reply"}, {kind:"inbox_kind",value:"personal",sender:false});
+  const rows = [reply, reply, {...message,id:"receipt"}, {...reply,id:"sent",folder_ids:["Sent"]}, {...reply,account_id:"other"}];
+  expect(correctionTargets(message, rows, false)).toEqual([reply, message]);
+  const excluded = optimisticClassification(reply, {kind:"inbox_kind",value:"automated",sender:false});
+  expect(correctionTargets(message, [excluded], true)).toEqual([excluded, message]);
 });

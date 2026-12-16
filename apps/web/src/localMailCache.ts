@@ -1,5 +1,5 @@
 import { isClassification } from "./classification";
-import type { Account, Message, MessageContent, SearchPage } from "@dakia/api-types";
+import type { Account, Message, MessageContent, Operation, SearchPage } from "@dakia/api-types";
 import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
 
 const DB = "dakia-local-mail-v2";
@@ -39,6 +39,7 @@ export class LocalMailCache {
   private queued = new Map<string, { query: QueryKey; data: unknown }>();
   private timer?: ReturnType<typeof setTimeout>;
   private serial: Promise<unknown> = Promise.resolve();
+  private verified = new Map<string, { removed?: number; star?: [number, boolean]; read?: [number, boolean] }>();
   private settlements: Promise<unknown> = Promise.resolve();
   private generation = 0;
   private authorizedOwner = "";
@@ -80,6 +81,7 @@ export class LocalMailCache {
     return this.db;
   }
   private resetMemory() {
+    this.verified.clear();
     this.generation++; this.authorization++; this.authorizedOwner = "";
     this.unsubscribe?.(); this.unsubscribe = undefined;
     clearTimeout(this.timer); this.timer = undefined; this.pending.clear(); this.queued.clear();
@@ -232,14 +234,40 @@ export class LocalMailCache {
       if (generation === this.generation) this.epoch = epoch;
     } catch { /* A mail action must remain usable without browser storage. */ }
   }
+  // A refresh after acknowledgement can still return an older indexed
+  // page. Fence each field separately, leaving newer changes intact.
+  recordVerified(owner: string, operation: Pick<Operation, "account_id" | "target_id" | "revision" | "change">) {
+    const { account_id, target_id, revision, change } = operation;
+    if (owner !== this.authorizedOwner || !Number.isFinite(revision)) return;
+    const key = `${account_id}/${target_id}`;
+    const fields = this.verified.get(key) ?? {};
+    if (change.kind === "star" || change.kind === "read") {
+      if ((fields[change.kind]?.[0] ?? -1) < revision) fields[change.kind] = [revision, change.value];
+    } else if (["archive", "trash", "spam"].includes(change.kind)) {
+      fields.removed = Math.max(revision, fields.removed ?? -1);
+    } else return;
+    this.verified.set(key, fields);
+  }
+  projectVerified(page: SearchPage): SearchPage {
+    if (!this.verified.size) return page;
+    return { ...page, rows: page.rows.map(message => {
+      const fields = this.verified.get(`${message.account_id}/${message.id}`);
+      if (!fields) return message;
+      const row = { ...message };
+      if (fields.removed !== undefined && message.revision <= fields.removed)
+        row.folder_ids = message.folder_ids.filter(folder => folder.toUpperCase() !== "INBOX" && folder !== "\\Inbox");
+      if (fields.star && message.revision <= fields.star[0]) row.starred = fields.star[1];
+      if (fields.read && message.revision <= fields.read[0]) row.unread = !fields.read[1];
+      return row;
+    }) };
+  }
   archiveVerified(owner: string, account: string, id: string, revision: number): Promise<boolean> {
-    const project = (data: InfiniteData<SearchPage>): InfiniteData<SearchPage> => ({ ...data,
-      pages: data.pages.map(page => ({ ...page, rows: page.rows.map(message =>
-        message.account_id === account && message.id === id && message.revision <= revision ? { ...message,
-          folder_ids: message.folder_ids.filter(folder => folder.toUpperCase() !== "INBOX" && folder !== "\\Inbox") } : message) })),
+    const project = (data: InfiniteData<SearchPage>): InfiniteData<SearchPage> => ({
+      ...data, pages: data.pages.map(page => this.projectVerified(page)),
     });
     const work = async () => {
       if (owner !== this.authorizedOwner || !this.client || !Number.isFinite(revision)) return false;
+      this.recordVerified(owner, { account_id: account, target_id: id, revision, change: { kind: "archive" } });
       let blocked = false;
       const scope = { queryKey: ["mail"] as QueryKey, predicate: (query: { queryKey: QueryKey }) => Array.isArray(query.queryKey[5]) && query.queryKey[5].includes(account) };
       const interrupted = new Set(this.client.getQueryCache().findAll(scope).filter(query => query.state.fetchStatus === "fetching").map(query => query.queryHash));

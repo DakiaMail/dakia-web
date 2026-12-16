@@ -5,7 +5,7 @@ import { accounts, content, page as mail } from "./fixtures";
 import type { Operation } from "@dakia/api-types";
 
 async function fixture(page: Page, options: { thread?: boolean; direct?: boolean; reject?: boolean } = {}) {
-  const rows = Array.from({ length: 35 }, (_, i) => ({ ...mail.rows[0], id: `return-${i}`, subject: `Return fixture ${i}`, unread: false, revision: 1 }));
+  const rows = Array.from({ length: 35 }, (_, i) => ({ ...mail.rows[0], id: `return-${i}`, thread_id: `thread-${options.thread && i === 34 ? 8 : i}`, subject: `Return fixture ${i}`, unread: false, revision: 1 }));
   const operations = new Map<string, Operation>();
   let reads = 0;
   await page.route("**/api/**", async route => {
@@ -66,8 +66,9 @@ for (const width of [1480, 390]) for (const action of ["Archive", "Move to trash
     await expect(page.locator(".app")).not.toHaveClass(/reading/);
     await expect(list(page)).toBeVisible();
     await expect(page.locator(".conversation-message")).toHaveCount(0);
-    await expect.poll(() => state.operations.size).toBe(1);
-    expect([...state.operations.values()][0]).toMatchObject({ account_id: accounts[0].id, target_id: "return-8", change: { kind: action === "Archive" ? "archive" : "trash" }, status: "pending" });
+    const expected = thread ? ["return-34", "return-8"] : ["return-8"];
+    await expect.poll(() => [...state.operations.values()].map(op => op.target_id).sort()).toEqual(expected);
+    expect([...state.operations.values()].find(op => op.target_id === "return-8")).toMatchObject({ account_id: accounts[0].id, target_id: "return-8", change: { kind: action === "Archive" ? "archive" : "trash" }, status: "pending" });
     expect(await page.evaluate(() => window.history.length)).toBe(history);
     expect(new URL(page.url()).searchParams.get("keep")).toBe("1");
     expect(await list(page).evaluate(el => el.scrollTop)).toBe(scroll);

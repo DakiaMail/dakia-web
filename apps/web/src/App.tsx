@@ -1,3 +1,4 @@
+import { threadTargets, unchangedTargets, type ThreadAction } from "./threadActions";
 import { groupThreads, useThreadCounts } from "./useThreadCounts";
 import { AutomatedFilterRail } from "./AutomatedFilterRail";
 import { MatchingSelection } from "./MatchingSelection";
@@ -55,6 +56,7 @@ import {
 import type {
   Account,
   Change,
+  ConversationPage,
   Draft,
   Message,
   MessageContent,
@@ -141,8 +143,11 @@ const failureSummary = (failures: string[]) => failures.length > 1
   ? `${failures[0]} ${failures.length - 1} other messages also need checking.` : failures[0];
 
 const time = (t: string) => formatMailDate(t);
-const operations = new OperationQueue((operation, owner) => operation.change.kind === "archive"
-  ? localMailCache.archiveVerified(owner, operation.account_id, operation.target_id, operation.revision) : Promise.resolve(true));
+const operations = new OperationQueue((operation, owner) => {
+  if (operation.change.kind === "archive") return localMailCache.archiveVerified(owner, operation.account_id, operation.target_id, operation.revision);
+  localMailCache.recordVerified(owner, operation);
+  return Promise.resolve(true);
+});
 export function App() {
   const client = useQueryClient();
   const [pendingCompose] = useState(composeLink);
@@ -206,7 +211,9 @@ export function App() {
   const [matching, setMatching] = useState<{ scope: string; rows: Message[]; summaries?: Map<string, import("./api").ThreadSummary> }>();
   const [selectionReset, setSelectionReset] = useState(0);
   const [matchingBusy, setMatchingBusy] = useState(false);
-  const [overrides, setOverrides] = useState<Record<string, Message>>({});
+  const [committedOverrides, setOverrides] = useState<Record<string, Message>>({});
+  const [resolving, setResolving] = useState<Record<string, Message>>({});
+  const overrides = useMemo(() => ({ ...committedOverrides, ...resolving }), [committedOverrides, resolving]);
   const [removed, setRemoved] = useState<Record<string, symbol>>({});
   const [restoredRows, setRestoredRows] = useState<Record<string, { message: Message; scope: string; token: symbol }>>({});
   const { colorScheme, setColorScheme } = useDakiaColorScheme();
@@ -276,6 +283,8 @@ export function App() {
   const replyIntent = useRef(0);
   useEffect(() => { replyIntent.current++; }, [account, nav, q, selected, workspace, compose]);
   const mutationTokens = useRef(new Map<string, symbol>());
+  const actionIntents = useRef(new Map<string, number>());
+  const actionSequence = useRef(0);
   const settledTokens = useRef(new Map<string, symbol>());
   const ready = (accounts.data || []).filter(
     (a) => account === "all" || a.id === account,
@@ -640,8 +649,9 @@ export function App() {
         : key === "s" && !e.shiftKey ? { kind: "star", value: targets.some(message => !message.starred) }
         : key === "!" ? { kind: "spam" } : undefined;
       if (change) return consume(() => {
-        void act(!checked.size && target && change.kind === "read" && change.value ? readTargets(target) : targets, change);
-        if (["archive", "trash", "spam"].includes(change.kind) && active && targets.some(message => identity(message) === identity(active))) closeReader();
+        if (!checked.size) void actOnThread(targets[0], change);
+        else void act(targets, change);
+        if (["archive", "trash", "spam"].includes(change.kind) && active && targets.some(message => rowId(message) === selectedRow)) closeReader();
       });
       if (key === "m" && !e.shiftKey) return consume(() => setMove([...targets]));
       if (key === "b" && !e.shiftKey) return consume(() => setSnooze([...targets]));
@@ -656,6 +666,22 @@ export function App() {
       else delete next[id];
       return next;
     });
+  }
+  function focusAfterRemoval(messages: Message[]) {
+    if (document.activeElement instanceof Element) {
+      const focused = document.activeElement.closest<HTMLElement>("[data-message-id]")?.dataset.messageId;
+      const removedIds = new Set(messages.map(identity));
+      if (focused && removedIds.has(focused)) {
+        const index = selectionOrder.indexOf(focused);
+        const next = selectionOrder.slice(index + 1).find(id => !removedIds.has(id))
+          || selectionOrder.slice(0, index).reverse().find(id => !removedIds.has(id));
+        requestAnimationFrame(() => {
+          if (document.activeElement !== document.body) return;
+          const row = Array.from(document.querySelectorAll<HTMLElement>("[data-message-id]")).find(el => el.dataset.messageId === next);
+          (row?.querySelector<HTMLButtonElement>(".message-open") || listRef.current)?.focus();
+        });
+      }
+    }
   }
   async function act(input: Message[], change: Change, destinations?: Record<string, string>, background = false) {
     const messages = [...new Map(input.map(message => [identity(message), message])).values()];
@@ -674,20 +700,7 @@ export function App() {
       requestAnimationFrame(() => { if (document.activeElement === document.body) listRef.current?.focus(); });
     }
 
-    if (removing && document.activeElement instanceof Element) {
-      const focused = document.activeElement.closest<HTMLElement>("[data-message-id]")?.dataset.messageId;
-      const removedIds = new Set(messages.map(identity));
-      if (focused && removedIds.has(focused)) {
-        const index = selectionOrder.indexOf(focused);
-        const next = selectionOrder.slice(index + 1).find(id => !removedIds.has(id))
-          || selectionOrder.slice(0, index).reverse().find(id => !removedIds.has(id));
-        requestAnimationFrame(() => {
-          if (document.activeElement !== document.body) return;
-          const row = Array.from(document.querySelectorAll<HTMLElement>("[data-message-id]")).find(el => el.dataset.messageId === next);
-          (row?.querySelector<HTMLButtonElement>(".message-open") || listRef.current)?.focus();
-        });
-      }
-    }
+    if (removing) focusAfterRemoval(messages);
     const selectedTargets = new Set(messages.filter(m => checked.has(identity(m))).map(identity));
     if (removing) setSelection(old => ({ ...old, checked: new Set([...old.checked].filter(id => !selectedTargets.has(id))) }));
     setPendingTargets(old => {
@@ -698,6 +711,7 @@ export function App() {
     const prepared = messages.map(m => {
       const token = Symbol();
       mutationTokens.current.set(identity(m), token);
+      if (!background) actionIntents.current.set(identity(m), ++actionSequence.current);
       const senderTargets = change.kind === "inbox_kind" && change.sender
         ? mailRows(client.getQueriesData<InfiniteData<SearchPage>>({ queryKey: ["mail"] }).flatMap(([, data]) => data?.pages || []), overrides)
           .filter(row => row.account_id === m.account_id && row.sender.email.trim().toLowerCase() === m.sender.email.trim().toLowerCase() && identity(row) !== identity(m) && classification(row).source !== "message") : [];
@@ -811,11 +825,73 @@ export function App() {
       if (document.activeElement === document.body || document.activeElement?.closest(".reader")) listRef.current?.focus();
     });
   }
-  function removeFromReader(kind: "archive" | "trash" | "spam") {
-    // Snapshot the existing toolbar targets before closing. Checkbox/bulk
-    // actions keep their existing behavior, including a different open preview.
-    void act(bulk, { kind });
-    if (active && !checked.size) closeReader();
+  async function actOnThread(message: Message, change: ThreadAction) {
+    const id = identity(message);
+    const head = rowId(message);
+    const loaded = readTargets(message);
+    const summary = summaries.get(head);
+    const count = typeof summary === "number" ? summary : summary?.count;
+    const cached = active && selectedRow === head
+      ? client.getQueryData<ConversationPage>(["conversation-snapshot", active.account_id, active.id])
+        ?? client.getQueryData<InfiniteData<ConversationPage>>(["conversation", active.account_id, active.id])?.pages.at(-1)
+      : undefined;
+    const available = (rows: Message[]) => threadTargets(message, [...rows, ...loaded], change)
+      .filter(row => !removed[identity(row)] && !cleanupRows[identity(row)]);
+    const matchesList = (page: ConversationPage) => {
+      const ids = new Set(page.rows.filter(row => row.account_id === message.account_id).map(identity));
+      return (!count || ids.size === count) && loaded.every(row => ids.has(identity(row)));
+    };
+    if (cached && matchesList(cached) && (cached.complete || cached.rows.length > 1)) {
+      return act(available(cached.rows), change);
+    }
+    if (count === loaded.length && !cached) return act(available(loaded), change);
+
+    // Project the click before the lookup. A saved snapshot uses the same
+    // graph as the count without waiting for provider discovery.
+    const token = Symbol();
+    const ticket = localMailCache.ticket();
+    const before = actionSequence.current;
+    const preview = optimistic(message, change);
+    const known = available(loaded);
+    setPendingTargets(old => ({ ...old, [id]: (old[id] || 0) + 1 }));
+    if (change.kind === "star" || change.kind === "read") setResolving(old => ({ ...old, [id]: preview }));
+    else {
+      focusAfterRemoval(known);
+      setRemoved(old => ({ ...old, ...Object.fromEntries(known.map(row => [identity(row), token])) }));
+    }
+    try {
+      const page = await api.conversation(message, null, undefined, "snapshot");
+      if (ticket !== localMailCache.ticket()) return;
+      // Don't silently apply a destructive action to a partial thread or
+      // include a fresh reply that arrived while the lookup was pending.
+      if (!matchesList(page)) {
+        void client.invalidateQueries({ queryKey: ["thread-counts", message.account_id] });
+        setActionError("The conversation changed. Review it and try again.");
+        return;
+      }
+      const targets = unchangedTargets(available(page.rows), before, actionIntents.current);
+      return act(targets, change);
+    } catch {
+      if (ticket === localMailCache.ticket()) setActionError("Couldn’t load the conversation. Try again.");
+    } finally {
+      releasePending(id);
+      setResolving(old => {
+        if (old[id] !== preview) return old;
+        const next = { ...old };
+        delete next[id];
+        return next;
+      });
+      setRemoved(old => {
+        if (!known.some(row => old[identity(row)] === token)) return old;
+        return Object.fromEntries(Object.entries(old).filter(([, value]) => value !== token));
+      });
+    }
+  }
+  function readerAction(change: ThreadAction) {
+    if (checked.size) return void act(bulk, change);
+    if (!active) return;
+    void actOnThread(active, change);
+    if (["archive", "trash", "spam"].includes(change.kind)) closeReader();
   }
   function restoreToastFocus() {
     const target = workspace ? "#workspace-accounts"
@@ -928,14 +1004,14 @@ export function App() {
     sender={checked.size === 0 ? active || undefined : undefined}
     accounts={accounts.data || []}
     onCleanup={targets => { clearSelection(); if (active && targets.some(m => identity(m) === identity(active))) closeReader(); }}
-    pending={matchingBusy || bulk.some(message => !!cleanupRows[identity(message)])}
-    archive={() => removeFromReader("archive")}
-    unread={() => void act(bulk, { kind: "read", value: false })}
-    read={() => void act(!checked.size && active ? readTargets(active) : bulk, { kind: "read", value: true })}
+    pending={matchingBusy || bulk.some(message => !!cleanupRows[identity(message)] || !!pendingTargets[identity(message)])}
+    archive={() => readerAction({ kind: "archive" })}
+    unread={() => readerAction({ kind: "read", value: false })}
+    read={() => readerAction({ kind: "read", value: true })}
     starred={allStarred}
-    toggleStar={() => void act(bulk, { kind: "star", value: !allStarred })}
-    trash={() => removeFromReader("trash")}
-    spam={() => removeFromReader("spam")}
+    toggleStar={() => readerAction({ kind: "star", value: !allStarred })}
+    trash={() => readerAction({ kind: "trash" })}
+    spam={() => readerAction({ kind: "spam" })}
     restore={bulk.every(m => !!snoozedThreads[`${m.account_id}/${m.thread_id}`]) ? () => void restoreInbox([...bulk]) : undefined}
     snooze={() => setSnooze([...bulk])} move={() => setMove([...bulk])}
     messages={bulk}
@@ -1218,6 +1294,9 @@ export function App() {
                     </div>
                   );
                 }
+                const threadCount = threadCounts[identity(item.message)];
+                const subject = threadCount > 1 ? "conversation" : "message";
+                const starLabel = `${item.message.starred ? "Unstar" : "Star"} ${subject}`;
                 const preview = q && searchMatches.get(identity(item.message))?.excerpt || item.message.preview;
                 return (
                   <div
@@ -1284,7 +1363,7 @@ export function App() {
                               aria-label={unread.has(identity(item.message)) ? "Unread" : undefined}
                             />
                             <bdi className="sender-name">{item.message.sender.name || item.message.sender.email || "Unknown sender"}</bdi>
-                            {threadCounts[identity(item.message)] > 1 && <span className="thread-message-count" aria-label={`${threadCounts[identity(item.message)]} messages in thread`}>{threadCounts[identity(item.message)]}</span>}
+                            {threadCount > 1 && <span className="thread-message-count" aria-label={`${threadCount} messages in thread`}>{threadCount}</span>}
                           </span>
                           <time dateTime={listDate(item.message)} title={listDate(item.message)}>{time(listDate(item.message))}</time>
                           <span className="message-summary">
@@ -1304,9 +1383,9 @@ export function App() {
                         <div className="row-quick-actions" role="group" aria-label="Quick message actions">
                           {snoozedThreads[`${item.message.account_id}/${item.message.thread_id}`] && <IconButton label="Move back to Inbox" disabled={pendingTargets[identity(item.message)] > 0} onClick={() => void restoreInbox([item.message])}><FolderInput size={16} /></IconButton>}
                           {([
-                            ["archive", "Archive message", "Archive", Archive],
-                            ["trash", "Move message to trash", "Move to Trash", Trash2],
-                            ["spam", "Move message to spam", "Move to spam", ShieldAlert],
+                            ["archive", `Archive ${subject}`, "Archive", Archive],
+                            ["trash", `Move ${subject} to trash`, "Move to Trash", Trash2],
+                            ["spam", `Move ${subject} to spam`, "Move to spam", ShieldAlert],
                           ] as const).map(([kind, label, title, Icon]) => (
                             <button
                               key={kind}
@@ -1314,7 +1393,7 @@ export function App() {
                               title={title}
                               disabled={pendingTargets[identity(item.message)] > 0 || !!cleanupRows[identity(item.message)]}
                               onClick={() => {
-                                void act([item.message], { kind });
+                                void actOnThread(item.message, { kind });
                                 if (selectedRow === identity(item.message)) closeReader();
                               }}
                             >
@@ -1322,20 +1401,12 @@ export function App() {
                             </button>
                           ))}
                         </div>
-                        <button title={
-                            item.message.starred
-                              ? "Unstar message"
-                              : "Star message"
-                          }
+                        <button title={starLabel}
                           className={`star ${item.message.starred ? "starred" : ""}`}
                           disabled={pendingTargets[identity(item.message)] > 0 || !!cleanupRows[identity(item.message)]}
-                          aria-label={
-                            item.message.starred
-                              ? "Unstar message"
-                              : "Star message"
-                          }
+                          aria-label={starLabel}
                           onClick={() =>
-                            void act([item.message], {
+                            void actOnThread(item.message, {
                               kind: "star",
                               value: !item.message.starred,
                             })

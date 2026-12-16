@@ -161,3 +161,12 @@ it("counts total saved messages beyond one page, independent of read state", asy
   expect((await call("/accounts/work/mailbox-counts")).data).toEqual({ starred: 70, attention: 70 });
   expect((await call("/accounts/personal/mailbox-counts")).data).toEqual({ starred: 0, attention: 0 });
 });
+
+it("shows messages marked as spam in the Junk query used by the Spam view", async () => {
+  const { call } = fixture();
+  for (const id of ["letter-0", "letter-12"]) {
+    const op: Operation = { id, account_id: "work", target_id: id, expected_revision: 1, change: { kind: "spam" }, status: "pending", revision: 0 };
+    expect((await call("/accounts/work/operations", "POST", op)).data.status).toBe("applied");
+  }
+  expect((await call("/search?accounts=work&q=folder:Junk")).data.rows.map((row: MessageContent["message"]) => row.id)).toEqual(["letter-0", "letter-12"]);
+});

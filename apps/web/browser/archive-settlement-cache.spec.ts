@@ -43,6 +43,7 @@ for (const recovery of ["503", "held then 503"] as const) {
       if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: ": ready\n\n" });
       if (path.endsWith("/operations")) { writes++; operation = { ...route.request().postDataJSON(), status: "pending", revision: 2 }; return route.fulfill({ json: operation }); }
       if (path.includes("/operations/")) return route.fulfill({ json: { ...operation!, status: applied ? "applied" : "pending", revision: applied ? 3 : 2 } });
+      if (path.endsWith("/conversation")) return route.fulfill({ json: { rows: [rows[0]], complete: true, continuation: null } });
       if (path === "/api/search") {
         if (url.searchParams.has("attention")) return route.fulfill({ json: { ...mail, rows: [], continuation: null } });
         if (offline) {

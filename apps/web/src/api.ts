@@ -1,3 +1,4 @@
+import { localMailCache } from "./localMailCache";
 import { optimisticClassification, type MailFilter } from "./classification";
 import type { IndexingStatus } from "@dakia/api-types";
 import { localTransport } from "./localTransport";
@@ -147,7 +148,7 @@ export const api = {
     request<SearchPage>(
       `/search?${new URLSearchParams({ q, accounts: ids.join(","), ...(continuation ? { continuation } : {}), ...(category ? { category } : {}), ...(excludeTrash ? { exclude_trash: "true" } : {}), ...(refresh ? { refresh: "true" } : {}), ...(cacheFirst ? { cache_first: "true" } : {}), ...(classification.conversations ? { conversations: "true" } : {}), ...(classification.inbox_kind ? { inbox_kind: classification.inbox_kind } : {}), ...(classification.email_type ? { email_type: classification.email_type } : {}), ...(classification.transactions ? { transactions: "true" } : {}), ...(classification.attention ? { attention: "true" } : {}) })}`,
       { signal },
-    ),
+    ).then(page => localMailCache.projectVerified(page)),
   content: (m: Message) =>
     request<MessageContent>(
       `${accountPath(m.account_id)}/messages/${key(m.id)}`,

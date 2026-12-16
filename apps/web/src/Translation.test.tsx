@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Translation } from "./Translation";
 import { messages, content } from "../browser/fixtures";
+import { ApiFailure, api } from "./api";
 import { extraApi } from "./extra-api";
 import type { ModelJob } from "@dakia/api-types";
 import { deviceTranslator, DeviceTranslationError } from "./deviceTranslation";
@@ -166,5 +167,43 @@ for (const detectedLanguage of [null, "xx", "sr-Latn"]) it(`manual source select
   await screen.findByRole("button", { name: "Show original" });
   expect(local).toHaveBeenCalledWith(expect.any(String), "de", expect.any(String), true, expect.any(AbortSignal), expect.any(Function));
   expect(host).not.toHaveBeenCalled();
+  client.clear();
+});
+
+it("omits a missing remote image without interrupting the message", async () => {
+  const logo = "https://assets.example.org/logo.png";
+  const thumbnail = "https://assets.example.org/thumbnail.jpg";
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAgCAIAAAAKUWg7AAAAQklEQVR4nO3PAQkAIBDAQCMawKxmM4awP1iA3Tr7jmp9PwAGBgYGBgYeE3A94HrA9YDrAdcDrgdcD7gecD3gesD1HgWJJNNntUVKAAAAAElFTkSuQmCC";
+  const message = messages[0];
+  const client = new QueryClient();
+  vi.spyOn(api, "loadImage")
+    .mockRejectedValueOnce(new ApiFailure(502, "remote_image_unavailable", "Image not found"))
+    .mockResolvedValueOnce(png);
+
+  render(
+    <QueryClientProvider client={client}>
+      <Translation message={message} dark={false} text=""
+        html={`<p>New listing message</p><img src="${thumbnail}" alt="Listing thumbnail"><img src="${logo}" alt="Logo">`}
+      />
+    </QueryClientProvider>,
+  );
+  const frame = screen.getByTitle("Message body");
+  const postMessage = vi.fn();
+  Object.defineProperty(frame, "contentWindow", { value: { postMessage } });
+  fireEvent.load(frame);
+
+  await waitFor(() => {
+    expect(client.isFetching({ queryKey: ["remote-images"] })).toBe(0);
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "dakia-mail-update", source: expect.stringContaining(png) }),
+      "*",
+    );
+  });
+  const readerHtml = postMessage.mock.calls.at(-1)?.[0].source;
+  const body = new DOMParser().parseFromString(readerHtml, "text/html").body;
+  expect(body.textContent).toContain("New listing message");
+  expect([...body.querySelectorAll("img")].map(image => image.alt)).toEqual(["Logo"]);
+  expect(screen.queryByText(/images? unavailable/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry loading images" })).toBeNull();
   client.clear();
 });

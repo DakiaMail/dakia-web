@@ -265,7 +265,7 @@ export function App() {
   const [pendingTargets, setPendingTargets] = useState<Record<string, number>>({});
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [toast, setToast] = useState<{ id: string; message: string } | null>(null);
-  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(null), 7000); return () => clearTimeout(timer); }, [toast]);
+  const [dismissedSubmission, setDismissedSubmission] = useState<string>();
   const [snooze, setSnooze] = useState<Message[] | null>(null);
   const [move, setMove] = useState<Message[] | null>(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
@@ -574,14 +574,20 @@ export function App() {
     queryKey: ["submission", submission?.account_id, submission?.id],
     queryFn: () => api.submission(submission!),
     enabled: !!submission,
-    refetchInterval: (query) =>
-      ["scheduled", "claimed", "submitting"].includes(
-        query.state.data?.state || submission?.state || "",
-      )
-        ? 3000
-        : false,
+    refetchInterval: (query) => {
+      const current = query.state.data || submission;
+      if (!current) return false;
+      const sending = ["scheduled", "claimed", "submitting"].includes(current.state);
+      const filing = current.state === "accepted" && current.filing_status === "pending";
+      return sending || filing ? 3000 : false;
+    },
   });
   const latestSubmission = submitState.data || submission;
+  const sendMessage = latestSubmission ? submissionLabel(latestSubmission) : undefined;
+  const sendNoticeKey = latestSubmission && JSON.stringify([latestSubmission.account_id, latestSubmission.id, sendMessage]);
+  const sendNotice = sendNoticeKey === dismissedSubmission ? null : latestSubmission;
+  const sendError = sendNotice?.state === "failed" || sendNotice?.state === "delivery_unknown" || sendNotice?.filing_status === "failed";
+  const sendComplete = !sendError && (sendNotice?.state === "accepted" || sendNotice?.state === "cancelled");
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -899,11 +905,16 @@ export function App() {
     document.querySelector<HTMLElement>(target)?.focus();
   }
 
+  function trackSubmission(next: Submission) {
+    setDismissedSubmission(undefined);
+    setSubmission(next);
+  }
+
   async function cancelSend(current: Submission, button: HTMLButtonElement, edit: boolean) {
     try {
       const cancelled = await api.cancelSubmission(current);
       if (document.activeElement === button) {
-        button.parentElement?.querySelector<HTMLElement>("[aria-label='Dismiss send status']")?.focus();
+        button.closest(".dakia-toast")?.querySelector<HTMLElement>(".dakia-toast-dismiss")?.focus();
       }
       client.setQueryData(["submission", cancelled.account_id, cancelled.id], cancelled);
       setSubmission(previous => previous?.id === cancelled.id ? cancelled : previous);
@@ -1246,7 +1257,7 @@ export function App() {
             onOpen={(draft) => setCompose({ draft })}
           />
         ) : nav === "Scheduled" ? (
-          <ScheduledList accounts={ready} onSelect={(s) => setSubmission(s)} />
+          <ScheduledList accounts={ready} onSelect={trackSubmission} />
         ) : mail.isPending ? (
           <Empty title="Loading mail…" />
         ) : !rows.length && !mail.error && !supplements.hasError && !hasNext && !supplements.isFetching && !paginationStalled ? (
@@ -1481,53 +1492,45 @@ export function App() {
           accounts={accounts.data || []}
           onClose={() => setCompose(null)}
           onSubmitted={(s) => {
-            setSubmission(s);
+            trackSubmission(s);
             void client.invalidateQueries({ queryKey: ["mail"] });
           }}
         />
       )}
       <MobileInstallPrompt enabled={!!accounts.data?.some(a => a.state === "ready") && !mail.isPending && !compose && !setup && !workspace && !sidebar} />
       <div className="dakia-toast-stack">
-        <Toast announcementKey={toast?.id}>{toast?.message}</Toast>
-        <Toast error>{mailError ? (mailError instanceof Error ? mailError.message : String(mailError)) : undefined}</Toast>
-        <Toast error actions={actionError && (
-          <button type="button" onClick={event => {
-            if (document.activeElement === event.currentTarget) restoreToastFocus();
-            setActionError(undefined);
-          }}>Dismiss mail action error</button>
-        )}>{actionError}</Toast>
-        <Toast error>{!mailError && !listReadFailed && !supplements.hasError && searchIncomplete ? "Some accounts couldn’t be searched completely. Try searching again." : undefined}</Toast>
+        <Toast tone="success" announcementKey={toast?.id} autoClose>{toast?.message}</Toast>
+        <Toast tone="error">{mailError ? (mailError instanceof Error ? mailError.message : String(mailError)) : undefined}</Toast>
+        <Toast tone="error" onFocusLost={restoreToastFocus} dismiss={actionError ? {
+          label: "Dismiss mail action error",
+          onClick: () => setActionError(undefined),
+        } : undefined}>{actionError}</Toast>
+        <Toast tone="error">{!mailError && !listReadFailed && !supplements.hasError && searchIncomplete ? "Some accounts couldn’t be searched completely. Try searching again." : undefined}</Toast>
         {ready.filter(a => a.state === "reconnect" && (q || nav !== "INBOX")).map(a => (
-          <Toast key={a.id} error actions={
-            <button type="button" onClick={() => {
+          <Toast key={a.id} tone="error" onFocusLost={restoreToastFocus} actions={
+            <Button variant="tertiary" onClick={() => {
               setReconnect(a);
               setSetup(true);
-            }}>Reconnect</button>
+            }}>Reconnect</Button>
           }>{`Reconnect ${a.display_name || a.email} to update mail.`}</Toast>
         ))}
-        <Toast error actions={online && connectionMessage && (
-          <button type="button" aria-disabled={session.isFetching || undefined} onClick={event => {
-            if (session.isFetching) return;
-            const button = event.currentTarget;
-            void session.refetch().then(result => {
-              if (result.isSuccess && document.activeElement === document.body && !button.isConnected) restoreToastFocus();
-            });
-          }}>{session.isFetching ? "Retrying…" : "Retry connection"}</button>
+        <Toast tone="error" onFocusLost={restoreToastFocus} actions={online && connectionMessage && (
+          <Button variant="tertiary" aria-disabled={session.isFetching || undefined}
+            onClick={() => void session.refetch()}>
+            {session.isFetching ? "Retrying…" : "Retry connection"}
+          </Button>
         )}>{connectionMessage}</Toast>
-        <Toast error={latestSubmission?.state === "failed" || latestSubmission?.state === "delivery_unknown" || latestSubmission?.filing_status === "failed"}
-          actions={latestSubmission && <>
-            {["scheduled", "claimed"].includes(latestSubmission.state) && (
-              <button type="button" onClick={event => void cancelSend(latestSubmission, event.currentTarget, false)}>Cancel send</button>
-            )}
-            {latestSubmission.state === "scheduled" && (
-              <button type="button" onClick={event => void cancelSend(latestSubmission, event.currentTarget, true)}>Edit scheduled</button>
-            )}
-            <button type="button" aria-label="Dismiss send status" onClick={event => {
-              if (document.activeElement === event.currentTarget) restoreToastFocus();
-              setSubmission(null);
-            }}><X size={14} aria-hidden="true" /></button>
-          </>}>
-          {latestSubmission ? submissionLabel(latestSubmission) : undefined}
+        <Toast tone={sendError ? "error" : sendComplete ? "success" : "info"} announcementKey={sendNoticeKey || undefined} autoClose={sendComplete}
+          onFocusLost={restoreToastFocus}
+          dismiss={sendNotice && sendNoticeKey ? { label: "Dismiss send status", onClick: () => setDismissedSubmission(sendNoticeKey) } : undefined}
+          actions={sendNotice && ["scheduled", "claimed"].includes(sendNotice.state) ? (
+            <>
+              <Button variant="tertiary" onClick={event => void cancelSend(sendNotice, event.currentTarget, false)}>Cancel send</Button>
+              {sendNotice.state === "scheduled" &&
+                <Button variant="tertiary" onClick={event => void cancelSend(sendNotice, event.currentTarget, true)}>Edit scheduled</Button>}
+            </>
+          ) : undefined}>
+          {sendNotice ? sendMessage : undefined}
         </Toast>
       </div>
       {snooze && <DateTimeDialog title="Snooze until" confirmLabel="Snooze"

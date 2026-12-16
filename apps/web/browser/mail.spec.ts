@@ -185,6 +185,52 @@ test("send later review captures and keyboard, dismissal, preset and custom flow
   await expect(page.getByRole("dialog", { name: "Send later", exact: true })).toHaveCount(0);
   await expect(trigger).toBeFocused();
 });
+test("reply send feedback keeps tracking after dismissal and reports a later filing failure", async ({ page }, testInfo) => {
+  const state = await fixture(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Maya Chen.*A few thoughts/ }).click();
+  const reader = page.getByRole("region", { name: "Reading pane" });
+  await reader.getByRole("button", { name: "Reply", exact: true }).click();
+  const compose = page.getByRole("dialog", { name: "Reply" });
+  await compose.getByRole("textbox", { name: "Message", exact: true }).fill("A note for the test mailbox.");
+  await compose.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(compose).toHaveCount(0);
+
+  const toast = page.locator(".dakia-toast").filter({ has: page.getByRole("button", { name: "Dismiss send status" }) });
+  await expect(toast.getByRole("status")).toHaveText("Sending…");
+  const dismiss = toast.getByRole("button", { name: "Dismiss send status" });
+  await toast.getByRole("button", { name: "Cancel send" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(dismiss).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(toast).toHaveCount(0);
+  await expect(reader).toBeFocused();
+
+  state.submissions[0] = { ...state.submissions[0], state: "accepted" };
+  await expect(toast.getByRole("status")).toHaveText("Sent");
+  await expect(toast).toHaveAttribute("data-tone", "success");
+  await toast.screenshot({ path: testInfo.outputPath("sent-desktop-light.png"), animations: "disabled" });
+
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(toast).toHaveCSS("animation-name", "none");
+  await expect(dismiss).toHaveCSS("width", "44px");
+  await expect(dismiss).toHaveCSS("height", "44px");
+  await expect(toast).toBeInViewport({ ratio: 1 });
+  await toast.screenshot({ path: testInfo.outputPath("sent-narrow-dark.png") });
+
+  state.submissions[0] = { ...state.submissions[0], filing_status: "failed" };
+  await expect(toast.getByRole("alert")).toHaveText("Sent, but the copy could not be saved in Sent.");
+  await expect(toast).toHaveAttribute("data-tone", "error");
+  await expect(toast).toBeInViewport({ ratio: 1 });
+  await toast.screenshot({ path: testInfo.outputPath("filing-error-narrow-dark.png") });
+  await dismiss.focus();
+  await page.keyboard.press("Space");
+  await expect(toast).toHaveCount(0);
+  await expect(reader).toBeFocused();
+});
+
 test("scheduled view shows useful pending mail and hides history and inbox-only controls", async ({ page }) => {
   await fixture(page);
   const submission = (id: string, state: Submission["state"], account = "work"): Submission => ({ id, account_id: account, operation_id: id, draft_id: "d1", draft_revision: 1, state, due_at: "2027-01-01T08:00:00Z", timezone: "Europe/Tallinn", filing_status: "pending", revision: 1 });
@@ -736,7 +782,8 @@ test("reply-all preserves RFC threading and inert persisted quote", async ({
   const state = await fixture(page);
   await page.goto("/");
   await page.getByRole("button", { name: /Maya Chen.*A few thoughts/ }).click();
-  await page.getByRole("button", { name: "Reply all", exact: true }).click();
+  await page.getByRole("button", { name: "More message actions", exact: true }).click();
+  await page.getByRole("menu", { name: "Message actions", exact: true }).getByRole("menuitem", { name: "Reply all", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "Cc", exact: true }),
   ).toHaveValue("colleague@example.org");

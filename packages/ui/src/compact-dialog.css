@@ -1,0 +1,42 @@
+.dakia-compact-dialog-inner.dakia-compact-dialog-inner {
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.dakia-compact-dialog-overlay.dakia-compact-dialog-overlay { background: var(--ui-backdrop); }
+.dakia-compact-dialog.dakia-compact-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom)));
+  overflow: hidden;
+  border: 1px solid var(--ui-surface-border);
+  border-radius: var(--ui-panel-radius);
+  background: var(--ui-surface);
+  color: var(--color-text);
+  box-shadow: var(--ui-panel-shadow);
+}
+.dakia-compact-dialog-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+}
+.dakia-compact-dialog-header h2 {
+  margin: 0;
+  color: inherit;
+  font-size: var(--ui-font-body);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dakia-compact-dialog-header .dakia-button.dakia-button {
+  flex-shrink: 0;
+  min-height: var(--ui-action-target);
+}
+.dakia-compact-dialog-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--ui-surface-border);
+}

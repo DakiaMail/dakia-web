@@ -1,11 +1,13 @@
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { Account, Draft, Message } from "@dakia/api-types";
+import { Button, Toast } from "@dakia/ui";
 import { MailMinus } from "@dakia/ui/icons";
 import { api, accountPath, ApiFailure, key, request } from "./api";
 import { SenderCleanup } from "./SenderCleanup";
 
-import { Modal } from "./ui";
+import { CompactDialog, Modal, ToastStack } from "./ui";
 
 export type UnsubscribeAction =
   | { kind: "web" | "one_click"; url: string }
@@ -37,6 +39,8 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
   const info = useQuery({ queryKey: ["unsubscribe", message.account_id, message.id], queryFn: ({ signal }) => request<Info | null>(path, { signal }), staleTime: 0, retry: false, enabled: !lazy });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string>();
+  const toastStack = useContext(ToastStack);
 
   const [attempted, setAttempted] = useState(false);
   const [done, setDone] = useState(false);
@@ -45,13 +49,14 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
   const fallbackTrigger = useRef<HTMLButtonElement>(null);
   const sending = useRef(false);
   const action = validAction(info.data) ? info.data : null;
-  const cached = useQuery({ queryKey: ["sender-mail", message.account_id, message.id], queryFn: ({ signal }) => api.senderMail(message, signal), enabled: busy || open, retry: false, staleTime: 0, refetchOnWindowFocus: false });
   const status = info.data?.attempt_status;
   const success = done || status === "request_accepted";
+  const cached = useQuery({ queryKey: ["sender-mail", message.account_id, message.id], queryFn: ({ signal }) => api.senderMail(message, signal), enabled: !!account && open && success, retry: false, staleTime: 0, refetchOnWindowFocus: false });
   const failure = busy ? "" : error || (status && status !== "request_accepted" ? outcomeError(status) : "");
   if (!action && !lazy) return null;
   const fallback = !success && action?.kind === "one_click" && !!failure ? action.url : null;
   const close = () => { if (busy) return false; setOpen(false); };
+  const showSuccess = () => { setDone(true); setNotice(crypto.randomUUID()); };
   const confirm = async () => {
     if (sending.current) return;
     sending.current = true;
@@ -61,19 +66,20 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
       const action = validAction(current) ? current : null;
       const status = current?.attempt_status;
       if (!action) { setError("Unsubscribe isn’t available for this email."); return; }
-      if (done || status === "request_accepted" || attempted || (status && status !== "attempted")) { setOpen(true); return; }
+      if (done || status === "request_accepted") { showSuccess(); return; }
+      if (attempted || (status && status !== "attempted")) { setOpen(true); return; }
       // Web unsubscribe pages remain explicit links, opened only by a click.
       if (action.kind === "web") return;
       setAttempted(true);
       const expected = action.kind === "mailto" ? { kind: action.kind, to: action.to, subject: action.subject, body: action.body } : { kind: action.kind, url: action.url };
       const response = !status ? await request<{ queued: boolean } | undefined>(path, { method: "POST", body: JSON.stringify({ expected_action: expected }) }) : { queued: true };
-      if (!response?.queued) { setDone(true); setOpen(true); return; }
+      if (!response?.queued) { showSuccess(); return; }
       let recovered = await info.refetch();
       for (let reads = 0; reads < 30 && recovered.data?.attempt_status === "attempted"; reads++) {
         await new Promise(resolve => setTimeout(resolve, 1000));
         recovered = await info.refetch();
       }
-      if (recovered.data?.attempt_status === "request_accepted") { setDone(true); setOpen(true); }
+      if (recovered.data?.attempt_status === "request_accepted") showSuccess();
       else setError(outcomeError(recovered.data?.attempt_status || "result_unknown"));
     } catch (error) {
       // Lost browser acknowledgements are reconciled by GET, never a second POST.
@@ -84,27 +90,32 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
         await new Promise(resolve => setTimeout(resolve, 1000));
         recovered = await info.refetch();
       }
-      if (recovered.data?.attempt_status === "request_accepted") { setDone(true); setOpen(true); }
+      if (recovered.data?.attempt_status === "request_accepted") showSuccess();
       else setError(outcomeError(recovered.data?.attempt_status || (error instanceof ApiFailure && error.code === "unsubscribe_request_rejected" ? "request_rejected" : "result_unknown")));
     } finally { sending.current = false; setBusy(false); }
   };
+  const toast = <Toast tone="success" announcementKey={notice} autoClose={!account}
+    actions={account && <Button variant="tertiary" onClick={() => { setNotice(undefined); setOpen(true); }}>Review sender mail</Button>}
+    dismiss={notice ? { label: "Dismiss unsubscribe notification", onClick: () => { trigger.current?.focus(); setNotice(undefined); } } : undefined}>
+    {notice ? "Unsubscribe request sent" : undefined}
+  </Toast>;
   return <div className="unsubscribe">
-    {action?.kind === "web" ? <a className={lazy ? undefined : "unsubscribe-trigger"} href={action.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{!lazy && <MailMinus size={15} aria-hidden="true" />}Unsubscribe <span className="unsubscribe-domain">{new URL(action.url).hostname}</span></a> : <button title="Unsubscribe" ref={trigger} className="unsubscribe-trigger" disabled={busy} onClick={() => void confirm()}><MailMinus size={15} aria-hidden="true" />Unsubscribe</button>}
+    {action?.kind === "web" ? <a className={lazy ? undefined : "unsubscribe-trigger"} href={action.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{!lazy && <MailMinus size={15} aria-hidden="true" />}Unsubscribe <span className="unsubscribe-domain">{new URL(action.url).hostname}</span></a> : <button title="Unsubscribe" ref={trigger} className="unsubscribe-trigger" aria-disabled={busy || undefined} onClick={() => void confirm()}><MailMinus size={15} aria-hidden="true" />Unsubscribe</button>}
+    {toastStack ? createPortal(toast, toastStack) : toast}
     {failure && !open && <><p role="alert" className="error">{failure}</p>{fallback && <button ref={fallbackTrigger} onClick={() => setOpen(true)}>Review unsubscribe page</button>}</>}
-    {open && <Modal title={success ? "Unsubscribe request sent" : "Unsubscribe request"} onClose={close} restoreFocus={() => fallbackTrigger.current || trigger.current}>
+    {open && (success ? account && <CompactDialog title="Review sender mail" closeLabel="Done" onClose={close} restoreFocus={() => trigger.current}>
+      <div className="unsubscribe-content unsubscribe-cleanup">
+        <SenderCleanup message={message} account={account} cached={cached.data} cacheFailed={cached.isError} onClose={rows => { close(); onCleanup?.(rows); }} />
+      </div>
+    </CompactDialog> : <Modal title="Unsubscribe request" onClose={close} restoreFocus={() => fallbackTrigger.current || trigger.current}>
       <div className="unsubscribe-content">
-      {success ? <>
-        {account && <SenderCleanup message={message} account={account} cached={cached.data} cacheFailed={cached.isError} onClose={rows => { close(); onCleanup?.(rows); }} />}
-        <div className="form-actions"><button title="Done" onClick={close}>Done</button></div>
-      </> : <>
         <p role="alert">{failure}</p>
         {fallback && <p>The request may already have been processed. You can open the sender-provided unsubscribe page to check or finish unsubscribing. Opening it may change your subscription. Dakia cannot verify the result.</p>}
         <div className="form-actions">
           {fallback && <a className="button" href={fallback} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open unsubscribe page <span>{new URL(fallback).hostname}</span></a>}
           <button title="Close" onClick={close}>Close</button>
         </div>
-      </>}
       </div>
-    </Modal>}
+    </Modal>)}
   </div>;
 }

@@ -50,7 +50,7 @@ for(const width of [390,1480])test(`attention page and row shortcuts ${width}`,a
  await page.getByRole('button',{name:'Transactions',exact:true}).click();await expect(page.getByText('Total: 12,50 €',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Newsletters',exact:true}).click();await expect(page.getByRole('button',{name:'Unsubscribe',exact:true})).toBeVisible();expect(state.unsubscribeReads()).toBe(0);
  await page.screenshot({path:info.outputPath(`newsletter-row-${width}.png`),animations:'disabled'});
- await page.getByRole('button',{name:'Unsubscribe',exact:true}).click();await expect(page.getByRole('heading',{name:'Unsubscribe request sent',exact:true})).toBeVisible();expect(state.unsubscribePosts()).toBe(1);
+ await page.getByRole('button',{name:'Unsubscribe',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Unsubscribe request sent'})).toBeVisible();expect(state.unsubscribePosts()).toBe(1);
 });
 
 test('attention ages out after 30 days without hiding ordinary mail or its code',async({page})=>{

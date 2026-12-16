@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { accounts, content, page as mail } from "./fixtures";
 
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAgCAIAAAAKUWg7AAAAQklEQVR4nO3PAQkAIBDAQCMawKxmM4awP1iA3Tr7jmp9PwAGBgYGBgYeE3A94HrA9YDrAdcDrgdcD7gecD3gesD1HgWJJNNntUVKAAAAAElFTkSuQmCC";
-for (const width of [390, 1480]) test(`image failures stay quiet and can be retried ${width}`, async ({ page }) => {
+for (const width of [390, 1480]) test(`reload message refetches the body and its images ${width}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 980 });
   let recover = false;
   const calls: string[] = [];
@@ -20,7 +20,10 @@ for (const width of [390, 1480]) test(`image failures stay quiet and can be retr
     if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: ": connected\n\n" });
     if (path === "/api/search" || path.endsWith("/messages")) return respond(mail);
     if (path.endsWith("/conversation")) return respond({ rows: [content.message], continuation: null, complete: true });
-    if (path.endsWith("/messages/m0")) return respond({ ...content, detected_language: "en", html });
+    if (path.endsWith("/messages/m0")) {
+      calls.push("body");
+      return respond({ ...content, detected_language: "en", html: recover ? html.replace("Image response regression", "Reloaded message") : html });
+    }
     if (path.endsWith("/image")) {
       expect(route.request().headers()["x-csrf-token"]).toBe("fixture");
       const source = new URL(route.request().postDataJSON().url);
@@ -35,17 +38,20 @@ for (const width of [390, 1480]) test(`image failures stay quiet and can be retr
   await page.goto("/");
   await page.getByRole("button", { name: /Maya Chen.*A few thoughts/ }).click();
   const frame = page.frameLocator('iframe[title="Message body"]');
-  await expect.poll(() => calls).toEqual(["/0", "/1", "/2", "/3"]);
+  await expect.poll(() => calls).toEqual(["body", "/0", "/1", "/2", "/3"]);
   await expect(page.locator(".image-status")).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(frame.locator("img")).toHaveCount(0);
   await expect(page.getByText("upstream private URL", { exact: false })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry loading images" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Reload message" })).toHaveCount(0);
   recover = true;
-  await page.getByRole("button", { name: "Retry loading images" }).focus();
-  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "More message actions" }).press("Enter");
+  await page.getByRole("menuitem", { name: "Reload message" }).press("Enter");
+  await expect(frame.getByRole("heading", { name: "Reloaded message" })).toBeVisible();
   await expect(page.locator(".image-status")).toHaveCount(0);
   await expect.poll(() => frame.locator("img").evaluateAll(nodes => nodes.length === 1 && (nodes[0] as HTMLImageElement).naturalWidth === 80)).toBe(true);
-  expect(calls).toEqual(["/0", "/1", "/2", "/3", "/0", "/1", "/2", "/3"]);
+  await expect.poll(() => calls).toEqual(["body", "/0", "/1", "/2", "/3", "body", "/0", "/1", "/2", "/3"]);
   await expect(page.getByRole("button", { name: "Retry loading images" })).toHaveCount(0);
   expect(external).toEqual([]);
   await page.screenshot({ path: `artifacts/image-errors-${width}.png`, fullPage: true });

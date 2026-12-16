@@ -62,8 +62,10 @@ for (const width of [390, 1480]) test(`opening mail remains readable during simu
   await expect(body).toContainText("Your saved message is readable");
   expect(operations).toHaveLength(1);
   await expect.poll(() => calls).toEqual({ conversation: 6, image: 2, content: 1 });
-  await page.getByRole("button", { name: "Retry loading images" }).click();
-  await expect.poll(() => calls.image).toBe(4);
+  await expect(page.getByRole("button", { name: "Retry loading images" })).toHaveCount(0);
+  await page.getByRole("button", { name: "More message actions" }).click();
+  await page.getByRole("menuitem", { name: "Reload message" }).click();
+  await expect.poll(() => calls).toEqual({ conversation: 6, image: 4, content: 2 });
   expect(operations).toHaveLength(1);
   expect(unexpected).toEqual([]);
 });

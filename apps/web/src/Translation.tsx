@@ -1,18 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Disclosure } from "@dakia/ui";
 import { Languages } from "@dakia/ui/icons";
 import type { Message, ModelJob } from "@dakia/api-types";
 import { MailReader, remoteImageSources, sanitizeMail } from "@dakia/mail-renderer";
 import { api } from "./api";
-import { imageError } from "./imageError";
 import { extraApi } from "./extra-api";
+import { messageImagesKey } from "./messageContent";
 import { ErrorNotice } from "./ui";
 import { deviceTranslator, DeviceTranslationError, formatBytes, type DownloadProgress } from "./deviceTranslation";
 import { useTranslationPolicy } from "./translationPolicy";
 import "./translation.css";
 import registry from "../../../workers/translation/models.json";
-type ImageResult = { loaded: Record<string, string>; failed: Record<string, string> };
 type Props = {
   message: Message;
   html: string;
@@ -22,6 +20,7 @@ type Props = {
   manualRequest?: number;
   alwaysLoadImages?: boolean;
   blockHiddenImages?: boolean;
+  reloadingMessage?: boolean;
 };
 const languages = registry.models.filter(model => model.target === "en");
 function sourceLanguage(value?: string | null) {
@@ -39,11 +38,14 @@ export function Translation(props: Props) {
   // Reset before paint, including same-ID body revisions and account switches.
   // A discarded child's async completion cannot update the new reader.
   const source = sourceLanguage(props.detectedLanguage);
+  const [manuallyLoadImages, setManuallyLoadImages] = useState(false);
   const [scope, setScope] = useState({ account: props.message.account_id, id: props.message.id, html: props.html, text: props.text, source, revision: 0 });
   if (scope.account !== props.message.account_id || scope.id !== props.message.id || scope.html !== props.html || scope.text !== props.text || scope.source !== source) {
+    if (scope.account !== props.message.account_id || scope.id !== props.message.id) setManuallyLoadImages(false);
     setScope({ account: props.message.account_id, id: props.message.id, html: props.html, text: props.text, source, revision: scope.revision + 1 });
   }
-  return <TranslationBody key={scope.revision} {...props} source={source} />;
+  return <TranslationBody key={scope.revision} {...props} source={source}
+    manuallyLoadImages={manuallyLoadImages} onLoadImages={() => setManuallyLoadImages(true)} />;
 }
 function TranslationBody({
   message,
@@ -54,7 +56,10 @@ function TranslationBody({
   manualRequest = 0,
   alwaysLoadImages = true,
   blockHiddenImages = false,
-}: Props & { source: string | null }) {
+  reloadingMessage = false,
+  manuallyLoadImages,
+  onLoadImages,
+}: Props & { source: string | null; manuallyLoadImages: boolean; onLoadImages: () => void }) {
   const policy = useTranslationPolicy();
   const owner = useId();
   const controller = useRef<AbortController | null>(null);
@@ -73,7 +78,6 @@ function TranslationBody({
   const [show, setShow] = useState(false);
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const [manuallyLoadImages, setManuallyLoadImages] = useState(false);
   const client = useQueryClient();
   const progress = useQuery({
     queryKey: ["translation-job", message.account_id, job?.id],
@@ -94,10 +98,10 @@ function TranslationBody({
   const imageHtml = show && result ? result.html : html;
   const imageSources = useMemo(() => remoteImageSources(imageHtml, blockHiddenImages), [imageHtml, blockHiddenImages]);
   const allowImages = alwaysLoadImages || manuallyLoadImages;
-  const imageKey = ["remote-images", message.account_id, message.id, imageSources];
+  const imageKey = [...messageImagesKey(message.account_id, message.id), imageSources];
   const imageQuery = useQuery({
     queryKey: imageKey,
-    enabled: allowImages && imageSources.length > 0,
+    enabled: allowImages && !reloadingMessage && imageSources.length > 0,
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -105,29 +109,26 @@ function TranslationBody({
       // image is requested, including React's development StrictMode probe.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       signal.throwIfAborted();
-      // One bounded server response at a time, with incremental display. There
-      // is no message-wide count cap; retry only sources that did not succeed.
-      const loaded = { ...client.getQueryData<ImageResult>(imageKey)?.loaded };
-      const failed: Record<string, string> = {};
+      // Load one bounded response at a time and display the images as they arrive.
+      const loaded: Record<string, string> = {};
       for (const url of imageSources) {
         signal.throwIfAborted();
-        if (loaded[url]) continue;
         try {
           loaded[url] = await api.loadImage(message, { url }, signal);
-        } catch (error) {
+          client.setQueryData(imageKey, { ...loaded });
+        } catch {
           signal.throwIfAborted();
-          failed[url] = imageError(error);
         }
-        client.setQueryData<ImageResult>(imageKey, { loaded: { ...loaded }, failed: { ...failed } });
       }
-      return { loaded, failed };
+      return loaded;
     },
   });
+  const imageAccount = message.account_id;
+  const imageMessage = message.id;
   useEffect(() => {
-    if (!allowImages) void client.cancelQueries({ queryKey: ["remote-images", message.account_id, message.id] });
-  }, [allowImages, client, message.account_id, message.id]);
-  const images = allowImages ? imageQuery.data?.loaded : undefined;
-  const failedImages = allowImages ? Object.keys(imageQuery.data?.failed || {}).length : 0;
+    if (!allowImages) void client.cancelQueries({ queryKey: messageImagesKey(imageAccount, imageMessage) });
+  }, [allowImages, client, imageAccount, imageMessage]);
+  const images = allowImages ? imageQuery.data : undefined;
   function cancel() {
     controller.current?.abort(); controller.current = null;
     setBusy(false); setDownload(null); setError(undefined);
@@ -166,10 +167,7 @@ function TranslationBody({
   return (
     <div className="translation">
       <div className="translation-tools">
-        {imageSources.length > 0 && (!images || imageQuery.error || (failedImages > 0 && Object.keys(images).length === 0)) && <button title={imageQuery.error || failedImages > 0 ? "Retry loading images" : "Load images"} disabled={imageQuery.isFetching} onClick={() => {
-          setManuallyLoadImages(true);
-          if (allowImages) void imageQuery.refetch();
-        }}>{imageQuery.isFetching ? "Loading images…" : imageQuery.error || failedImages > 0 ? "Retry loading images" : "Load images"}</button>}
+        {imageSources.length > 0 && !allowImages && <button title="Load images" disabled={reloadingMessage} onClick={onLoadImages}>Load images</button>}
         {controls && <><select ref={sourceSelect} title="Translate from"
           aria-label="Translate from"
           value={language}
@@ -203,10 +201,6 @@ function TranslationBody({
             : "Translate to English"}
         </button></>}
       </div>
-      {!!failedImages && !imageQuery.isFetching && <Disclosure label={failedImages === 1 ? "1 image unavailable" : `${failedImages} images unavailable`}>
-        <ul>{[...new Set(Object.values(imageQuery.data?.failed || {}))].map(reason => <li key={reason}>{reason}</li>)}</ul>
-        {!!images && Object.keys(images).length > 0 && <button onClick={() => void imageQuery.refetch()}>Retry loading images</button>}
-      </Disclosure>}
       {busy && download && <div className="translation-download">
         <div className={`translation-progress-ring ${download.stage !== "downloading" ? "is-indeterminate" : ""}`} role="progressbar" aria-label={download.stage === "downloading" ? `Downloading ${languages.find(m => m.source === language)?.sourceName}` : "Preparing translation"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={download.stage === "downloading" && download.total > 0 ? Math.min(100, Math.round(download.downloaded / download.total * 100)) : undefined}>
           <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" pathLength="100" /><circle className="translation-progress-value" cx="20" cy="20" r="16" pathLength="100" strokeDasharray="100" strokeDashoffset={download.stage === "downloading" && download.total ? 100 - download.downloaded / download.total * 100 : 70} /></svg>

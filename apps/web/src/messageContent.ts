@@ -3,6 +3,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "./api";
 
+export const messageImagesKey = (account: string, id: string) => ["remote-images", account, id] as const;
+
 // Foreground and speculative reads must share cancellation, timeout and keys.
 export function messageContent(account: string, id: string, client?: QueryClient, prefetch = false) {
   return queryOptions({

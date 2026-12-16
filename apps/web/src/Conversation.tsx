@@ -1,7 +1,7 @@
-import { messageContent } from "./messageContent";
+import { messageContent, messageImagesKey } from "./messageContent";
 import { useEffect, useId, useState, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, CornerUpRight, FileText, Languages, MoreHorizontal, Reply, ReplyAll } from "@dakia/ui/icons";
+import { ArrowLeft, ChevronDown, CornerUpRight, FileText, Languages, MoreHorizontal, RefreshCw, Reply, ReplyAll } from "@dakia/ui/icons";
 import { Button, InlineNotice, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton } from "@dakia/ui";
 import type { Account, Address, Draft, Message, MessageContent } from "@dakia/api-types";
 import { api } from "./api";
@@ -97,6 +97,21 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
     staleTime: 30000,
     retry: false,
   });
+  const [reloadingMessage, setReloadingMessage] = useState(false);
+  async function reloadMessage() {
+    setReloadingMessage(true);
+    try {
+      const refreshed = await content.refetch();
+      if (refreshed.isSuccess) {
+        const queryKey = messageImagesKey(message.account_id, message.id);
+        await client.cancelQueries({ queryKey });
+        // The reader resumes image loading against the refreshed body.
+        await client.invalidateQueries({ queryKey, refetchType: "none" });
+      }
+    } finally {
+      setReloadingMessage(false);
+    }
+  }
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -148,6 +163,7 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
           <DropdownMenuItem label="Reply all" icon={<ReplyAll />} onClick={() => void reply("all")} shortcutHint={message.id === props.selected.id ? <KeyHint keys="Shift+R" /> : undefined} />
           <DropdownMenuItem label="Translate…" icon={<Languages />} onClick={() => { setUserExpanded(true); setManualTranslation(value => value + 1); }} />
           <DropdownMenuItem label="Add to calendar" onClick={() => void reviewCalendar()} />
+          {expanded && <DropdownMenuItem label="Reload message" icon={<RefreshCw />} disabled={reloadingMessage || content.isFetching} onClick={() => void reloadMessage()} />}
           <DropdownMenuItem label="Forward" icon={<CornerUpRight />} onClick={() => void reply("forward")} shortcutHint={message.id === props.selected.id ? <KeyHint keys="F" /> : undefined} />
         </DropdownMenu>
       </div>
@@ -177,7 +193,7 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
       {expanded && content.data && <>
         <MailDetails message={message} reader />
         <CalendarSuggestion content={content.data} onReview={() => void reviewCalendar()} />
-        <Translation manualRequest={manualTranslation} message={message} html={content.data.html} text={content.data.text} detectedLanguage={content.data.detected_language} dark={props.dark} alwaysLoadImages={props.alwaysLoadImages} blockHiddenImages={props.blockHiddenImages} />
+        <Translation reloadingMessage={reloadingMessage} manualRequest={manualTranslation} message={message} html={content.data.html} text={content.data.text} detectedLanguage={content.data.detected_language} dark={props.dark} alwaysLoadImages={props.alwaysLoadImages} blockHiddenImages={props.blockHiddenImages} />
         <div className="attachments">{content.data.attachments.map(a => <a title={`Download ${a.filename}`} className="attachment" href={api.download(message.account_id, a.id)} key={a.id} download={a.filename}><FileText size={18} />{a.filename}<small>{Math.ceil(a.size_bytes / 1024)} KB</small></a>)}</div>
       </>}
     </div>

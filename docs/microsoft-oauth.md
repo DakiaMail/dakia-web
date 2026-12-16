@@ -6,6 +6,9 @@ If your installation predates Microsoft support, follow the [upgrade guide](upgr
 
 ## Operator setup
 
+If you self-host Dakia, create and configure your own Microsoft Entra app registration to enable Microsoft mailbox connections. Dakia's managed hosting provides the registration as part of the service.
+
+
 1. In Microsoft Entra ID → App registrations, register an application.
 2. Choose **Accounts in any organizational directory and personal Microsoft accounts** for both work/school and personal mailboxes (tenant `common`).
 3. Add a **Web**, not SPA, redirect URI: `https://your-dakia-address/api/accounts/microsoft/callback`. It must exactly match `DAKIA_ORIGIN` plus that path.

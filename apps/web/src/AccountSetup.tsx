@@ -228,7 +228,14 @@ export function AccountSetup({
         {provider === "gmail" && !appPassword && gmailFailed && <p role="alert">Couldn’t check Google sign-in. <Button variant="secondary" type="button" onClick={() => setStatusAttempt(value => value + 1)}>Try again</Button></p>}
         {provider === "gmail" && !appPassword && gmailEnabled === false && <p role="alert">Google sign-in isn’t set up on this Dakia instance.</p>}
         {provider === "microsoft" && microsoftFailed && <p role="alert">Couldn’t check Microsoft sign-in. <Button variant="secondary" type="button" onClick={() => setStatusAttempt(value => value + 1)}>Try again</Button></p>}
-        {provider === "microsoft" && microsoftEnabled === false && <p role="status">Microsoft sign-in isn’t enabled for this workspace.</p>}
+        {microsoftUnavailable && microsoftEnabled === false && (
+          <p role="status">
+            Microsoft accounts aren’t supported on this instance yet.{" "}
+            <a href="https://github.com/DakiaMail/dakia-web/blob/main/docs/microsoft-oauth.md#operator-setup" target="_blank" rel="noopener noreferrer">
+              Microsoft setup guide
+            </a>
+          </p>
+        )}
         {provider !== "microsoft" && (provider !== "gmail" || appPassword) && !checkingSignIn && <label>
           {provider === "gmail" ? "App password" : "Password"}
           <input

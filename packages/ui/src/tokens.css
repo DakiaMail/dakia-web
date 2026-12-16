@@ -72,6 +72,7 @@
   --ui-guide-backdrop: rgb(0 0 0 / 38%);
   --ui-danger-hover: color-mix(in srgb, var(--color-danger), var(--color-text) 12%);
   --ui-danger-pressed: color-mix(in srgb, var(--color-danger), #000 14%);
+  --ui-toast-success: #147247;
   --color-danger: #b42318;
   --color-on-danger: #fff;
   accent-color: var(--color-accent);
@@ -106,6 +107,7 @@
   --color-selected: color-mix(in srgb, var(--ui-accent-6) 15%, var(--color-surface));
   --ui-nav-selected-bg: lch(13.845% 1.3 272);
   --color-on-accent: #161620;
+  --ui-toast-success: #7bdca8;
   --color-danger: #ffb4ab;
   --color-on-danger: #3b0905;
   color-scheme: dark;

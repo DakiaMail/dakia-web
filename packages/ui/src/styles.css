@@ -3,7 +3,6 @@
 @import "@mantine/core/styles/Button.css";
 @import "@mantine/core/styles/ActionIcon.css";
 @import "@mantine/core/styles/Loader.css";
-@import "@mantine/core/styles/Notification.css";
 @import "@mantine/core/styles/Tooltip.css";
 @import "./brand.css";
 @import "./tokens.css";
@@ -70,41 +69,77 @@
 }
 
 .dakia-toast-stack {
-  position: fixed; z-index: 4; inset: auto 16px 16px auto;
-  width: min(436px, calc(100vw - 16px));
-  max-height: 50dvh; overflow-y: auto;
-  display: flex; flex-direction: column; gap: var(--space-8);
+  position: fixed;
+  z-index: 4;
+  inset: auto max(var(--space-8), env(safe-area-inset-right, 0px)) max(var(--space-8), env(safe-area-inset-bottom, 0px)) auto;
+  width: min(384px, calc(100% - var(--space-16)));
+  max-height: 50dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-8);
   padding: var(--space-8);
   pointer-events: none;
+  scrollbar-width: thin;
 }
-.dakia-toast-stack:has(.dakia-toast:not([data-empty])) { pointer-events: auto; }
+.dakia-toast {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-8);
+  max-width: 100%;
+  flex: none;
+  padding: var(--space-4);
+  padding-inline-start: var(--space-12);
+  background: var(--ui-surface-raised);
+  color: var(--color-text);
+  border: 1px solid var(--ui-surface-border);
+  border-radius: var(--ui-panel-radius);
+  box-shadow: var(--ui-panel-shadow);
+  font: var(--ui-control-weight) var(--ui-font-body)/1.4 var(--ui-font-family);
+  pointer-events: auto;
+  animation: dakia-toast-in var(--ui-motion-duration) ease-out;
+}
+.dakia-toast:not(:has(.dakia-toast-dismiss)) { padding-inline-end: var(--space-12); grid-template-columns: auto minmax(0, 1fr); }
 .dakia-toast[data-empty] {
   position: absolute;
-  width: 1px; height: 1px;
-  padding: 0; border: 0;
-  overflow: hidden; clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
 }
-.dakia-toast-actions { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-12); margin-top: var(--space-6); }
-.dakia-toast-actions button {
-  min-height: var(--ui-control-height);
-  color: inherit;
-  text-decoration: underline;
+.dakia-toast-icon {
+  align-self: start;
+  margin-block-start: calc((var(--ui-action-target) - 16px) / 2);
+  color: var(--color-secondary);
 }
-.dakia-toast-actions button[aria-disabled="true"] { cursor: default; opacity: .65; }
-.dakia-toast {
-  flex: none;
-  padding: var(--space-12) var(--space-16);
+.dakia-toast[data-tone="success"] .dakia-toast-icon { color: var(--ui-toast-success); }
+.dakia-toast[data-tone="error"] .dakia-toast-icon { color: var(--color-danger); }
+.dakia-toast-body {
+  padding-block: max(4px, calc((var(--ui-action-target) - 1.4em) / 2));
   overflow-wrap: anywhere;
-  background: var(--ui-surface-raised); color: var(--color-text);
-  border: 1px solid var(--ui-surface-border); border-radius: var(--ui-panel-radius);
-  box-shadow: var(--ui-panel-shadow);
-  animation: dakia-toast-in var(--ui-motion-duration) ease-out;
+}
+.dakia-toast-body:has(.dakia-toast-actions) { padding-block-end: 0; }
+.dakia-toast-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-block-start: var(--space-2); }
+.dakia-toast-actions .dakia-button.dakia-button { padding-inline: var(--space-8); }
+.dakia-toast-dismiss.dakia-icon-button.dakia-icon-button {
+  width: var(--ui-action-target);
+  height: var(--ui-action-target);
 }
 @keyframes dakia-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .dakia-toast { animation: none; } }
 
 @media (max-width: 600px) {
-  .dakia-toast-stack { inset: auto 8px calc(72px + env(safe-area-inset-bottom, 0px)) 8px; width: auto; }
+  .dakia-toast-stack {
+    inset: auto max(var(--space-4), env(safe-area-inset-right, 0px)) calc(72px + env(safe-area-inset-bottom, 0px)) max(var(--space-4), env(safe-area-inset-left, 0px));
+    width: auto;
+  }
 }
 
 /* Mail commands share regular typography, spacing and keyboard focus styling. */

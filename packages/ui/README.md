@@ -75,7 +75,7 @@ The development gallery includes standalone snooze and send-later examples. Chro
 
 ## Action feedback
 
-`Toast` provides non-interactive, polite status feedback using Mantine Notification. Keep `<Toast announcementKey={confirmation?.id}>{confirmation?.message}</Toast>` mounted so screen readers can observe new confirmations. The caller controls its lifetime; the mail app clears confirmations after seven seconds. It does not move focus or block pointer actions, and it stays below interactive overlays. Its colors, shape and motion use the central theme. Compact layouts position it above the mail toolbar.
+`Toast` presents in-app feedback with polite status and assertive error announcements. Keep it mounted so live regions receive updates, and use an `announcementKey` for repeat events with identical text. Set `autoClose` for routine confirmations to clear them after seven seconds, with a fresh interval after hover or keyboard focus leaves. Use `actions` for follow-up commands and `dismiss` for a labeled close button. The toast stays below interactive overlays and above the mobile mail toolbar.
 
 `MailActionButton` is the shared regular-weight mail command control. Supply `label`, `icon`, and a `shortcutHint` from the app to retain shortcut preferences. `collapseLabel` hides toolbar labels in compact readers; `placement="menu"` keeps labels visible and aligns commands in the More menu. It forwards refs and native button accessibility props.
 

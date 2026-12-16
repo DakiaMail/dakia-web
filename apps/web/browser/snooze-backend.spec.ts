@@ -29,7 +29,7 @@ for (const dark of [false, true]) test(`snooze and restore are confirmed, counte
   await expect(dialog).toBeVisible();
   await tabTo(page, dialog.getByRole("button", { name: /^Tomorrow/ })); await page.keyboard.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: /Email snoozed until tomorrow at/ })).toBeVisible();
-  if (dark) await expect(page.locator(".dakia-toast")).toHaveCSS("animation-name", "none");
+  if (dark) await expect(page.locator(".dakia-toast:not([data-empty])")).toHaveCSS("animation-name", "none");
   await page.screenshot({ animations: "disabled", path: info.outputPath("snooze-confirmation.png") });
   await expect(row).toHaveCount(0);
   if (dark) { await tabTo(page, page.getByRole("button", { name: "Open navigation", exact: true })); await page.keyboard.press("Enter"); }

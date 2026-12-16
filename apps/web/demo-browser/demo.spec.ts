@@ -32,6 +32,14 @@ test("keyboard compose, send, persistence, reset, and isolated visitors without 
   await expect(dialog).toHaveCount(0);
   const sentToast = page.locator(".dakia-toast").filter({ has: page.getByRole("status").filter({ hasText: /^Sent$/ }) });
   await expect(sentToast).toBeVisible({ timeout: 16000 });
+  await expect(sentToast).toHaveAttribute("data-tone", "success");
+  const dismiss = sentToast.getByRole("button", { name: "Dismiss send status" });
+  const labelBounds = (await sentToast.getByRole("status").boundingBox())!;
+  const dismissBounds = (await dismiss.boundingBox())!;
+  const cardBounds = (await sentToast.boundingBox())!;
+  expect(dismissBounds.x).toBeGreaterThan(labelBounds.x);
+  expect(Math.abs((dismissBounds.y + dismissBounds.height / 2) - (labelBounds.y + labelBounds.height / 2))).toBeLessThan(2);
+  expect(cardBounds.width).toBeLessThan(200);
   await expect(page.getByRole("button", { name: "Compose", exact: true })).toBeFocused();
   await tabTo(page, "Dismiss send status"); await page.keyboard.press("Enter");
   await expect(sentToast).toHaveCount(0);

@@ -3,6 +3,7 @@ export { dakiaTheme } from "./theme";
 export { Button, type ButtonProps, type ButtonVariant } from "./Button";
 export { IconButton, type IconButtonProps } from "./IconButton";
 export { ConfirmationButton, type ConfirmationButtonProps } from "./ConfirmationButton";
+export { CompactDialog, type CompactDialogProps } from "./CompactDialog";
 export { DateTimeSelector, type DateTimeSelectorProps } from "./DateTimeSelector";
 export { localDateTime, dateTimePresets, validFutureDateTime } from "./dateTime";
 export { Toast } from "./Toast";

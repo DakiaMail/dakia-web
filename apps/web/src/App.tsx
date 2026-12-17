@@ -70,7 +70,7 @@ import { Composer, newDraft } from "./Composer";
 import { AccountSetup } from "./AccountSetup";
 import { MailboxSettingsDialog } from "./MailboxSettings";
 import { AccountRemoval } from "./AccountRemoval";
-import { Empty, Modal } from "./ui";
+import { Empty, Modal, ToastStack } from "./ui";
 import { DraftList, ScheduledList } from "./Records";
 
 import { extraApi } from "./extra-api";
@@ -265,6 +265,7 @@ export function App() {
   const [pendingTargets, setPendingTargets] = useState<Record<string, number>>({});
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [toast, setToast] = useState<{ id: string; message: string } | null>(null);
+  const [toastStack, setToastStack] = useState<HTMLDivElement | null>(null);
   const [dismissedSubmission, setDismissedSubmission] = useState<string>();
   const [snooze, setSnooze] = useState<Message[] | null>(null);
   const [move, setMove] = useState<Message[] | null>(null);
@@ -1100,6 +1101,7 @@ export function App() {
     );
   return (
     <KeyboardHints.Provider value={keyboardPreferences.hints && keyboardPreferences.shortcuts}>
+    <ToastStack.Provider value={toastStack}>
     <div
       className={`app ${selected ? "reading" : ""} ${sidebar ? "nav-open" : ""} ${workspace ? "workspace-view" : ""}`}
 
@@ -1498,7 +1500,7 @@ export function App() {
         />
       )}
       <MobileInstallPrompt enabled={!!accounts.data?.some(a => a.state === "ready") && !mail.isPending && !compose && !setup && !workspace && !sidebar} />
-      <div className="dakia-toast-stack">
+      <div className="dakia-toast-stack" ref={setToastStack}>
         <Toast tone="success" announcementKey={toast?.id} autoClose>{toast?.message}</Toast>
         <Toast tone="error">{mailError ? (mailError instanceof Error ? mailError.message : String(mailError)) : undefined}</Toast>
         <Toast tone="error" onFocusLost={restoreToastFocus} dismiss={actionError ? {
@@ -1553,6 +1555,7 @@ export function App() {
         </div>
       </Modal>}
     </div>
+    </ToastStack.Provider>
     </KeyboardHints.Provider>
   );
 }

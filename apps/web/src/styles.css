@@ -1273,6 +1273,9 @@ kbd {
   .rich-editor {
     min-height: 220px;
   }
+  .compose:has(.attachment) .rich-editor {
+    min-height: clamp(96px, 24dvh, 220px);
+  }
   .compose footer {
     position: sticky;
     bottom: 0;

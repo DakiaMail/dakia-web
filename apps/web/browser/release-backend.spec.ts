@@ -90,8 +90,8 @@ test("sender count, read-only review and explicit Trash use real backend and dur
   await page.getByRole("tab", { name: "All", exact: true }).click();
   await page.locator(".message-open").filter({ hasText: "Synthetic 7" }).click();
   await page.getByRole("button", { name: "Unsubscribe", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "Unsubscribe request sent" })).toBeVisible();
+  await page.getByRole("button", { name: "Review sender mail" }).click();
+  const dialog = page.getByRole("dialog", { name: "Review sender mail" });
   const move = dialog.getByRole("button", { name: /^Move \d+ (found )?emails? to Trash$/ });
   await expect(move).toBeEnabled();
   await expect(dialog.getByText("Checking for more…", { exact: true })).toHaveCount(0);

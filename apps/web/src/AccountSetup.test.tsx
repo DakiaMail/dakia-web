@@ -88,6 +88,39 @@ it("distinguishes a failed Microsoft check from confirmed unavailability after r
   await screen.findByText("Couldn’t check Microsoft sign-in.");
   vi.mocked(request).mockResolvedValue({ enabled: false });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await screen.findByText("Microsoft sign-in isn’t enabled for this workspace.");
+  await screen.findByText("Microsoft accounts aren’t supported on this instance yet.");
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("starts Microsoft authorization when Automatic discovers an Outlook account", async () => {
+  vi.mocked(api.discover).mockResolvedValue({ provider: "microsoft", source: "provider" });
+  setup();
+  expect(screen.getByLabelText("Provider")).toHaveProperty("value", "imap");
+  fireEvent.change(screen.getByLabelText("Account name"), { target: { value: "Mailbox" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "person@outlook.com" } });
+  const continueButton = await screen.findByRole("button", { name: "Continue with Microsoft" });
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Enter server settings" })).toBeNull();
+  vi.mocked(request).mockRejectedValueOnce(new Error("Fixture stops before redirect"));
+  fireEvent.click(continueButton);
+  await waitFor(() => expect(request).toHaveBeenLastCalledWith("/accounts/microsoft", {
+    method: "POST",
+    body: JSON.stringify({ email: "person@outlook.com", display_name: "Mailbox", account_id: null }),
+  }));
+  expect(api.connect).not.toHaveBeenCalled();
+});
+
+it("shows unavailable Microsoft sign-in and lets users override custom-domain detection", async () => {
+  vi.mocked(api.discover).mockResolvedValue({ provider: "microsoft", source: "mx" });
+  setup(false);
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "person@example.org" } });
+  await screen.findByText("Microsoft accounts aren’t supported on this instance yet.");
+  expect(screen.getByRole("link", { name: "Microsoft setup guide" }).getAttribute("href"))
+    .toBe("https://github.com/DakiaMail/dakia-web/blob/main/docs/microsoft-oauth.md#operator-setup");
+  expect(screen.getByRole("button", { name: "Connect account" })).toHaveProperty("disabled", true);
+  expect(screen.queryByLabelText("Password")).toBeNull();
+
+  fireEvent.change(screen.getByRole("combobox", { name: "Provider" }), { target: { value: "imap" } });
+  expect(screen.getByLabelText("Password")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "IMAP" })).toBeTruthy();
 });

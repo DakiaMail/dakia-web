@@ -155,7 +155,10 @@ kbd {
 .unsubscribe-content .form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-24); }
 .unsubscribe-content .form-actions a { max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
 .unsubscribe-content button, .unsubscribe-content .button { min-height: var(--ui-touch-target); }
+.unsubscribe-cleanup { padding: var(--space-16) 18px; }
+.unsubscribe-cleanup .sender-cleanup-scope:first-child { margin-top: 0; }
 .unsubscribe-trigger { display: inline-flex; align-items: center; gap: var(--space-6); color: var(--color-secondary); }
+.unsubscribe-trigger[aria-disabled="true"] { opacity: 0.45; cursor: wait; }
 .sender-cleanup-scope { overflow-wrap: anywhere; }
 .sender-cleanup-review { margin-top: 20px; border-top: 1px solid var(--color-border); padding-top: var(--space-12); }
 .sender-cleanup-review ul { list-style: none; padding: 0; }

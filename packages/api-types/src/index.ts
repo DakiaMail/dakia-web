@@ -9,6 +9,7 @@ export type { Change } from './generated/Change';
 export type { ClassificationCoverage } from './generated/ClassificationCoverage';
 export type { ConnectAccount } from './generated/ConnectAccount';
 export type { DiscoverAccount } from './generated/DiscoverAccount';
+export type { DiscoveryResult } from './generated/DiscoveryResult';
 export type { DiscoveredSettings } from './generated/DiscoveredSettings';
 export type { CoverageState } from './generated/CoverageState';
 export type { Draft } from './generated/Draft';

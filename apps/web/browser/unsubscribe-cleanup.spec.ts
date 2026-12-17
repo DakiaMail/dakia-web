@@ -79,6 +79,9 @@ async function fixture(page: Page, options: Options = {}) {
   await page.getByRole("tab", { name: "All", exact: true }).click();
   await page.getByRole("button", { name: /List email 0/ }).click();
   await page.getByRole("button", { name: "Unsubscribe", exact: true }).first().click();
+  if (!options.unsubscribe || options.unsubscribe === "lost") {
+    await page.getByRole("button", { name: "Review sender mail" }).click();
+  }
   return { rows, jobs, batches, accept, release, sends: () => sends, reads: () => reads,
     settle(fail = false) {
       settled = true;

@@ -1,7 +1,7 @@
 import { Button } from "@dakia/ui";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Account, ConnectAccount, DiscoveredSettings } from "@dakia/api-types";
+import type { Account, ConnectAccount, DiscoveryResult } from "@dakia/api-types";
 import { request, api } from "./api";
 import { Modal, ErrorNotice } from "./ui";
 import gmailLogo from "./gmail-logo.png";
@@ -45,14 +45,21 @@ export function AccountSetup({
   const [saved, setSaved] = useState<string>();
   const [existingId, setExistingId] = useState(account?.id);
   const [email, setEmail] = useState(account?.email || "");
-  const [settings, setSettings] = useState<DiscoveredSettings | null>(null);
+  const [discovered, setDiscovered] = useState<DiscoveryResult | null>(null);
+  const settings = discovered && "imap_host" in discovered ? discovered : null;
+  const discoveredMicrosoft = discovered?.provider === "microsoft" && !settings;
   const gmailAddress = /^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(email.trim());
-  const provider = selectedProvider === "imap" && (gmailAddress || settings?.provider === "gmail") ? "gmail" : selectedProvider;
+  let provider = selectedProvider;
+  if (selectedProvider === "imap") {
+    if (discoveredMicrosoft) provider = "microsoft";
+    else if (gmailAddress || settings?.provider === "gmail") provider = "gmail";
+  }
   const googleSignIn = provider === "gmail" && gmailEnabled === true && !appPassword;
   const microsoftSignIn = provider === "microsoft" && microsoftEnabled === true;
   const signIn = googleSignIn || microsoftSignIn;
   const checkingSignIn = (provider === "gmail" && gmailEnabled === null && !gmailFailed && !appPassword) || (provider === "microsoft" && microsoftEnabled === null && !microsoftFailed);
   const gmailUnavailable = provider === "gmail" && !appPassword && gmailEnabled !== true;
+  const microsoftUnavailable = provider === "microsoft" && microsoftEnabled !== true;
   const [manual, setManual] = useState(false);
   const [discovery, setDiscovery] = useState<"missing" | "failed">();
   const [discoveryAttempt, setDiscoveryAttempt] = useState(0);
@@ -72,9 +79,15 @@ export function AccountSetup({
       try {
         const found = await api.discover(email, controller.signal);
         if (version !== generation.current) return;
-        setSettings(found);
-        if (found) setFields(found);
-        else setDiscovery("missing");
+        if (found && "imap_host" in found) {
+          setDiscovered(found);
+          setFields(found);
+        } else if (found?.provider === "microsoft" && !existingId) {
+          setDiscovered(found);
+        } else {
+          setDiscovered(null);
+          setDiscovery("missing");
+        }
       } catch {
         if (version === generation.current) setDiscovery("failed");
       } finally {
@@ -82,14 +95,14 @@ export function AccountSetup({
       }
     }, 500);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [email, provider, manual, saved, discoveryAttempt]);
+  }, [email, provider, manual, saved, discoveryAttempt, existingId]);
   function editSettings() {
     ++generation.current;
     setDiscovering(false);
     setManual(true);
   }
   async function connect(form: HTMLFormElement) {
-    if (gmailUnavailable || checkingSignIn || busy) return;
+    if (gmailUnavailable || microsoftUnavailable || checkingSignIn || busy || discovering) return;
     setBusy(true);
     setError(undefined);
     const data = new FormData(form);
@@ -165,7 +178,15 @@ export function AccountSetup({
           <select title="Email provider"
             value={provider}
             disabled={busy || !!saved}
-            onChange={(e) => { setProvider(e.target.value as typeof provider); setAppPassword(false); }}
+            onChange={(e) => {
+              const next = e.target.value as Account["provider"];
+              if (discoveredMicrosoft) {
+                if (next === "imap" && discovered.source === "mx") editSettings();
+                setDiscovered(null);
+              }
+              setProvider(next);
+              setAppPassword(false);
+            }}
           >
             <option value="gmail">Gmail</option>
             <option value="microsoft">Microsoft (Outlook / Microsoft 365)</option>
@@ -192,7 +213,7 @@ export function AccountSetup({
               setEmail(e.target.value);
               setAppPassword(false);
               setDiscovery(undefined);
-              setSettings(null);
+              setDiscovered(null);
               setManual(false);
               setFields({ imap_host: "", imap_port: 993, imap_tls: "implicit", smtp_host: "", smtp_port: 465, smtp_tls: "implicit", username: "" });
             }}
@@ -207,8 +228,14 @@ export function AccountSetup({
         {provider === "gmail" && !appPassword && gmailFailed && <p role="alert">Couldn’t check Google sign-in. <Button variant="secondary" type="button" onClick={() => setStatusAttempt(value => value + 1)}>Try again</Button></p>}
         {provider === "gmail" && !appPassword && gmailEnabled === false && <p role="alert">Google sign-in isn’t set up on this Dakia instance.</p>}
         {provider === "microsoft" && microsoftFailed && <p role="alert">Couldn’t check Microsoft sign-in. <Button variant="secondary" type="button" onClick={() => setStatusAttempt(value => value + 1)}>Try again</Button></p>}
-        {provider === "microsoft" && microsoftEnabled === false && <p role="status">Microsoft sign-in isn’t enabled for this workspace.</p>}
-        {provider === "microsoft" && microsoftEnabled && <p>Connect Outlook.com, Hotmail, or Microsoft 365 securely with Microsoft. No mail password is stored.</p>}
+        {microsoftUnavailable && microsoftEnabled === false && (
+          <p role="status">
+            Microsoft accounts aren’t supported on this instance yet.{" "}
+            <a href="https://github.com/DakiaMail/dakia-web/blob/main/docs/microsoft-oauth.md#operator-setup" target="_blank" rel="noopener noreferrer">
+              Microsoft setup guide
+            </a>
+          </p>
+        )}
         {provider !== "microsoft" && (provider !== "gmail" || appPassword) && !checkingSignIn && <label>
           {provider === "gmail" ? "App password" : "Password"}
           <input
@@ -275,7 +302,7 @@ export function AccountSetup({
               Edit connection
             </Button>
           )}
-          <Button type="submit" variant="primary" title="Connect account" disabled={busy || gmailUnavailable || checkingSignIn || (provider === "microsoft" && !microsoftEnabled) || discovering || (provider === "imap" && !settings && !manual)}>
+          <Button type="submit" variant="primary" title="Connect account" disabled={busy || gmailUnavailable || checkingSignIn || microsoftUnavailable || discovering || (provider === "imap" && !settings && !manual)}>
             {busy
               ? signIn ? `Opening ${microsoftSignIn ? "Microsoft" : "Google"}…` : "Checking connection…"
               : microsoftSignIn

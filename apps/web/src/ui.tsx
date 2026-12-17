@@ -1,10 +1,29 @@
-import { IconButton } from "@dakia/ui";
+import { CompactDialog as UICompactDialog, IconButton, type CompactDialogProps } from "@dakia/ui";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "@dakia/ui/icons";
-import { useRef, type DragEventHandler, type ReactNode } from "react";
+import { createContext, useRef, type DragEventHandler, type ReactNode } from "react";
 import { plainKey } from "./keyboard";
 import { useReloadGuard } from "./AppUpdate";
 import { useBackLayer } from "./appHistory";
+
+export const ToastStack = createContext<HTMLElement | null>(null);
+
+function restoreDialogFocus(original: HTMLElement | null, scrollToOriginal: boolean) {
+  if (scrollToOriginal && original?.isConnected) original.scrollIntoView({ block: "nearest" });
+  const bounds = original?.getBoundingClientRect();
+  if (original && original !== document.body && original.isConnected && bounds && bounds.width > 0 && bounds.height > 0 && bounds.right > 0 && bounds.left < innerWidth && bounds.bottom > 0 && bounds.top < innerHeight && !original.matches(":disabled,[inert]")) original.focus();
+  else document.querySelector<HTMLElement>('.workspace-view #workspace-accounts, .app.reading .reader, .mailbox .message-list[tabindex], .mailbox')?.focus();
+}
+
+export function CompactDialog({ restoreFocus, ...props }: Omit<CompactDialogProps, "onCloseAutoFocus"> & {
+  restoreFocus?: () => HTMLElement | null;
+}) {
+  const returnFocus = useRef(document.activeElement as HTMLElement | null);
+  useReloadGuard();
+  useBackLayer(props.onClose);
+  return <UICompactDialog {...props} onCloseAutoFocus={() => restoreDialogFocus(restoreFocus?.() ?? returnFocus.current, !!restoreFocus)} />;
+}
+
 export function Modal({
   title,
   children,
@@ -51,13 +70,7 @@ export function Modal({
           }}
           onCloseAutoFocus={event => {
             event.preventDefault();
-            requestAnimationFrame(() => {
-              const original = restoreFocus?.() ?? returnFocus.current;
-              if (restoreFocus && original?.isConnected) original.scrollIntoView({ block: "nearest" });
-              const bounds = original?.getBoundingClientRect();
-              if (original && original !== document.body && original.isConnected && bounds && bounds.width > 0 && bounds.height > 0 && bounds.right > 0 && bounds.left < innerWidth && bounds.bottom > 0 && bounds.top < innerHeight && !original.matches(":disabled,[inert]")) original.focus();
-              else document.querySelector<HTMLElement>('.workspace-view #workspace-accounts, .app.reading .reader, .mailbox .message-list[tabindex], .mailbox')?.focus();
-            });
+            requestAnimationFrame(() => restoreDialogFocus(restoreFocus?.() ?? returnFocus.current, !!restoreFocus));
           }}
           onEscapeKeyDown={(event) => {
             // Radix listens in document capture, before recipient input handlers.

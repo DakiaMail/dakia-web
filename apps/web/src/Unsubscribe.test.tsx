@@ -33,7 +33,8 @@ for (const action of [
   expect(screen.queryByText(/Review email|Confirm unsubscribe|Nothing is sent automatically/)).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   finish();
-  await screen.findByRole("heading", { name: "Unsubscribe request sent" });
+  expect((await screen.findByRole("status")).textContent).toBe("Unsubscribe request sent");
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(draft).not.toHaveBeenCalled();
   expect(writes[0]).toEqual({ expected_action: action });
   client.clear();
@@ -45,7 +46,7 @@ it("a newsletter row loads unsubscribe metadata only after a click and sends onc
  vi.stubGlobal("fetch",fetch);const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
  renderWithUI(<QueryClientProvider client={client}><Unsubscribe message={messages[0]} lazy/></QueryClientProvider>);
  const button=screen.getByRole("button",{name:"Unsubscribe"});expect(fetch).not.toHaveBeenCalled();
- fireEvent.click(button);fireEvent.click(button);await screen.findByRole("heading",{name:"Unsubscribe request sent"});
+ fireEvent.click(button);fireEvent.click(button);expect((await screen.findByRole("status")).textContent).toBe("Unsubscribe request sent");
  expect(writes).toEqual([{expected_action:action}]);client.clear();
 });
 it("web unsubscribe remains a domain-labelled link and never sends automatically",async()=>{

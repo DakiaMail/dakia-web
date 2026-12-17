@@ -161,6 +161,21 @@ async fn discovery_is_authenticated_csrf_protected_and_never_creates_an_account(
             assert_eq!(found.username, "synthetic@gmail.com");
         }
     }
+    let outlook = router(app.clone())
+        .oneshot(req(
+            "POST",
+            "/api/accounts/discover",
+            "alice-token",
+            true,
+            r#"{"email":"synthetic@OUTLOOK.COM"}"#.into(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(outlook.status(), StatusCode::OK);
+    let bytes = to_bytes(outlook.into_body(), 16_384).await.unwrap();
+    let found: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(found, serde_json::json!({"provider": "microsoft", "source": "provider"}));
+
     let r = router(app.clone())
         .oneshot(req(
             "POST",

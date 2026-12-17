@@ -6,6 +6,9 @@ If your installation predates Microsoft support, follow the [upgrade guide](upgr
 
 ## Operator setup
 
+If you self-host Dakia, create and configure your own Microsoft Entra app registration to enable Microsoft mailbox connections. Dakia's managed hosting provides the registration as part of the service.
+
+
 1. In Microsoft Entra ID → App registrations, register an application.
 2. Choose **Accounts in any organizational directory and personal Microsoft accounts** for both work/school and personal mailboxes (tenant `common`).
 3. Add a **Web**, not SPA, redirect URI: `https://your-dakia-address/api/accounts/microsoft/callback`. It must exactly match `DAKIA_ORIGIN` plus that path.
@@ -19,7 +22,7 @@ Prefer `DAKIA_MICROSOFT_SECRET_FILE` for the secret: mount a private file read-o
 
 ## Connect and reconnect
 
-In **Connect an account**, select **Microsoft (Outlook / Microsoft 365)**, enter an account name and the mailbox’s primary email or Microsoft sign-in address, then choose **Continue with Microsoft**. Use that same Microsoft account on the consent page. Dakia stores Graph’s actual mailbox SMTP address, not a different work/school login name. No Microsoft password is collected or saved by Dakia. Access and refresh tokens stay on the server; the refresh token is encrypted with the installation credential key. Rotated refresh tokens are saved automatically.
+In **Connect an account**, enter an account name and the mailbox’s primary email or Microsoft sign-in address. **Automatic** recognizes common Outlook.com domains and custom domains whose MX records point to Microsoft 365. If your organization routes mail through another service, select **Microsoft (Outlook / Microsoft 365)** yourself. Then choose **Continue with Microsoft**. Use that same Microsoft account on the consent page. Dakia stores Graph’s actual mailbox SMTP address, not a different work/school login name. No Microsoft password is collected or saved by Dakia. Access and refresh tokens stay on the server; the refresh token is encrypted with the installation credential key. Rotated refresh tokens are saved automatically.
 
 For an expired or revoked grant, choose **Reconnect** in Workspace. Reconnection keeps the account ID and cached mail. The Microsoft user ID must still match the original connection. If Microsoft has changed the primary SMTP address, reconnection updates it without replacing the account or its cached mail. Changing the application ID or tenant requires reconnection; changing only the client secret does not.
 

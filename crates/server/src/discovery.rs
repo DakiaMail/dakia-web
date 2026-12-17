@@ -35,13 +35,22 @@ fn email_domain(email: &str) -> Option<String> {
     }
     domain(host)
 }
-fn known(host: &str, email: &str) -> Option<DiscoveredSettings> {
+fn known(host: &str, email: &str, source: &str) -> Option<DiscoveryResult> {
+    if matches!(
+        host,
+        "outlook.com" | "hotmail.com" | "live.com" | "msn.com" | "windowslive.com"
+    ) {
+        return Some(DiscoveryResult::Microsoft {
+            provider: MicrosoftDiscoveryProvider::Microsoft,
+            source: source.into(),
+        });
+    }
     let (provider, imap, smtp) = match host {
         "gmail.com" | "googlemail.com" => (ProviderKind::Gmail, "imap.gmail.com", "smtp.gmail.com"),
         "migadu.com" => (ProviderKind::Imap, "imap.migadu.com", "smtp.migadu.com"),
         _ => return None,
     };
-    Some(DiscoveredSettings {
+    Some(DiscoveryResult::Servers(DiscoveredSettings {
         provider,
         imap_host: imap.into(),
         imap_port: 993,
@@ -50,11 +59,23 @@ fn known(host: &str, email: &str) -> Option<DiscoveredSettings> {
         smtp_port: 587,
         smtp_tls: TlsMode::Starttls,
         username: email.into(),
-        source: "provider".into(),
-    })
+        source: source.into(),
+    }))
 }
 fn mx_provider(host: &str) -> Option<&'static str> {
-    match host.trim_end_matches('.').to_ascii_lowercase().as_str() {
+    let host = domain(host.strip_suffix('.').unwrap_or(host))?;
+    if [
+        ".mail.protection.outlook.com",
+        ".olc.protection.outlook.com",
+    ]
+    .iter()
+    .any(|suffix| {
+        host.strip_suffix(suffix)
+            .is_some_and(|label| !label.is_empty() && !label.contains('.'))
+    }) {
+        return Some("outlook.com");
+    }
+    match host.as_str() {
         "aspmx1.migadu.com" | "aspmx2.migadu.com" => Some("migadu.com"),
         "aspmx.l.google.com"
         | "alt1.aspmx.l.google.com"
@@ -160,8 +181,22 @@ async fn ispdb(email: &str, host: &str) -> Option<DiscoveredSettings> {
     }
     parse(std::str::from_utf8(&bytes).ok()?, email, host)
 }
-async fn lookup(email: &str, host: &str) -> Option<DiscoveredSettings> {
-    if let Some(settings) = known(host, email) {
+fn settings_from_mx<'a>(
+    exchanges: impl IntoIterator<Item = &'a str>,
+    email: &str,
+) -> Option<DiscoveryResult> {
+    // All MX records must agree. MX can also point to a filtering service,
+    // so a usable domain-specific ISPDB entry takes priority.
+    let mut providers = exchanges.into_iter().map(mx_provider);
+    let first = providers.next()??;
+    if providers.all(|provider| provider == Some(first)) {
+        return known(first, email, "mx");
+    }
+    None
+}
+
+async fn lookup(email: &str, host: &str) -> Option<DiscoveryResult> {
+    if let Some(settings) = known(host, email, "provider") {
         return Some(settings);
     }
     let mx = async {
@@ -171,27 +206,15 @@ async fn lookup(email: &str, host: &str) -> Option<DiscoveredSettings> {
         options.cache_size = ResolverOpts::default().cache_size;
         let resolver = TokioAsyncResolver::tokio(config, options);
         let records = resolver.mx_lookup(format!("{host}.")).await.ok()?;
-        // Conflicting/unknown MX providers are uncertain: retain manual fallback.
-        let providers: Option<Vec<_>> = records
-            .iter()
-            .map(|r| mx_provider(&r.exchange().to_utf8()))
-            .collect();
-        let providers = providers?;
-        let first = *providers.first()?;
-        if providers.iter().any(|p| *p != first) {
-            return None;
-        }
-        known(first, email).map(|mut settings| {
-            settings.source = "mx".into();
-            settings
-        })
+        let exchanges: Vec<_> = records.iter().map(|r| r.exchange().to_utf8()).collect();
+        settings_from_mx(exchanges.iter().map(String::as_str), email)
     };
     let (direct, hosted) = tokio::join!(ispdb(email, host), mx);
-    direct.or(hosted)
+    direct.map(DiscoveryResult::Servers).or(hosted)
 }
 pub(crate) async fn discover(
     Json(input): Json<DiscoverAccount>,
-) -> Result<Json<Option<DiscoveredSettings>>> {
+) -> Result<Json<Option<DiscoveryResult>>> {
     let host =
         email_domain(&input.email).ok_or(ApiFailure(StatusCode::BAD_REQUEST, "invalid_email"))?;
     let _lane = LANES
@@ -247,21 +270,73 @@ mod tests {
         assert_eq!(email_domain("x@EXAMPLE.ORG"), Some("example.org".into()));
         assert_eq!(mx_provider("aspmx1.migadu.com."), Some("migadu.com"));
         assert_eq!(mx_provider("aspmx1.migadu.com.evil.org"), None);
-        assert_eq!(known("gmail.com", "p@gmail.com").unwrap().imap_port, 993);
         assert_eq!(
-            known("migadu.com", "p@custom.org").unwrap().username,
-            "p@custom.org"
+            mx_provider("eur.olc.protection.outlook.com."),
+            Some("outlook.com")
+        );
+        assert_eq!(
+            mx_provider("CUSTOM-ORG.MAIL.PROTECTION.OUTLOOK.COM."),
+            Some("outlook.com")
+        );
+        assert_eq!(
+            mx_provider("custom-org.mail.protection.outlook.com.evil.org"),
+            None
+        );
+        assert_eq!(
+            mx_provider("custom-org.notmail.protection.outlook.com"),
+            None
+        );
+        assert_eq!(
+            mx_provider("nested.custom-org.mail.protection.outlook.com"),
+            None
         );
     }
     #[test]
     fn known_providers_use_starttls_submission() {
         for host in ["gmail.com", "googlemail.com", "migadu.com"] {
-            let settings = known(host, "person@example.org").unwrap();
+            let Some(DiscoveryResult::Servers(settings)) =
+                known(host, "person@example.org", "provider")
+            else {
+                panic!("expected server settings for {host}");
+            };
+            assert_eq!(settings.username, "person@example.org");
             assert_eq!(settings.imap_port, 993);
             assert_eq!(settings.imap_tls, TlsMode::Implicit);
             assert_eq!(settings.smtp_port, 587);
             assert_eq!(settings.smtp_tls, TlsMode::Starttls);
         }
+    }
+    #[test]
+    fn microsoft_discovery_uses_oauth_and_requires_agreeing_mx_records() {
+        let microsoft = |source: &str| DiscoveryResult::Microsoft {
+            provider: MicrosoftDiscoveryProvider::Microsoft,
+            source: source.into(),
+        };
+        for host in [
+            "outlook.com",
+            "hotmail.com",
+            "live.com",
+            "msn.com",
+            "windowslive.com",
+        ] {
+            assert_eq!(
+                known(host, "person@example.org", "provider"),
+                Some(microsoft("provider"))
+            );
+        }
+        let mx = "example-org.mail.protection.outlook.com.";
+        assert_eq!(
+            settings_from_mx([mx], "person@example.org"),
+            Some(microsoft("mx"))
+        );
+        assert_eq!(
+            settings_from_mx([mx, "backup.example.org."], "person@example.org"),
+            None
+        );
+        assert_eq!(
+            settings_from_mx([mx, "aspmx1.migadu.com."], "person@example.org"),
+            None
+        );
     }
     #[tokio::test]
     #[ignore = "explicit credential-free public ISPDB network acceptance"]

@@ -322,6 +322,17 @@ dto!(DiscoveredSettings {
     username: String,
     source: String
 });
+values!(MicrosoftDiscoveryProvider { Microsoft });
+#[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
+#[serde(untagged)]
+#[ts(export, export_to = "../../../packages/api-types/src/generated/")]
+pub enum DiscoveryResult {
+    Servers(DiscoveredSettings),
+    Microsoft {
+        provider: MicrosoftDiscoveryProvider,
+        source: String,
+    },
+}
 dto!(Session {
     user_id: String,
     csrf_token: String

@@ -373,11 +373,13 @@ async fn incoming_sent_transitive_out_of_order_copies_collision_pagination_failu
         .iter()
         .any(|m| m.folder_ids.contains(&"Sent Items".into())));
     let scans = provider.scans.load(Ordering::SeqCst);
-    let mut ids = page.rows.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
-    // The reader can retain a different folder copy of the seed.
-    if !ids.contains(&seed) {
-        ids.push(seed.clone());
-    }
+    let ids = page.rows.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids[0], seed, "the Inbox copy must remain actionable");
+    let snapshot = runtime
+        .conversation_read(&store, &a, &ids[1], None, true, false)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.rows[0].id, seed);
     let counts = runtime.conversation_counts(&store, &a, &ids).await.unwrap();
     assert!(ids.iter().all(|id| counts[id].count == 4));
     for id in &ids {

@@ -261,9 +261,13 @@ impl Discovery {
                 .map(|d| d.timestamp_millis())
                 .unwrap_or(0)
         };
+        // An identical IMAP copy in Archive must not displace the actionable
+        // Inbox row. Keep the representative independent of the lookup seed.
+        let in_inbox = |m: &Message| m.folder_ids.iter().any(|f| f.eq_ignore_ascii_case("INBOX"));
         values.sort_by(|(a, ah), (b, bh)| {
             timestamp(a, ah)
                 .cmp(&timestamp(b, bh))
+                .then_with(|| in_inbox(b).cmp(&in_inbox(a)))
                 .then_with(|| a.id.cmp(&b.id))
         });
         let mut seen = HashSet::new();

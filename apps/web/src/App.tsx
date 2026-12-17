@@ -837,7 +837,8 @@ export function App() {
     const head = rowId(message);
     const loaded = readTargets(message);
     const summary = summaries.get(head);
-    const count = typeof summary === "number" ? summary : summary?.count;
+    const reported = typeof summary === "number" ? summary : summary?.count;
+    const count = loaded.some(row => summaries.has(identity(row))) ? threadCounts[head] : undefined;
     const cached = active && selectedRow === head
       ? client.getQueryData<ConversationPage>(["conversation-snapshot", active.account_id, active.id])
         ?? client.getQueryData<InfiniteData<ConversationPage>>(["conversation", active.account_id, active.id])?.pages.at(-1)
@@ -846,12 +847,18 @@ export function App() {
       .filter(row => !removed[identity(row)] && !cleanupRows[identity(row)]);
     const matchesList = (page: ConversationPage) => {
       const ids = new Set(page.rows.filter(row => row.account_id === message.account_id).map(identity));
-      return (!count || ids.size === count) && loaded.every(row => ids.has(identity(row)));
+      if (loaded.every(row => ids.has(identity(row)))) return !count || ids.size === count;
+      // Gmail groups by native thread ID even when the saved header graph
+      // omits a loaded member. Accept only a subset of the visible group.
+      if (!message.thread_id?.startsWith("gmail-thread:") || !ids.has(id) || (count && count > loaded.length)) return false;
+      const visible = new Set(loaded.map(identity));
+      return loaded.every(row => row.account_id === message.account_id && row.thread_id === message.thread_id)
+        && [...ids].every(key => visible.has(key));
     };
     if (cached && matchesList(cached) && (cached.complete || cached.rows.length > 1)) {
       return act(available(cached.rows), change);
     }
-    if (count === loaded.length && !cached) return act(available(loaded), change);
+    if (!cached && reported === loaded.length && count === loaded.length) return act(available(loaded), change);
 
     // Project the click before the lookup. A saved snapshot uses the same
     // graph as the count without waiting for provider discovery.
@@ -873,6 +880,8 @@ export function App() {
       // include a fresh reply that arrived while the lookup was pending.
       if (!matchesList(page)) {
         void client.invalidateQueries({ queryKey: ["thread-counts", message.account_id] });
+        void client.invalidateQueries({ queryKey: listKey });
+        void client.invalidateQueries({ queryKey: ["conversation-snapshot", message.account_id, message.id] });
         setActionError("The conversation changed. Review it and try again.");
         return;
       }

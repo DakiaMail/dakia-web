@@ -258,8 +258,8 @@ export function Composer({
       return true;
     } catch { return false; }
   }
-  async function attach(files: FileList | null) {
-    if (!files) return;
+  async function attach(files: File[]) {
+    if (busy || !files.length) return;
     setWorking("attach");
     setError(undefined);
     try {
@@ -290,6 +290,18 @@ export function Composer({
       onClose={close}
       wide
       className="compose-dialog"
+      onDragOverCapture={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = busy ? "none" : "copy";
+      }}
+      onDropCapture={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        // Keep the rich editor from inserting files and snapshot them before awaiting uploads.
+        event.stopPropagation();
+        void attach(Array.from(event.dataTransfer.files));
+      }}
     >
       <div className="compose">
         <ErrorNotice error={error} />
@@ -468,7 +480,7 @@ export function Composer({
               multiple
               disabled={busy}
               onChange={(e) => {
-                void attach(e.target.files);
+                void attach(Array.from(e.target.files ?? []));
                 e.target.value = "";
               }}
             />

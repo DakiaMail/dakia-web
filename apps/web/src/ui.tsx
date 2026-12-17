@@ -1,7 +1,7 @@
 import { CompactDialog as UICompactDialog, IconButton, type CompactDialogProps } from "@dakia/ui";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "@dakia/ui/icons";
-import { createContext, useRef, type ReactNode } from "react";
+import { createContext, useRef, type DragEventHandler, type ReactNode } from "react";
 import { plainKey } from "./keyboard";
 import { useReloadGuard } from "./AppUpdate";
 import { useBackLayer } from "./appHistory";
@@ -32,6 +32,8 @@ export function Modal({
   className = "",
   initialFocus,
   restoreFocus,
+  onDragOverCapture,
+  onDropCapture,
 }: {
   title: string;
   children: ReactNode;
@@ -39,6 +41,8 @@ export function Modal({
   wide?: boolean;
   className?: string;
   initialFocus?: string;
+  onDragOverCapture?: DragEventHandler<HTMLDivElement>;
+  onDropCapture?: DragEventHandler<HTMLDivElement>;
   restoreFocus?: () => HTMLElement | null;
 }) {
   const content = useRef<HTMLDivElement>(null);
@@ -57,6 +61,8 @@ export function Modal({
         <Dialog.Content
           aria-describedby={undefined}
           ref={content}
+          onDragOverCapture={onDragOverCapture}
+          onDropCapture={onDropCapture}
           className={`dialog ${wide ? "wide" : ""} ${className}`}
           onOpenAutoFocus={event => {
             const target = initialFocus ? content.current?.querySelector<HTMLElement>(initialFocus) : null;

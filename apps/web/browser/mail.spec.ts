@@ -70,9 +70,9 @@ async function fixture(page: Page): Promise<FixtureState> {
     if (path.endsWith("/settings")) return respond(method === "PUT" ? route.request().postDataJSON() : { full_imap_exposure_confirmed: false, sent_folder: null, archive_folder: null, trash_folder: null, received_cache_budget: 1073741824 });
     if (path.endsWith("/attachments"))
       return respond({
-        id: "uploaded",
+        id: "uploaded-" + route.request().headers()["x-filename"],
         filename: route.request().headers()["x-filename"],
-        content_type: "text/plain",
+        content_type: route.request().headers()["content-type"],
         size_bytes: route.request().postDataBuffer()?.length || 0,
       });
     if (path.endsWith("/submissions") && method === "GET")
@@ -811,8 +811,10 @@ test("forward attachments are deliberate and upload uses CSRF", async ({
 }) => {
   const state = await fixture(page);
   await page.goto("/");
+  await page.getByRole("tab", { name: "All", exact: true }).click();
   await page.getByRole("button", { name: /Maya Chen.*A few thoughts/ }).click();
-  await page.getByRole("button", { name: "Forward", exact: true }).click();
+  await page.getByRole("button", { name: "More message actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Forward", exact: true }).click();
   await expect(
     page.getByRole("checkbox", { name: "Launch review.pdf" }),
   ).not.toBeChecked();
@@ -1189,4 +1191,37 @@ test("inbox tabs retain the reader and separate scroll positions", async ({
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(160);
   await page.getByRole("tab", { name: "All", exact: true }).click();
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(80);
+});
+
+test("dropping files into Message attaches them to the submitted draft", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto("/");
+  await page.getByRole("tab", { name: "All", exact: true }).click();
+  await expect(page.locator(".message-open").first()).toBeVisible();
+  const url = page.url();
+  await page.getByRole("button", { name: "Compose", exact: true }).first().press("Enter");
+  await page.getByRole("textbox", { name: "To", exact: true }).fill("recipient@example.org");
+  await page.getByRole("textbox", { name: "Subject", exact: true }).fill("Files");
+  const editor = page.getByRole("textbox", { name: "Message", exact: true });
+  await editor.fill("See attached.");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  const upload = page.waitForRequest(r => r.url().endsWith("/attachments"));
+  await editor.drop({ files: [
+    { name: "pixel.png", mimeType: "image/png", buffer: png },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") },
+  ] });
+  await expect(page.getByRole("button", { name: "Remove pixel.png" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove notes.txt" })).toBeVisible();
+  await expect(page).toHaveURL(url);
+  await expect(editor.locator("img")).toHaveCount(0);
+  expect((await upload).postDataBuffer()).toEqual(png);
+  await page.getByRole("button", { name: "Send", exact: true }).press("Enter");
+  await expect.poll(() => state.submissions.length).toBe(1);
+  const submission = state.submissions[0];
+  const draft = state.drafts.get(submission.draft_id)!;
+  expect(submission.draft_revision).toBe(draft.revision);
+  expect(draft.attachments).toEqual([
+    expect.objectContaining({ filename: "pixel.png", content_type: "image/png", size_bytes: png.length }),
+    expect.objectContaining({ filename: "notes.txt" }),
+  ]);
 });

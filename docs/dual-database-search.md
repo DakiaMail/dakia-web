@@ -1,5 +1,7 @@
 # Dual-database search implementation status
 
+> Historical report (scope note added 2026-12-18). The benchmarks and settings below apply to the builds tested here. See [Search and conversations](features.md#search-and-conversations) for user guidance.
+
 The implementation passes the correctness and browser-search matrix below.
 It has not been released or deployed. Current ARM64 and AMD64 development
 packages pass offline inference, startup, sign-in configuration and restart checks.

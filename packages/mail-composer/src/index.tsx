@@ -62,6 +62,13 @@ export function RichEditor({
   }, []);
   return (
     <>
+      <div
+        ref={root}
+        className="rich-editor"
+        role="textbox"
+        aria-label="Message"
+        aria-multiline="true"
+      />
       <div className="format-bar" role="toolbar" aria-label="Text formatting">
         {([
           ["bold", "Bold", Bold],
@@ -78,13 +85,6 @@ export function RichEditor({
           </button>
         ))}
       </div>
-      <div
-        ref={root}
-        className="rich-editor"
-        role="textbox"
-        aria-label="Message"
-        aria-multiline="true"
-      />
     </>
   );
 }

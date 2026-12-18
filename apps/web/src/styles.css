@@ -1746,7 +1746,7 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 .compose .compose-field { gap: var(--space-8); }
 .compose .compose-field input, .compose .compose-field select { font-size: var(--ui-font-size); }
 .compose .compose-field.subject-field input { font-weight: 500; font-size: var(--ui-font-reading); }
-.compose .format-bar { align-items: center; gap: var(--space-2); border-bottom: 0; padding-block: var(--space-8) 0; }
+.compose .format-bar { align-items: center; gap: var(--space-2); border-bottom: 0; padding-block: 0 var(--space-8); }
 .compose .format-bar button { min-height: var(--ui-action-target); padding: 0; width: var(--ui-control-height); height: var(--ui-control-height); color: var(--ui-button-ghost-text); }
 .compose .format-bar button:nth-last-child(2) { margin-inline-start: 10px; }
 .compose .rich-editor { color: var(--color-prose); font-size: 15px; line-height: 1.6; }

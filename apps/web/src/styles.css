@@ -1757,7 +1757,12 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
   color: var(--ui-button-ghost-text);
 }
 .compose .format-toggle[aria-expanded="true"] { background: var(--ui-button-ghost-hover); }
-.format-toggle svg { transition: transform var(--ui-motion-duration) ease; }
+.format-toggle svg {
+  transform-box: view-box;
+  transform-origin: center;
+  transform: rotate(0deg);
+  transition: transform 360ms ease-in-out;
+}
 .format-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .format-extra { display: contents; }
 .compose .format-extra button {

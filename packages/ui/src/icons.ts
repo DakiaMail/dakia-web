@@ -25,6 +25,7 @@ export {
   KeyIcon as KeyRound,
   GlobeIcon as Languages,
   StackIcon as Layers,
+  LinkIcon as Link,
   ListUnorderedIcon as List,
   SignOutIcon as LogOut,
   MailIcon as Mail,

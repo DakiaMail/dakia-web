@@ -74,9 +74,9 @@ export function Modal({
           }}
           onEscapeKeyDown={(event) => {
             // Radix listens in document capture, before recipient input handlers.
-            // Nested time pickers and recipient suggestions dismiss before their enclosing draft.
+            // Nested dialogs and recipient suggestions dismiss before their enclosing draft.
             if ((globalThis.CSS?.supports?.("selector(:open)") && event.target instanceof Element && event.target.closest("select")?.matches(":open")) ||
-              (event.target instanceof Element && event.target.closest('[data-dakia-date-time], [data-dakia-menu-root], [aria-haspopup="menu"][aria-expanded="true"]')) || !plainKey(event) || event.repeat ||
+              (event.target instanceof Element && event.target.closest('dialog[open], [data-dakia-date-time], [data-dakia-menu-root], [aria-haspopup="menu"][aria-expanded="true"]')) || !plainKey(event) || event.repeat ||
               (event.target instanceof Element && event.target.matches(
                 '[aria-autocomplete="list"][aria-expanded="true"]',
               ))) event.preventDefault();

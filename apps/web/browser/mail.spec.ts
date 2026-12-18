@@ -107,6 +107,58 @@ async function fixture(page: Page): Promise<FixtureState> {
   return state;
 }
 const discovered = { provider: "imap", imap_host: "imap.migadu.com", imap_port: 993, imap_tls: "implicit", smtp_host: "smtp.migadu.com", smtp_port: 465, smtp_tls: "implicit", username: "alex@example.org", source: "mx" };
+test("composer links preserve keyboard selection and survive reopening a draft", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto("/");
+  const compose = page.getByRole("button", { name: "Compose", exact: true }).first();
+  await compose.focus();
+  await page.keyboard.press("Enter");
+  const composer = page.getByRole("dialog", { name: "New message" });
+  const subject = composer.getByRole("textbox", { name: "Subject" });
+  await subject.focus();
+  await page.keyboard.type("Link formatting");
+  await page.keyboard.press("Tab");
+  const message = composer.getByRole("textbox", { name: "Message" });
+  await expect(message).toBeFocused();
+  await page.keyboard.type("Read the guide");
+  for (let i = 0; i < "the guide".length; i++) await page.keyboard.press("Shift+ArrowLeft");
+  const addLink = composer.getByRole("button", { name: "Add link" });
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
+  await expect(addLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  const linkDialog = page.getByRole("dialog", { name: "Add link" });
+  const address = linkDialog.getByRole("textbox", { name: "Link address" });
+  await expect(address).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(addLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("javascript:alert(1)");
+  await page.keyboard.press("Enter");
+  await expect(linkDialog.getByRole("alert")).toBeVisible();
+  await address.fill("example.org/guide");
+  await page.keyboard.press("Enter");
+  await expect(message).toBeFocused();
+  await expect(message.getByRole("link", { name: "the guide" })).toHaveAttribute("href", "https://example.org/guide");
+
+  const more = composer.getByRole("button", { name: "More formatting" });
+  await more.focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  await expect(composer.getByRole("button", { name: "Numbered list" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(message.locator("ol > li")).toContainText("Read the guide");
+  await page.keyboard.press("Escape");
+  await expect(composer).toHaveCount(0);
+  expect([...state.drafts.values()][0].html).toContain('href="https://example.org/guide"');
+  await page.reload();
+  const drafts = page.getByRole("button", { name: "Drafts", exact: true });
+  await drafts.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /Link formatting/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(message.getByRole("link", { name: "the guide" })).toHaveAttribute("href", "https://example.org/guide");
+});
+
 test("clicking outside the composer saves the draft and restores focus", async ({ page }) => {
   const state = await fixture(page);
   await page.goto("/");

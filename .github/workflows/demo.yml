@@ -29,6 +29,8 @@ jobs:
         run: npx playwright test --config playwright.pwa-controls.config.ts
       - run: npm run build:demo
         env:
+          VITE_POSTHOG_PROJECT_TOKEN: ${{ github.ref == 'refs/heads/main' && vars.POSTHOG_PROJECT_TOKEN || '' }}
+          VITE_POSTHOG_HOST: ${{ github.ref == 'refs/heads/main' && vars.POSTHOG_HOST || '' }}
           DAKIA_BUILD_ID: ${{ github.sha }}
       - run: npm run test:demo
       - run: npm run test:parity

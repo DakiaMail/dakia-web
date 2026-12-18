@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { loadEnv } from "vite";
 const local = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const buildId = process.env.DAKIA_BUILD_ID || randomUUID();
 if (!/^[a-zA-Z0-9_-]{1,100}$/.test(buildId)) throw new Error("Invalid DAKIA_BUILD_ID");
@@ -14,7 +15,12 @@ export default defineConfig(({ mode }) => ({
     apply: "build",
     generateBundle(_options, bundle) {
       if (mode === "demo") {
-        this.emitFile({ type: "asset", fileName: "_headers", source: "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex, nofollow\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n/app-version.json\n  Cache-Control: no-store\n/index.html\n  Cache-Control: no-cache\n" });
+        const env = loadEnv(mode, process.cwd(), "VITE_POSTHOG_");
+        const host = env.VITE_POSTHOG_HOST?.trim().replace(/\/$/, "");
+        const analyticsOrigin = env.VITE_POSTHOG_PROJECT_TOKEN && host && /^https:\/\/[a-z0-9.-]+$/.test(host)
+          ? " " + host
+          : "";
+        this.emitFile({ type: "asset", fileName: "_headers", source: `/*\n  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'${analyticsOrigin}; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n  X-Robots-Tag: noindex, nofollow\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n/app-version.json\n  Cache-Control: no-store\n/index.html\n  Cache-Control: no-cache\n` });
         this.emitFile({ type: "asset", fileName: "404.html", source: "<!doctype html><title>Not found</title>Not found" });
       }
       this.emitFile({ type: "asset", fileName: "ui-LICENSE.txt", source: readFileSync(local("../../node_modules/@mantine/core/LICENSE"), "utf8") });

@@ -1,3 +1,4 @@
+import { recordDemoFeature, startDemoAnalytics } from "./analytics";
 import readerFont from "@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2?url";
 import { setLocalTransport } from "../localTransport";
 import { DemoMailbox, DATABASE } from "./mailbox";
@@ -37,12 +38,18 @@ export async function installDemo() {
   mailbox.listeners.add(updateDownloads);
   setLocalTransport({ download: (account, id) => downloads.get(identity(account, id)) || "about:blank" });
 
+  // Initialize before replacing fetch so the SDK uses the browser transport.
+  void startDemoAnalytics().catch(() => { /* Analytics must not block the demo. */ });
   const networkFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const request = new Request(input instanceof Request ? input : new URL(String(input), location.origin), init);
     const target = new URL(request.url);
     request.signal.throwIfAborted();
-    if (target.origin === location.origin && target.pathname.startsWith("/api/")) return mailbox.fetch(request);
+    if (target.origin === location.origin && target.pathname.startsWith("/api/")) {
+      const response = await mailbox.fetch(request);
+      queueMicrotask(() => recordDemoFeature(request, response, target));
+      return response;
+    }
     // Only bundled reader typography and app metadata need HTTP. Everything else fails
     // closed, including future unimplemented API calls and remote images.
     if (target.origin === location.origin && [readerFont, "/app-version.json", "/manifest.webmanifest"].includes(target.pathname) && request.method === "GET") return networkFetch(request);

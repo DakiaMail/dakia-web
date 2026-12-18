@@ -14,16 +14,16 @@ async function tabTo(page: Page, name: string) {
 test("shows one shared tooltip on hover and keyboard focus", async ({ page }) => {
   await page.goto("/");
   const refresh = page.getByRole("button", { name: "Refresh mail", exact: true });
-  const tooltip = page.getByRole("tooltip");
+  const tooltip = page.getByRole("tooltip", { name: "Refresh mail", exact: true });
   await refresh.hover();
-  await expect(tooltip).toHaveText("Refresh mail");
+  await expect(tooltip).toHaveCount(1);
   await expect(refresh).not.toHaveAttribute("title");
   await page.mouse.move(0, 0);
   await expect(tooltip).toHaveCount(0);
 
   await tabTo(page, "Refresh mail");
   await expect(refresh).toBeFocused();
-  await expect(tooltip).toHaveText("Refresh mail");
+  await expect(tooltip).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(tooltip).toHaveCount(0);
   await expect(refresh).toBeFocused();
@@ -124,8 +124,14 @@ test("keyboard workspace settings persist and notifications never request permis
   await tabTo(page, "Mailbox settings"); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Mailbox settings: Work" });
   await expect(dialog).toBeVisible();
-  await tabTo(page, "Archive folder"); await page.keyboard.press("p");
-  await expect(page.getByRole("combobox", { name: "Archive folder" })).toHaveValue("Projects");
+  const archiveFolder = dialog.getByRole("combobox", { name: "Archive folder", exact: true });
+  await expect(archiveFolder).toBeEnabled();
+  for (let i = 0; i < 350 && !(await archiveFolder.evaluate(el => el === document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(archiveFolder).toBeFocused();
+  await page.keyboard.press("p");
+  await expect(archiveFolder).toHaveValue("Projects");
   await tabTo(page, "Save settings"); await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mailbox settings", exact: true }).first()).toBeFocused();

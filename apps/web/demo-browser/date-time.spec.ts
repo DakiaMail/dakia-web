@@ -16,14 +16,12 @@ async function tabToElement(page: Page, locator: Locator) {
     if (await locator.evaluate(el => el === document.activeElement)) return;
     await page.keyboard.press("Tab");
   }
-  throw new Error("Could not reach message");
+  throw new Error(`Could not reach ${locator} with Tab`);
 }
 
-async function waitForAppliedActions(page: Page) {
+async function waitForAppliedActions(page: Page, confirmation: RegExp) {
   // The picker closes optimistically. Reload only after the action is acknowledged.
-  await expect.poll(() => page.evaluate(() => Object.entries(localStorage)
-    .filter(([key]) => key.startsWith("dakia-pending-operations:"))
-    .flatMap(([, value]) => JSON.parse(value)))).toEqual([]);
+  await expect(page.getByRole("status").filter({ hasText: confirmation })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 }
 
@@ -38,9 +36,9 @@ test("snooze keyboard presets and custom bulk selection persist after reload", a
   await page.keyboard.press("Escape");
   await expect(row).toBeFocused();
   await page.keyboard.press("b");
-  await tabTo(page, "Tomorrow"); await page.keyboard.press("Enter");
+  await tabToElement(page, dialog.getByRole("button", { name: /^Tomorrow\b/ })); await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
-  await waitForAppliedActions(page);
+  await waitForAppliedActions(page, /^Email snoozed until/);
   await page.reload();
   await expect(page.locator(".message-open").filter({ has: page.getByText(firstSubject, { exact: true }) })).toHaveCount(0);
   await tabTo(page, "Snoozed"); await page.keyboard.press("Enter");
@@ -54,7 +52,7 @@ test("snooze keyboard presets and custom bulk selection persist after reload", a
     await page.keyboard.press("x");
   }
   await tabTo(page, "Snooze"); await page.keyboard.press("Enter");
-  await tabTo(page, "Pick date & time"); await page.keyboard.press("Enter");
+  await tabToElement(page, page.getByRole("button", { name: "Pick date & time", exact: true })); await page.keyboard.press("Enter");
   dialog = page.getByRole("dialog", { name: "Pick date & time" });
   await expect(dialog.getByLabel("Date", { exact: true })).toBeFocused();
   await tabTo(page, "Back to time options"); await page.keyboard.press("Enter");
@@ -65,7 +63,7 @@ test("snooze keyboard presets and custom bulk selection persist after reload", a
   await page.keyboard.type("2099");
   await tabTo(page, "Snooze"); await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await waitForAppliedActions(page);
+  await waitForAppliedActions(page, /^2 emails snoozed until/);
   await page.reload();
   await tabTo(page, "Snoozed"); await page.keyboard.press("Enter");
   for (const subject of subjects) await expect(page.locator(".message-open").filter({ has: page.getByText(subject, { exact: true }) })).toBeVisible();

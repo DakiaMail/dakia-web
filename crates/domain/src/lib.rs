@@ -88,7 +88,9 @@ dto!(MailboxSettings {
     sent_folder: Option<String>,
     archive_folder: Option<String>,
     trash_folder: Option<String>,
-    received_cache_budget: u32
+    received_cache_budget: u32,
+    #[serde(default)]
+    send_as: Vec<String>
 });
 impl Default for MailboxSettings {
     fn default() -> Self {
@@ -98,6 +100,7 @@ impl Default for MailboxSettings {
             archive_folder: None,
             trash_folder: None,
             received_cache_budget: 1024 * 1024 * 1024,
+            send_as: vec![],
         }
     }
 }
@@ -134,7 +137,7 @@ dto!(Attachment {
     content_type: String,
     size_bytes: u32
 });
-dto!(Draft { id: String, account_id: String, revision: u32, to: Vec<Address>, cc: Vec<Address>, bcc: Vec<Address>, subject: String, text: String, html: String, in_reply_to: Option<String>, references: Vec<String>, attachments: Vec<Attachment>, saved_at: String });
+dto!(Draft { id: String, account_id: String, #[serde(default, skip_serializing_if = "Option::is_none")] #[ts(optional)] from_alias: Option<String>, revision: u32, to: Vec<Address>, cc: Vec<Address>, bcc: Vec<Address>, subject: String, text: String, html: String, in_reply_to: Option<String>, references: Vec<String>, attachments: Vec<Attachment>, saved_at: String });
 dto!(Submission {
     id: String,
     account_id: String,

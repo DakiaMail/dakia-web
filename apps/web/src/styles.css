@@ -776,7 +776,7 @@ kbd {
 }
 .setup .provider-logo { width: var(--ui-command-icon-size); height: var(--ui-command-icon-size); }
 .setup .gmail-alternative { align-self: flex-start; }
-.setup :is(input:not([type="checkbox"], [type="radio"]), select), .agent-inline-form input:not([type="checkbox"]) { min-height: var(--ui-action-target); padding: var(--ui-menu-row-padding); border-radius: var(--ui-control-radius); }
+.setup :is(input:not([type="checkbox"], [type="radio"]), select, textarea), .agent-inline-form input:not([type="checkbox"]) { min-height: var(--ui-action-target); padding: var(--ui-menu-row-padding); border-radius: var(--ui-control-radius); }
 .setup label {
   display: flex;
   flex-direction: column;

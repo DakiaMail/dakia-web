@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 import type {
   Account,
   Address,
@@ -282,7 +283,27 @@ export function Composer({
   }
   const senders = accounts.filter(account => account.state === "ready");
   const sender = senders.find(account => account.id === draft.account_id);
-  const senderLocked = busy || conflict || !!flight.current || draft.attachments.length > 0;
+  const aliasQueries = useQueries({ queries: senders.map(account => ({
+    queryKey: ["mailbox-settings", account.id],
+    queryFn: () => api.mailboxSettings(account.id),
+    enabled: account.provider === "imap",
+    retry: false,
+  })) });
+  const aliasSettings = aliasQueries[senders.findIndex(account => account.id === draft.account_id)]?.data;
+  const aliasUnavailable = Boolean(draft.from_alias && aliasSettings && !aliasSettings.send_as?.includes(draft.from_alias));
+  const canSwitchAccount = !flight.current && !draft.attachments.length;
+  const senderOptions = senders.flatMap((account, index) => {
+    const aliases = account.provider === "imap" ? aliasQueries[index]?.data?.send_as ?? [] : [];
+    return [
+      { account, alias: undefined, label: `${account.display_name} <${account.email}>` },
+      ...aliases.map(alias => ({ account, alias, label: alias })),
+    ];
+  });
+  const hasOtherIdentity = senderOptions.some(({ account, alias }) =>
+    account.id === draft.account_id && alias !== draft.from_alias,
+  );
+  const senderLocked = busy || conflict || (!canSwitchAccount && !hasOtherIdentity);
+  const senderLabel = draft.from_alias || (sender ? `${sender.display_name} <${sender.email}>` : "Choose account");
   return (
     <Modal
       title={initial.in_reply_to ? "Reply" : "New message"}
@@ -304,7 +325,7 @@ export function Composer({
       }}
     >
       <div className="compose">
-        <ErrorNotice error={error} />
+        <ErrorNotice error={aliasUnavailable ? "This sender address is no longer available. Choose another From address." : error} />
         {conflict && (
           <div className="conflict">
             <p>
@@ -358,15 +379,21 @@ export function Composer({
         <div className="compose-field">
           <span className="field-name">From</span>
           <DropdownMenu label="Send from" disabled={senderLocked} withinPortal={false}
-            trigger={<button type="button" className="sender-picker" disabled={senderLocked} aria-label={sender ? `Send from ${sender.email}` : "Send from"}>
-              <span>{sender ? `${sender.display_name} <${sender.email}>` : "Choose account"}</span><ChevronDown size={14} />
+            trigger={<button type="button" className="sender-picker" disabled={senderLocked} aria-label={sender ? `Send from ${draft.from_alias || sender.email}` : "Send from"}>
+              <span>{senderLabel}</span><ChevronDown size={14} />
             </button>}>
-            {senders.map(account => <DropdownMenuItem key={account.id} label={`${account.display_name} <${account.email}>`}
-              checked={account.id === draft.account_id} onClick={() => {
-                if (account.id === draft.account_id) return;
+            {senderOptions.map(({ account, alias, label }) => <DropdownMenuItem key={`${account.id}:${alias || ""}`} label={label}
+              checked={account.id === draft.account_id && alias === draft.from_alias}
+              disabled={!canSwitchAccount && account.id !== draft.account_id}
+              onClick={() => {
+                if (account.id === draft.account_id) {
+                  if (alias !== draft.from_alias) change({ from_alias: alias });
+                  return;
+                }
+                if (flight.current) return;
                 revision.current = 0;
                 saved.current = 0;
-                change({ account_id: account.id, id: crypto.randomUUID(), revision: 0 });
+                change({ account_id: account.id, from_alias: alias, id: crypto.randomUUID(), revision: 0 });
               }} />)}
           </DropdownMenu>
         </div>
@@ -466,7 +493,7 @@ export function Composer({
         <footer>
           <Button title={due ? "Schedule send" : "Send"}
             variant="primary" leftSection={<Send size={14} />}
-            disabled={busy || conflict}
+            disabled={busy || conflict || aliasUnavailable}
             onClick={() => void send()}
           >
             {working === "send" ? due ? "Scheduling…" : "Sending…" : due ? "Schedule send" : "Send"}

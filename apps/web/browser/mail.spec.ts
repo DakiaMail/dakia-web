@@ -1,11 +1,12 @@
 import { selectAccount } from "./fixtures";
 import { test, expect, type Page } from "@playwright/test";
 import { Buffer } from "node:buffer";
-import type { Submission, ScheduledMessage } from "@dakia/api-types";
+import type { MailboxSettings, Submission, ScheduledMessage } from "@dakia/api-types";
 import { accounts, content, page as mail, type FixtureState } from "./fixtures";
 test.use({ timezoneId: "Europe/Tallinn" });
 async function fixture(page: Page): Promise<FixtureState> {
   const state: FixtureState = { drafts: new Map(), submissions: [] };
+  const settings = new Map<string, MailboxSettings>();
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -67,7 +68,10 @@ async function fixture(page: Page): Promise<FixtureState> {
       ]);
     if (path.endsWith("/folders"))
       return respond(["INBOX", "Sent", "Projects", "Trash"]);
-    if (path.endsWith("/settings")) return respond(method === "PUT" ? route.request().postDataJSON() : { full_imap_exposure_confirmed: false, sent_folder: null, archive_folder: null, trash_folder: null, received_cache_budget: 1073741824 });
+    if (path.endsWith("/settings")) {
+      if (method === "PUT") settings.set(path, route.request().postDataJSON());
+      return respond(settings.get(path) ?? { full_imap_exposure_confirmed: false, sent_folder: null, archive_folder: null, trash_folder: null, received_cache_budget: 1073741824, send_as: [] });
+    }
     if (path.endsWith("/attachments"))
       return respond({
         id: "uploaded-" + route.request().headers()["x-filename"],
@@ -133,6 +137,54 @@ test("clicking outside the composer saves the draft and restores focus", async (
   await expect(subject).toHaveValue("Draft from the composer");
   await page.keyboard.press("Escape");
   await expect(savedDraft).toBeFocused();
+});
+
+test("send-as persists on the same mailbox and is selectable with an attachment", async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).press("Enter");
+  const settings = page.getByRole("article", { name: "Work", exact: true }).getByRole("button", { name: "Mailbox settings", exact: true });
+  await settings.press("Enter");
+  const mailbox = page.getByRole("dialog", { name: "Mailbox settings: Work" });
+  const aliases = mailbox.getByRole("textbox", { name: "Send-as addresses", exact: true });
+  await aliases.focus();
+  await page.keyboard.type("sales@example.com");
+  await mailbox.getByRole("button", { name: "Save settings" }).press("Enter");
+  await expect(settings).toBeFocused();
+  await page.getByRole("button", { name: "Unified inbox", exact: true }).press("Enter");
+
+  await page.getByRole("button", { name: "Compose", exact: true }).first().press("Enter");
+  const composer = page.getByRole("dialog", { name: "New message" });
+  await composer.getByRole("textbox", { name: "To", exact: true }).fill("recipient@example.org");
+  await composer.getByRole("textbox", { name: "Subject", exact: true }).fill("Send-as test");
+  await composer.getByLabel("Attach files").setInputFiles({
+    name: "fixture.txt", mimeType: "text/plain", buffer: Buffer.from("fixture"),
+  });
+  await expect(composer.getByRole("button", { name: "Remove fixture.txt" })).toBeVisible();
+  await expect(composer.getByText("Draft saved")).toBeVisible();
+  const saved = [...state.drafts.values()][0];
+  const from = composer.getByRole("button", { name: "Send from alex@example.com", exact: true });
+  await from.press("Enter");
+  await expect(page.getByRole("menuitemradio", { name: /Personal/ })).toBeDisabled();
+  await page.getByRole("menuitemradio", { name: "Work <alex@example.com>", exact: true }).press("ArrowDown");
+  const alias = page.getByRole("menuitemradio", { name: "sales@example.com", exact: true });
+  await expect(alias).toBeFocused();
+  await alias.press("Enter");
+  const selected = composer.getByRole("button", { name: "Send from sales@example.com", exact: true });
+  await expect(selected).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(composer).toBeHidden();
+  expect([...state.drafts.values()]).toEqual([
+    expect.objectContaining({ id: saved.id, account_id: "work", from_alias: "sales@example.com", attachments: saved.attachments }),
+  ]);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Drafts", exact: true }).press("Enter");
+  await page.getByRole("button", { name: /Send-as test/ }).press("Enter");
+  await expect(selected).toBeVisible();
+  await composer.getByRole("button", { name: "Send", exact: true }).press("Enter");
+  await expect(composer).toBeHidden();
+  expect(state.submissions[0]).toMatchObject({ account_id: "work", draft_id: saved.id });
 });
 
 test("send later review captures and keyboard, dismissal, preset and custom flows", async ({ page }) => {
@@ -635,7 +687,7 @@ test("mailbox settings map discovered folders and require explicit Gmail exposur
     await page.getByRole("combobox", { name: "Archive folder", exact: true }).selectOption("Projects");
     await page.getByRole("combobox", { name: "Trash folder", exact: true }).selectOption("Trash");
     const exposure = page.getByRole("checkbox");
-    await expect(exposure).not.toBeChecked();
+    if (theme === "light") await expect(exposure).not.toBeChecked();
     await exposure.check();
     await page.getByText("Storage", { exact: true }).click();
     await page.getByLabel("Older message cache (MiB)", { exact: true }).fill("512");
@@ -644,7 +696,7 @@ test("mailbox settings map discovered folders and require explicit Gmail exposur
     const saved = page.waitForRequest((request) => request.url().endsWith("/accounts/personal/settings") && request.method() === "PUT");
     await page.getByRole("button", { name: "Save settings", exact: true }).click();
     const request = await saved;
-    expect(request.postDataJSON()).toEqual({ full_imap_exposure_confirmed: true, sent_folder: "Sent", archive_folder: "Projects", trash_folder: "Trash", received_cache_budget: 536870912 });
+    expect(request.postDataJSON()).toEqual({ full_imap_exposure_confirmed: true, sent_folder: "Sent", archive_folder: "Projects", trash_folder: "Trash", received_cache_budget: 536870912, send_as: [] });
     expect(request.headers()["x-csrf-token"]).toBe("fixture-csrf");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }

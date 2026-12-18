@@ -306,6 +306,7 @@ fn draft(account: &str) -> Draft {
     Draft {
         id: "draft-1".into(),
         account_id: account.into(),
+        from_alias: None,
         revision: 0,
         to: vec![Address {
             email: "recipient@example.invalid".into(),

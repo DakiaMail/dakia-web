@@ -294,6 +294,31 @@ pub(crate) fn configuration(a: &AuthorizedAccount, input: &ConnectAccount) -> p:
         folders: p::FolderMapping::default(),
     }
 }
+pub(crate) async fn send_as_allowed(
+    store: &Store,
+    a: &AuthorizedAccount,
+    input: &ConnectAccount,
+    alias: &str,
+) -> dakia_storage::Result<bool> {
+    if input.provider != ProviderKind::Imap {
+        return Ok(false);
+    }
+    let settings = read_mailbox_settings(store, a).await?;
+    Ok(settings.send_as.iter().any(|address| address == alias))
+}
+
+async fn read_mailbox_settings(
+    store: &Store,
+    a: &AuthorizedAccount,
+) -> dakia_storage::Result<MailboxSettings> {
+    Ok(store
+        .provider_document(a, "mailbox-settings")
+        .await?
+        .map(|s| serde_json::from_str(&s))
+        .transpose()?
+        .unwrap_or_default())
+}
+
 #[derive(Serialize, Deserialize)]
 struct PartRef {
     message_id: String,
@@ -423,20 +448,30 @@ impl MailRuntime {
         store: &Store,
         a: &AuthorizedAccount,
     ) -> Result<MailboxSettings> {
-        Ok(store
-            .provider_document(a, "mailbox-settings")
-            .await?
-            .map(|s| serde_json::from_str(&s))
-            .transpose()
-            .map_err(Error::from)?
-            .unwrap_or_default())
+        Ok(read_mailbox_settings(store, a).await?)
     }
     pub(crate) async fn configure(
         &self,
         store: &Store,
         a: &AuthorizedAccount,
-        settings: MailboxSettings,
+        mut settings: MailboxSettings,
     ) -> Result<MailboxSettings> {
+        if !settings.send_as.is_empty() {
+            let input = store.credential(a).await?;
+            let invalid = || ApiFailure(StatusCode::BAD_REQUEST, "invalid_send_as");
+            if input.provider != ProviderKind::Imap || settings.send_as.len() > 50 {
+                return Err(invalid());
+            }
+            let mut seen = std::collections::HashSet::from([input.email.to_ascii_lowercase()]);
+            for alias in &mut settings.send_as {
+                *alias = p::mime::alias_address(alias.trim())
+                    .map_err(|_| invalid())?
+                    .to_string();
+                if !seen.insert(alias.to_ascii_lowercase()) {
+                    return Err(invalid());
+                }
+            }
+        }
         if settings.received_cache_budget < 1024 * 1024 {
             return Err(ApiFailure(StatusCode::BAD_REQUEST, "invalid_cache_budget"));
         }

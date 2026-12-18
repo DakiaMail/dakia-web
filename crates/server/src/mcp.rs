@@ -497,6 +497,7 @@ async fn execute(app: &App, c: &AgentConnection, tool: &str, args: &Value) -> Re
             let mut d = Draft {
                 id: uuid::Uuid::new_v4().to_string(),
                 account_id: account.into(),
+                from_alias: None,
                 revision: 0,
                 to: if forward {
                     serde_json::from_value(args["to"].clone())

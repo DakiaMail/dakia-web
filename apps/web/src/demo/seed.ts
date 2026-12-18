@@ -25,7 +25,7 @@ export interface DemoState {
   snoozed: Record<string, { until: string; folders: string[] }>;
 }
 export const identity = (account: string, id: string) => `${account}/${id}`;
-export const defaultSettings: MailboxSettings = { full_imap_exposure_confirmed: true, sent_folder: "Sent", archive_folder: "Archive", trash_folder: "Trash", received_cache_budget: 268435456 };
+export const defaultSettings: MailboxSettings = { full_imap_exposure_confirmed: true, sent_folder: "Sent", archive_folder: "Archive", trash_folder: "Trash", received_cache_budget: 268435456, send_as: [] };
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 export const paragraphs = (text: string) => text.split("\n\n").map(p => `<p>${escape(p).replaceAll("\n", "<br>")}</p>`).join("");
 

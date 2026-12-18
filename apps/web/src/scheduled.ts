@@ -1,8 +1,8 @@
 import type { Submission } from "@dakia/api-types";
 
-export function submissionLabel(submission: Submission) {
+export function submissionLabel(submission: Submission, scheduledForLater = true) {
   switch (submission.state) {
-    case "scheduled": return "Scheduled";
+    case "scheduled": return scheduledForLater ? "Scheduled" : "Sending…";
     case "claimed": case "submitting": return "Sending…";
     case "accepted": return submission.filing_status === "failed" ? "Sent, but the copy could not be saved in Sent." : "Sent";
     case "cancelled": return "Send cancelled";

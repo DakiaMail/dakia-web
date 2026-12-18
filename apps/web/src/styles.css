@@ -1746,10 +1746,66 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 .compose .compose-field { gap: var(--space-8); }
 .compose .compose-field input, .compose .compose-field select { font-size: var(--ui-font-size); }
 .compose .compose-field.subject-field input { font-weight: 500; font-size: var(--ui-font-reading); }
-.compose .format-bar { align-items: center; gap: var(--space-2); border-bottom: 0; padding-block: 0 var(--space-8); }
-.compose .format-bar button { min-height: var(--ui-action-target); padding: 0; width: var(--ui-control-height); height: var(--ui-control-height); color: var(--ui-button-ghost-text); }
-.compose .format-bar button:nth-last-child(2) { margin-inline-start: 10px; }
+.compose .format-bar { align-items: center; flex-wrap: wrap; gap: 0; border-bottom: 0; padding-block: 0 var(--space-8); }
+.compose .format-bar button {
+  flex: none;
+  min-height: var(--ui-action-target);
+  margin-inline-end: var(--space-2);
+  padding: 0;
+  width: var(--ui-control-height);
+  height: var(--ui-control-height);
+  color: var(--ui-button-ghost-text);
+}
+.compose .format-toggle[aria-expanded="true"] { background: var(--ui-button-ghost-hover); }
+.format-toggle svg {
+  transform-box: view-box;
+  transform-origin: center;
+  transform: rotate(0deg);
+  transition: transform 360ms ease-in-out;
+}
+.format-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.format-extra { display: contents; }
+.compose .format-extra button {
+  transition: width var(--ui-motion-duration) ease, min-width var(--ui-motion-duration) ease,
+    margin-inline-end var(--ui-motion-duration) ease, opacity var(--ui-motion-duration) ease;
+}
+.compose .format-extra[inert] button {
+  width: 0;
+  min-width: 0;
+  margin-inline-end: 0;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .compose .format-extra button, .format-toggle svg { transition: none; }
+}
+.compose-link-dialog {
+  box-sizing: border-box;
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: var(--space-16);
+  border: 1px solid var(--color-border);
+  border-radius: var(--ui-panel-radius);
+  box-shadow: var(--ui-panel-shadow);
+  color: var(--color-text);
+  background: var(--color-surface);
+  overflow: auto;
+}
+.compose-link-dialog::backdrop { background: var(--ui-backdrop); }
+.compose-link-dialog h2 { margin: 0 0 var(--space-12); font-size: var(--ui-font-body); }
+.compose-link-dialog form, .compose-link-dialog label { display: grid; gap: var(--space-8); }
+.compose-link-dialog label { font-size: var(--ui-font-small); }
+.compose-link-dialog input { width: 100%; }
+.compose-link-dialog .error { margin: 0; }
+.compose-link-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+}
+.compose-link-actions > :first-child:nth-last-child(3) { margin-inline-end: auto; }
 .compose .rich-editor { color: var(--color-prose); font-size: 15px; line-height: 1.6; }
+.compose .rich-editor a { text-decoration: underline; }
 .compose .attachments:empty { display: none; }
 
 @media (min-width: 601px) {
@@ -1773,7 +1829,6 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 }
 @media (max-width: 600px), (pointer: coarse) {
   .compose .format-bar button { min-width: 44px; min-height: var(--ui-touch-target); }
-  .compose .format-bar { flex-wrap: wrap; }
 }
 
 @media (min-width: 601px) and (pointer: fine) {

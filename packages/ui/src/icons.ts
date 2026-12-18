@@ -25,7 +25,9 @@ export {
   KeyIcon as KeyRound,
   GlobeIcon as Languages,
   StackIcon as Layers,
+  LinkIcon as Link,
   ListUnorderedIcon as List,
+  ListOrderedIcon as ListOrdered,
   SignOutIcon as LogOut,
   MailIcon as Mail,
   UnlinkIcon as MailMinus,
@@ -35,6 +37,7 @@ export {
   BookIcon as Newspaper,
   PaperclipIcon as Paperclip,
   PlusIcon as Plus,
+  QuoteIcon as Quote,
   CreditCardIcon as ReceiptText,
   RedoIcon as Redo2,
   SyncIcon as RefreshCw,
@@ -51,6 +54,7 @@ export {
   SlidersIcon as SlidersHorizontal,
   StarIcon as Star,
   StarFillIcon as FilledStar,
+  StrikethroughIcon as Strikethrough,
   SunIcon as Sun,
   SunIcon as SunMoon,
   TagIcon as Tag,
@@ -61,4 +65,4 @@ export {
   PersonIcon as UserRound,
   XIcon as X,
 } from "@primer/octicons-react";
-export { ComposeIcon, Keyboard, Plane, ReplyAll, Truck, Underline } from "./mailGlyphs";
+export { ClearFormatting, ComposeIcon, ExpandFormatting, Keyboard, Plane, ReplyAll, Truck, Underline } from "./mailGlyphs";

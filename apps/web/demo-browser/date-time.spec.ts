@@ -13,7 +13,7 @@ async function tabTo(page: Page, name: string) {
 
 async function tabToElement(page: Page, locator: Locator) {
   for (let i = 0; i < 350; i++) {
-    if (await locator.and(page.locator(":focus")).count()) return;
+    if (await locator.evaluate(el => el === document.activeElement)) return;
     await page.keyboard.press("Tab");
   }
   throw new Error(`Could not reach ${locator} with Tab`);

@@ -14,16 +14,16 @@ async function tabTo(page: Page, name: string) {
 test("shows one shared tooltip on hover and keyboard focus", async ({ page }) => {
   await page.goto("/");
   const refresh = page.getByRole("button", { name: "Refresh mail", exact: true });
-  const tooltip = page.getByRole("tooltip");
+  const tooltip = page.getByRole("tooltip", { name: "Refresh mail", exact: true });
   await refresh.hover();
-  await expect(tooltip).toHaveText("Refresh mail");
+  await expect(tooltip).toHaveCount(1);
   await expect(refresh).not.toHaveAttribute("title");
   await page.mouse.move(0, 0);
   await expect(tooltip).toHaveCount(0);
 
   await tabTo(page, "Refresh mail");
   await expect(refresh).toBeFocused();
-  await expect(tooltip).toHaveText("Refresh mail");
+  await expect(tooltip).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(tooltip).toHaveCount(0);
   await expect(refresh).toBeFocused();

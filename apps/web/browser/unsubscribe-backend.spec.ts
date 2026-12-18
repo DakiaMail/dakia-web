@@ -57,7 +57,7 @@ test("one click sends the exact header email once, reload and repeated clicks on
   // A real controlled redirect traverses the same server route and durable claim.
   await page.goto(`/?account=${account}&message=one-click-http-failed`);
   await trigger.click();
-  await expect(page.getByRole("alert")).toContainText("wasn’t confirmed");
+  await expect(page.locator(".dakia-toast-stack").getByRole("alert")).toContainText("wasn’t confirmed");
   const failurePath = `/api/accounts/${account}/messages/one-click-http-failed/unsubscribe`;
   expect((await (await page.request.get(failurePath)).json()).attempt_status).toBe("request_not_confirmed");
   await page.getByRole("button", { name: "Review unsubscribe page" }).click();

@@ -2,7 +2,7 @@ import { Button } from "@dakia/ui";
 import { useState } from "react";
 import type { Account } from "@dakia/api-types";
 import { api, ApiFailure } from "./api";
-import { ErrorNotice, Modal } from "./ui";
+import { ErrorToast, Modal } from "./ui";
 
 export function AccountRemoval({ account, onClose, onRemoved }: {
   account: Account; onClose: () => void; onRemoved: () => void;
@@ -27,8 +27,8 @@ export function AccountRemoval({ account, onClose, onRemoved }: {
       <label htmlFor="remove-account-confirmation">Type {account.email} to confirm
         <input id="remove-account-confirmation" autoComplete="off" spellCheck={false} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={busy} />
       </label>
-      <ErrorNotice error={error} />
-      <footer>
+      <ErrorToast error={error} />
+      <footer className="account-removal-actions">
         <Button variant="secondary" title="Keep account" type="button" disabled={busy} onClick={onClose}>Keep account</Button>
         <Button type="submit" tone="danger" variant="primary" title="Remove from Dakia" disabled={busy || confirmation !== account.email}>{busy ? "Removing…" : "Remove from Dakia"}</Button>
       </footer>

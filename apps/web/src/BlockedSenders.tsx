@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Account, MailRule, Message } from "@dakia/api-types";
 import { ShieldBan } from "@dakia/ui/icons";
-import { Modal, ErrorNotice } from "./ui";
+import { Modal, ErrorToast } from "./ui";
 import { announceRuleUpdate, ruleEmail, rulesApi, senderAddress, useMailRules } from "./mailRules";
 import { api } from "./api";
 import { loadCleanupCandidates, useSenderCleanups } from "./cleanupJobs";
@@ -51,7 +51,7 @@ export function SenderBlock({ message, accounts, onCleanup, children }: {
     {open && <Modal title={saved ? actionRule ? "Sender unblocked" : "Sender blocked" : actionRule ? "Unblock sender?" : "Block sender?"} onClose={close}>
       <div className="rules-dialog-content">
       <p className="blocked-address">{message.sender.email}</p>
-      <ErrorNotice error={error} />
+      <ErrorToast error={error} />
       {!saved ? <>
         <p>{actionRule ? "Future emails from this address will arrive normally. Emails already in Trash will stay there." : "Future emails from this address will move to Trash across your mailboxes."}</p>
         <div className="form-actions"><Button variant="secondary" type="button" disabled={busy} onClick={close}>Cancel</Button><Button variant="primary" type="button" disabled={busy} onClick={() => void submit()}>{busy ? "Saving…" : actionRule ? "Unblock sender" : "Block sender"}</Button></div>
@@ -161,7 +161,7 @@ function OlderSenderMail({ accounts, sender, cutoff, onCleanup, onDone }: {
         : "The move was rejected. Review available emails again."}</p>)}
     {canRefresh && <Button variant="secondary" type="button" onClick={refreshReview}>Review again</Button>}
     {completed && <Button variant="secondary" type="button" onClick={() => { onDone(); onCleanup?.(rows.map(({ row }) => row)); }}>Back to mail</Button>}
-    <ErrorNotice error={cleanup.find(entry => entry.jobs.error)?.jobs.error} />
+    <ErrorToast error={cleanup.find(entry => entry.jobs.error)?.jobs.error} />
   </>;
 }
 
@@ -175,7 +175,7 @@ export function BlockedSenders({ accounts }: { accounts: Account[] }) {
   return <section aria-labelledby="blocked-senders-heading" className="blocked-senders">
     <h2 id="blocked-senders-heading">Blocked senders</h2>
     <p>Future emails from these addresses move to Trash across your mailboxes.</p>
-    <ErrorNotice error={rules.error || executions.find(query => query.error)?.error} />
+    <ErrorToast error={rules.error || executions.find(query => query.error)?.error} />
     {rules.isPending ? <p role="status">Loading blocked senders…</p> : rules.isError ? <Button variant="secondary" type="button" onClick={() => void rules.refetch()}>Retry blocked senders</Button> : !active.length ? <p className="muted">No blocked senders. Open an email to block its sender.</p> : <ul className="blocked-senders-list">{active.map(rule => {
       return <li key={rule.id}><div><span className="blocked-address">{ruleEmail(rule)}</span>{executions.map((query, index) => {
         const activity = query.data?.find(row => row.rule_id === rule.id);
@@ -184,7 +184,7 @@ export function BlockedSenders({ accounts }: { accounts: Account[] }) {
     })}</ul>}
     {confirm && <Modal title="Unblock sender?" onClose={() => { if (!busy) setConfirm(undefined); }}>
       <div className="rules-dialog-content">
-      <p className="blocked-address">{ruleEmail(confirm)}</p><p>Future emails will arrive normally. Emails already in Trash will stay there.</p><ErrorNotice error={error} />
+      <p className="blocked-address">{ruleEmail(confirm)}</p><p>Future emails will arrive normally. Emails already in Trash will stay there.</p><ErrorToast error={error} />
       <div className="form-actions"><Button variant="secondary" type="button" disabled={busy} onClick={() => setConfirm(undefined)}>Cancel</Button><Button variant="primary" type="button" disabled={busy} onClick={async () => {
         if (busy) return; setBusy(true); setError(undefined);
         try { await rulesApi.enable(confirm.id, false); announceRuleUpdate(); await rules.refresh(); setConfirm(undefined); }

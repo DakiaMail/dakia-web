@@ -39,8 +39,6 @@
 .conversation-body .translation-tools:empty { display: none; }
 .conversation-body .attachments { flex-wrap: wrap; }
 .conversation-body .attachment { max-width: 100%; overflow-wrap: anywhere; }
-.conversation-action-error { font-size: var(--ui-font-small); text-wrap: pretty; }
-.conversation-action-error p { margin: var(--space-8) 0 0; }
 .conversation-notice { padding: var(--space-12); background: var(--color-subtle); border-radius: 8px; font-size: var(--ui-font-size); margin-bottom: var(--space-12); }
 @media (max-width: 1100px) {
   .conversation-summary { grid-template-columns: 24px minmax(0, 1fr) auto; }
@@ -60,7 +58,6 @@
   .conversation-toggle { min-height: var(--ui-touch-target); }
   .conversation-recipient-line .conversation-recipients { min-height: 32px; }
   .conversation-body { padding: var(--space-4) 0 0; }
-  .conversation-action-error { padding: 0 var(--space-16); }
 }
 
 @media (max-width: 600px), (pointer: coarse) {

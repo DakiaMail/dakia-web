@@ -18,5 +18,4 @@ export { FilterList, type FilterListProps, type FilterListItem } from "./FilterL
 
 export { Tooltip, type TooltipProps } from "./Tooltip";
 export { FloatingPanel, type FloatingPanelProps } from "./FloatingPanel";
-export { InlineNotice } from "./InlineNotice";
 export { Disclosure } from "./Disclosure";

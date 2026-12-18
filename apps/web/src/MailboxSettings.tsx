@@ -1,10 +1,10 @@
-import { Button, Disclosure, InlineNotice, Tooltip } from "@dakia/ui";
+import { Button, Disclosure, Tooltip } from "@dakia/ui";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Account, MailboxSettings } from "@dakia/api-types";
 import { api, ApiFailure } from "./api";
 import { extraApi } from "./extra-api";
-import { Modal } from "./ui";
+import { ErrorToast, Modal } from "./ui";
 export function MailboxSettingsDialog({ account, onClose }: { account: Account; onClose: () => void }) {
   const client = useQueryClient();
   const returnToForm = useRef(false);
@@ -13,14 +13,16 @@ export function MailboxSettingsDialog({ account, onClose }: { account: Account; 
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   return <Modal title={`Mailbox settings: ${account.display_name}`} onClose={() => { if (!busy) onClose(); }}>
-    {error != null && <InlineNotice error>{error instanceof ApiFailure && error.code === "invalid_send_as"
+    <ErrorToast error={error != null && (error instanceof ApiFailure && error.code === "invalid_send_as"
       ? "Enter up to 50 distinct email addresses. Leave out your main address."
-      : "Couldn’t save mailbox settings. Try again."}</InlineNotice>}
-    {(settings.isError || folders.isError) && <InlineNotice error action={<Button variant="tertiary" onClick={() => {
+      : "Couldn’t save mailbox settings. Try again.")}/>
+    <ErrorToast error={(settings.isError || folders.isError) &&
+      (settings.isError ? "Couldn’t load mailbox settings" : "Couldn’t load folder choices")}
+      actions={<Button variant="tertiary" onClick={() => {
       returnToForm.current = !settings.data || !folders.data;
       if (settings.isError) void settings.refetch();
       if (folders.isError) void folders.refetch();
-    }}>Retry</Button>}>{settings.isError ? "Couldn’t load mailbox settings" : "Couldn’t load folder choices"}</InlineNotice>}
+    }}>Retry</Button>} />
     {settings.data ? <form className="setup" onSubmit={async (event) => {
       event.preventDefault();
       if (!folders.data) return;
@@ -53,7 +55,7 @@ export function MailboxSettingsDialog({ account, onClose }: { account: Account; 
           {folders.data?.map((folder) => <option key={folder} value={folder}>{folder}</option>)}
         </select></Tooltip>
       </label>)}
-      {!folders.data && !folders.isError && <InlineNotice>Loading folder choices…</InlineNotice>}
+      {!folders.data && !folders.isError && <p role="status">Loading folder choices…</p>}
       {account.provider === "gmail" && <label className="checkbox-label">
         <input type="checkbox" name="exposure" defaultChecked={settings.data.full_imap_exposure_confirmed} disabled={busy} />
         I checked Gmail settings: all labels are shown in IMAP and folder message limits are disabled.
@@ -69,6 +71,6 @@ export function MailboxSettingsDialog({ account, onClose }: { account: Account; 
       </label>
       <p>Message bodies from the last 90 days are stored separately from this limit.</p></Disclosure>
       <footer><Button type="submit" variant="primary" title="Save settings" disabled={busy || !folders.data}>{busy ? "Saving…" : "Save settings"}</Button></footer>
-    </form> : !settings.isError && !folders.isError && <InlineNotice>Loading mailbox settings…</InlineNotice>}
+    </form> : !settings.isError && !folders.isError && <p role="status" className="setup">Loading mailbox settings…</p>}
   </Modal>;
 }

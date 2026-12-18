@@ -41,7 +41,7 @@ Library surface, border, primary, secondary, ghost and focus colors live in `tok
 
 Linear is Dakia’s UI reference. Its issue toolbar keeps everyday commands compact and puts secondary display choices in a labeled popover. Apply that hierarchy to mail, retain Dakia’s touch targets, and use the shared controls before adding local CSS.
 
-- Use `InlineNotice` for contextual progress and recovery, and `Disclosure` for optional settings or diagnostics. Include a working example in the gallery when introducing a shared interaction.
+- Use `Toast` for errors and recovery actions, and `Disclosure` for optional settings or diagnostics. Keep loading feedback beside the content it describes. Include a working example in the gallery when introducing a shared interaction.
 - Give an operation one visible home. Put address errors beside the field, list progress at the end of the list, recovery beside the affected message or account, and session-wide problems in the app shell.
 - Distinguish checking, known empty, unavailable, failed, and stale with usable content. A failed read cannot establish that an account is disconnected or a feature is disabled.
 - A selection count names the exact set the next command affects. Freeze targets before acting. Show one status through discovery and restore the original selection on cancel or failure.

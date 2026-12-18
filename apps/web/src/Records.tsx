@@ -2,7 +2,7 @@ import { Button, Tooltip } from "@dakia/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { Account, Draft, Submission } from "@dakia/api-types";
 import { extraApi } from "./extra-api";
-import { Empty, ErrorNotice } from "./ui";
+import { Empty, ErrorToast } from "./ui";
 import { scheduledTime, submissionLabel } from "./scheduled";
 export function DraftList({
   accounts,
@@ -25,7 +25,7 @@ export function DraftList({
   });
   return (
     <div className="record-list">
-      <ErrorNotice error={query.error} />
+      <ErrorToast error={query.error} />
       {query.isPending ? (
         <Empty title="Loading drafts…" />
       ) : (
@@ -33,7 +33,7 @@ export function DraftList({
           <section key={account.id}>
             <h2>{account.display_name}</h2>
             {rows instanceof Error ? (
-              <ErrorNotice error={rows} />
+              <ErrorToast error={rows} context={account.display_name} />
             ) : rows.length ? (
               rows.map((d) => (
                 <Tooltip label={`Open draft: ${d.subject || "(No subject)"}`} key={d.id}><button
@@ -78,10 +78,10 @@ export function ScheduledList({
   });
   return (
     <div className="record-list scheduled-list">
-      <ErrorNotice error={query.error} />
+      <ErrorToast error={query.error} />
       {query.isPending ? <Empty title="Loading scheduled mail…" /> : <>
         {query.data?.every(({ rows }) => !(rows instanceof Error) && !rows.length) && <Empty title="No scheduled messages"><p>Messages you send later will appear here.</p></Empty>}
-        {query.data?.map(({ account, rows }) => rows instanceof Error ? <section key={account.id}><h2>{account.display_name}</h2><ErrorNotice error={rows} /></section> : rows.length > 0 && <section key={account.id}>
+        {query.data?.map(({ account, rows }) => rows instanceof Error ? <section key={account.id}><h2>{account.display_name}</h2><ErrorToast error={rows} context={account.display_name} /></section> : rows.length > 0 && <section key={account.id}>
           <h2>{account.display_name}</h2>
           {rows.map(({ submission: s, subject, to }) => <article className="scheduled-card" key={s.id}>
             <h3>{subject || "(No subject)"}</h3>

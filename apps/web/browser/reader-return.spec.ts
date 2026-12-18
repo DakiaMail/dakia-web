@@ -37,7 +37,8 @@ async function fixture(page: Page, options: { thread?: boolean; direct?: boolean
 }
 const list = (page: Page) => page.locator(".message-list");
 const reader = (page: Page) => page.getByRole("region", { name: "Reading pane" });
-const actionError = (page: Page) => page.locator('.error[role="alert"]');
+const actionError = (page: Page) => page.locator(".dakia-toast")
+  .filter({ has: page.getByRole("button", { name: "Dismiss mail action error" }) }).getByRole("alert");
 async function capture(page: Page, name: string) {
   mkdirSync("artifacts/reader-return", { recursive: true });
   await page.screenshot({ path: `artifacts/reader-return/${name}.png`, fullPage: true });

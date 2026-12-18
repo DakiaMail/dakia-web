@@ -7,7 +7,7 @@ import { MailReader, remoteImageSources, sanitizeMail } from "@dakia/mail-render
 import { api } from "./api";
 import { extraApi } from "./extra-api";
 import { messageImagesKey } from "./messageContent";
-import { ErrorNotice } from "./ui";
+import { ErrorToast } from "./ui";
 import { deviceTranslator, DeviceTranslationError, formatBytes, type DownloadProgress } from "./deviceTranslation";
 import { useTranslationPolicy } from "./translationPolicy";
 import "./translation.css";
@@ -210,7 +210,7 @@ function TranslationBody({
         <button aria-label="Cancel translation" onClick={cancel}>Cancel</button>
       </div>}
       {policy.isError && controls && <p role="alert">Could not load translation preferences. <button onClick={() => void policy.refetch()}>Retry</button></p>}
-      <ErrorNotice error={error || progress.error || translated.error} />
+      <ErrorToast error={error || progress.error || translated.error} />
 
       {current && ["pending", "running"].includes(current.status) && (
         <p role="status">

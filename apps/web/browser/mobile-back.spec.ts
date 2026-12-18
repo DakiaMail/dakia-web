@@ -78,7 +78,7 @@ test("Back preserves a draft whose save fails and retries only its save on close
   await page.getByRole("textbox", { name: "Subject", exact: true }).fill("Keep my unfinished draft");
   await page.goBack();
   await expect(page.getByRole("textbox", { name: "Subject", exact: true })).toHaveValue("Keep my unfinished draft");
-  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("dialog").locator(".dialog-toast-stack").getByRole("alert")).toBeInViewport();
   state.saveFails(false);
   await page.goBack(); await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(state.writes()).toBe(0);

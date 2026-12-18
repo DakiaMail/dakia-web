@@ -1,7 +1,8 @@
-import { CompactDialog as UICompactDialog, IconButton, type CompactDialogProps } from "@dakia/ui";
+import { CompactDialog as UICompactDialog, IconButton, Toast, type CompactDialogProps } from "@dakia/ui";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "@dakia/ui/icons";
-import { createContext, useRef, type DragEventHandler, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type DragEventHandler, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { plainKey } from "./keyboard";
 import { useReloadGuard } from "./AppUpdate";
 import { useBackLayer } from "./appHistory";
@@ -46,6 +47,7 @@ export function Modal({
   restoreFocus?: () => HTMLElement | null;
 }) {
   const content = useRef<HTMLDivElement>(null);
+  const [toastStack, setToastStack] = useState<HTMLDivElement | null>(null);
   const returnFocus = useRef(document.activeElement as HTMLElement | null);
   useReloadGuard();
   useBackLayer(onClose);
@@ -90,18 +92,27 @@ export function Modal({
               </IconButton>
             </Dialog.Close>
           </header>
-          {children}
+          <ToastStack.Provider value={toastStack}>
+            {children}
+            <div className="dakia-toast-stack dialog-toast-stack" ref={setToastStack} />
+          </ToastStack.Provider>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
-export function ErrorNotice({ error }: { error: unknown }) {
-  return error ? (
-    <p role="alert" className="error">
-      {error instanceof Error ? error.message : String(error)}
-    </p>
-  ) : null;
+export function ErrorToast({ error, context, actions, onFocusLost }: {
+  error: unknown;
+  context?: string;
+  actions?: ReactNode;
+  onFocusLost?: () => void;
+}) {
+  const stack = useContext(ToastStack);
+  const message = error ? (error instanceof Error ? error.message : String(error)) : undefined;
+  const toast = <Toast tone="error" actions={actions} onFocusLost={onFocusLost}>
+    {message && context ? `${context}: ${message}` : message}
+  </Toast>;
+  return stack ? createPortal(toast, stack) : toast;
 }
 export function Empty({
   title,

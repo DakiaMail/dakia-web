@@ -1,7 +1,7 @@
 // Separate Vite development entry. This is not included in the production build.
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Disclosure, InlineNotice, Button, ConfirmationButton, DateTimeSelector, DakiaProvider, IconButton, DropdownMenu, DropdownMenuItem, DropdownSubmenu, DropdownMenuDivider, MailActionButton, SearchField, FilterChip, FilterList, FilterPopover, useDakiaColorScheme } from "@dakia/ui";
+import { Disclosure, Toast, Button, ConfirmationButton, DateTimeSelector, DakiaProvider, IconButton, DropdownMenu, DropdownMenuItem, DropdownSubmenu, DropdownMenuDivider, MailActionButton, SearchField, FilterChip, FilterList, FilterPopover, useDakiaColorScheme } from "@dakia/ui";
 import { Archive, ChevronRight, Mail, Plus, Search, SlidersHorizontal, SunMoon, X } from "@dakia/ui/icons";
 import "@fontsource-variable/ibm-plex-sans/wght.css";
 import "@fontsource-variable/ibm-plex-sans/wght-italic.css";
@@ -15,6 +15,7 @@ function Gallery() {
   const [chosenTime, setChosenTime] = useState("");
   const [menuResult, setMenuResult] = useState("");
   const [messageReady, setMessageReady] = useState(false);
+  const [messageFailed, setMessageFailed] = useState(false);
   const [category, setCategory] = useState("People");
   const [query, setQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -64,8 +65,14 @@ function Gallery() {
     <h2 style={{ marginTop: 24 }}>Mail feedback</h2>
     <Disclosure label="Message recovery">
       {messageReady ? <p>The team review starts at ten on Thursday.</p> :
-        <InlineNotice error action={<Button variant="tertiary" onClick={() => setMessageReady(true)}>Retry message</Button>}>Couldn’t load this message</InlineNotice>}
+        <Button onClick={() => setMessageFailed(true)}>Load message</Button>}
     </Disclosure>
+    <div className="dakia-toast-stack">
+      <Toast tone="error" actions={<Button variant="tertiary" onClick={() => {
+        setMessageFailed(false);
+        setMessageReady(true);
+      }}>Retry message</Button>}>{messageFailed ? "Couldn’t load this message" : undefined}</Toast>
+    </div>
     <h2 style={{ marginTop: 24 }}>Confirmation</h2>
     <label style={{ display: "block", marginBottom: 12 }}><input type="checkbox" checked={fail} onChange={event => setFail(event.target.checked)} />Simulate a failed save</label>
     <ConfirmationButton status={status} onClick={() => { setStatus("pending"); timer.current = setTimeout(() => setStatus(fail ? "error" : "success"), 700); }}>Save translation settings</ConfirmationButton>

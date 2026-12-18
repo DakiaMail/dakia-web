@@ -3,7 +3,7 @@ import { groupThreads, useThreadCounts } from "./useThreadCounts";
 import { AutomatedFilterRail } from "./AutomatedFilterRail";
 import { MatchingSelection } from "./MatchingSelection";
 import { snoozeTime } from "./snoozeTime";
-import { Button, DropdownMenu, DropdownMenuItem, IconButton, InlineNotice, Toast, useDakiaColorScheme, Tooltip } from "@dakia/ui";
+import { Button, DropdownMenu, DropdownMenuItem, IconButton, Toast, Tooltip, useDakiaColorScheme } from "@dakia/ui";
 import { DateTimeDialog } from "./DateTimeDialog";
 import { deviceTranslator } from "./deviceTranslation";
 import { useSearchSupplements } from "./useSearchSupplements";
@@ -1463,9 +1463,6 @@ export function App() {
           </div>
         )}
         </div>
-        {listReadFailed && <InlineNotice error action={<Button variant="tertiary" onClick={() => void mail.refetch()}>Retry</Button>}>
-          {rows.length ? "Couldn’t update mail. Showing saved messages." : "Couldn’t load mail."}
-        </InlineNotice>}
         {keyboardPreferences.hints && <div className="keyboard-hints">
           <span className="keyboard-hint"><kbd>Tab</kbd> Navigate controls</span><span className="keyboard-hint"><kbd>Enter</kbd> Activate</span>
           {keyboardPreferences.shortcuts && <>
@@ -1515,6 +1512,10 @@ export function App() {
       <MobileInstallPrompt enabled={!!accounts.data?.some(a => a.state === "ready") && !mail.isPending && !compose && !setup && !workspace && !sidebar} />
       <div className="dakia-toast-stack" ref={setToastStack}>
         <Toast tone="success" announcementKey={toast?.id} autoClose>{toast?.message}</Toast>
+        <Toast tone="error" onFocusLost={restoreToastFocus}
+          actions={<Button variant="tertiary" onClick={() => void mail.refetch()}>Retry</Button>}>
+          {listReadFailed ? (rows.length ? "Couldn’t update mail. Showing saved messages." : "Couldn’t load mail.") : undefined}
+        </Toast>
         <Toast tone="error">{mailError ? (mailError instanceof Error ? mailError.message : String(mailError)) : undefined}</Toast>
         <Toast tone="error" onFocusLost={restoreToastFocus} dismiss={actionError ? {
           label: "Dismiss mail action error",

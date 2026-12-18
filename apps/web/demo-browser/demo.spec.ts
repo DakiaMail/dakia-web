@@ -4,12 +4,30 @@ async function tabTo(page: Page, name: string) {
   for (let i = 0; i < 350; i++) {
     if (await page.evaluate(name => {
       const element = document.activeElement;
-      return element?.getAttribute("aria-label") === name || element?.getAttribute("title") === name || element?.textContent?.trim() === name;
+      return element?.getAttribute("aria-label") === name || element?.textContent?.trim() === name;
     }, name)) return;
     await page.keyboard.press("Tab");
   }
   throw new Error(`Could not reach ${name} with Tab`);
 }
+
+test("shows one shared tooltip on hover and keyboard focus", async ({ page }) => {
+  await page.goto("/");
+  const refresh = page.getByRole("button", { name: "Refresh mail", exact: true });
+  const tooltip = page.getByRole("tooltip");
+  await refresh.hover();
+  await expect(tooltip).toHaveText("Refresh mail");
+  await expect(refresh).not.toHaveAttribute("title");
+  await page.mouse.move(0, 0);
+  await expect(tooltip).toHaveCount(0);
+
+  await tabTo(page, "Refresh mail");
+  await expect(refresh).toBeFocused();
+  await expect(tooltip).toHaveText("Refresh mail");
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toHaveCount(0);
+  await expect(refresh).toBeFocused();
+});
 
 test("keyboard compose, send, persistence, reset, and isolated visitors without API traffic", async ({ page, browser, baseURL }) => {
   const requests: string[] = [];

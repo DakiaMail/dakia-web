@@ -256,7 +256,7 @@ for (const width of [320,390,600,900,1480,1920]) for (const dark of [false,true]
   const {frame,external,imageRequests,writes} = await openMail(page,shipment,shipmentImages,true,true);
   await expect(page.getByRole('button',{name:'Load images',exact:true})).toBeVisible();
   const countBefore = imageRequests.length;
-  await tabTo(page, 'button[title="Load images"]');
+  await tabTo(page, 'button:text-is("Load images")');
   await page.keyboard.press('Enter');
   await expect.poll(() => frame.locator('img[src]').count()).toBe(6);
   await expect.poll(() => frame.locator('img[src]').evaluateAll(nodes => nodes.every(n => (n as HTMLImageElement).naturalWidth > 0))).toBe(true);
@@ -304,7 +304,7 @@ for (const width of [320,390,600,900,1480,1920]) for (const dark of [false,true]
   if (!process.env.DAKIA_BASELINE) {
     await page.reload();
     await expect(page.getByRole('button',{name:'Load images',exact:true})).toBeVisible();
-    await tabTo(page, 'button[title="Load images"]');
+    await tabTo(page, 'button:text-is("Load images")');
     await page.keyboard.press('Enter');
     await expect.poll(() => frame.locator('img[src]').count()).toBe(6);
     await expect.poll(() => frame.locator('img').evaluateAll(nodes => nodes.map(n => {

@@ -2,7 +2,7 @@ import { messageContent, messageImagesKey } from "./messageContent";
 import { useEffect, useId, useState, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronDown, CornerUpRight, FileText, Languages, MoreHorizontal, RefreshCw, Reply, ReplyAll } from "@dakia/ui/icons";
-import { Button, InlineNotice, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton } from "@dakia/ui";
+import { Button, InlineNotice, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton, Tooltip } from "@dakia/ui";
 import type { Account, Address, Draft, Message, MessageContent } from "@dakia/api-types";
 import { api } from "./api";
 import { KeyHint } from "./KeyboardHints";
@@ -153,9 +153,9 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
         <time dateTime={message.received_at}>{new Date(message.received_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", year: "numeric" })}</time>
         <small dir="auto">{message.preview || message.subject}</small>
       </button>}
-      <button title={expanded ? "Collapse message" : "Expand message"} aria-label={expanded ? "Collapse message" : "Expand message"} className="conversation-toggle" aria-expanded={expanded} aria-controls={region} onClick={() => { setHeadersOpen(false); setUserExpanded(!expanded); }}>
+      <Tooltip label={expanded ? "Collapse message" : "Expand message"}><button aria-label={expanded ? "Collapse message" : "Expand message"} className="conversation-toggle" aria-expanded={expanded} aria-controls={region} onClick={() => { setHeadersOpen(false); setUserExpanded(!expanded); }}>
         <ChevronDown className="conversation-chevron" size={16} aria-hidden="true" />
-      </button>
+      </button></Tooltip>
       <div className="conversation-message-actions">
         <IconButton label="Reply" disabled={content.isFetching} onClick={() => void reply("reply")}><Reply size={16} /></IconButton>
         <DropdownMenu label="Message actions" trigger={<IconButton label="More message actions"><MoreHorizontal size={16} /></IconButton>}>
@@ -194,7 +194,7 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
         <MailDetails message={message} reader />
         <CalendarSuggestion content={content.data} onReview={() => void reviewCalendar()} />
         <Translation reloadingMessage={reloadingMessage} manualRequest={manualTranslation} message={message} html={content.data.html} text={content.data.text} detectedLanguage={content.data.detected_language} dark={props.dark} alwaysLoadImages={props.alwaysLoadImages} blockHiddenImages={props.blockHiddenImages} />
-        <div className="attachments">{content.data.attachments.map(a => <a title={`Download ${a.filename}`} className="attachment" href={api.download(message.account_id, a.id)} key={a.id} download={a.filename}><FileText size={18} />{a.filename}<small>{Math.ceil(a.size_bytes / 1024)} KB</small></a>)}</div>
+        <div className="attachments">{content.data.attachments.map(a => <Tooltip label={`Download ${a.filename}`} key={a.id}><a className="attachment" href={api.download(message.account_id, a.id)} download={a.filename}><FileText size={18} />{a.filename}<small>{Math.ceil(a.size_bytes / 1024)} KB</small></a></Tooltip>)}</div>
       </>}
     </div>
     {calendar && <CalendarReview content={calendar} onClose={() => setCalendar(null)} restoreFocus={() => section.current?.querySelector<HTMLElement>('[aria-label="More message actions"]') || null} />}

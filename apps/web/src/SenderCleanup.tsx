@@ -1,4 +1,4 @@
-import { Button } from "@dakia/ui";
+import { Button, Tooltip } from "@dakia/ui";
 import { useEffect, useRef, useState } from "react";
 import type { Account, Message } from "@dakia/api-types";
 import { api, type SenderMailPage } from "./api";
@@ -106,24 +106,24 @@ export function SenderCleanup({ message, account, cached, cacheFailed, onClose }
     {(checking || !found.complete) && <p className="muted">{checking ? "Checking for more…" : "Search incomplete. Other emails may remain."}</p>}
     <div className="form-actions">
       <Button variant="primary" title="Move matching emails to Trash" disabled={!cacheLoaded || !rows.length} onClick={remove}>Move {count ?? "the"} {found.complete ? emails : `found ${emails}`} to Trash</Button>
-      <button title={review ? "Hide emails" : "Review emails"} disabled={!rows.length} onClick={() => { setReview(!review); setSelected(null); }}>{review ? "Hide emails" : "Review emails"}</button>
+      <Tooltip label={review ? "Hide emails" : "Review emails"}><button disabled={!rows.length} onClick={() => { setReview(!review); setSelected(null); }}>{review ? "Hide emails" : "Review emails"}</button></Tooltip>
     </div>
     {review && <div className="sender-cleanup-review">
       {selected ? <>
-        <button title="Back to emails" onClick={() => setSelected(null)}>Back to emails</button>
+        <Tooltip label="Back to emails"><button onClick={() => setSelected(null)}>Back to emails</button></Tooltip>
         <h3>{selected.subject || "(no subject)"}</h3>
         <p>{selected.received_at.slice(0, 10)}</p>
         <pre className="sender-cleanup-preview">{preview}</pre>
         <div className="form-actions">
-          <button title="Previous email" disabled={selectedIndex <= 0} onClick={() => setSelected(rows[selectedIndex - 1])}>Previous email</button>
-          <button title="Next email" disabled={selectedIndex < 0 || selectedIndex >= rows.length - 1} onClick={() => setSelected(rows[selectedIndex + 1])}>Next email</button>
+          <Tooltip label="Previous email"><button disabled={selectedIndex <= 0} onClick={() => setSelected(rows[selectedIndex - 1])}>Previous email</button></Tooltip>
+          <Tooltip label="Next email"><button disabled={selectedIndex < 0 || selectedIndex >= rows.length - 1} onClick={() => setSelected(rows[selectedIndex + 1])}>Next email</button></Tooltip>
         </div>
       </> : <>
-        <ul>{rows.slice(visiblePage * 10, visiblePage * 10 + 10).map(row => <li key={row.id}><button title={`Open ${row.subject || "message"}`} onClick={() => setSelected(row)}>{row.subject || "(no subject)"}<small>{row.received_at.slice(0, 10)}</small></button></li>)}</ul>
+        <ul>{rows.slice(visiblePage * 10, visiblePage * 10 + 10).map(row => <li key={row.id}><Tooltip label={`Open ${row.subject || "message"}`}><button onClick={() => setSelected(row)}>{row.subject || "(no subject)"}<small>{row.received_at.slice(0, 10)}</small></button></Tooltip></li>)}</ul>
         <div className="form-actions">
-          <button title="Previous page" disabled={visiblePage === 0} onClick={() => setListPage(visiblePage - 1)}>Previous page</button>
+          <Tooltip label="Previous page"><button disabled={visiblePage === 0} onClick={() => setListPage(visiblePage - 1)}>Previous page</button></Tooltip>
           <span>Page {visiblePage + 1} of {Math.max(1, Math.ceil(rows.length / 10))}</span>
-          <button title="Next page" disabled={(visiblePage + 1) * 10 >= rows.length} onClick={() => setListPage(visiblePage + 1)}>Next page</button>
+          <Tooltip label="Next page"><button disabled={(visiblePage + 1) * 10 >= rows.length} onClick={() => setListPage(visiblePage + 1)}>Next page</button></Tooltip>
         </div>
       </>}
     </div>}

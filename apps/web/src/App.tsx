@@ -3,7 +3,7 @@ import { groupThreads, useThreadCounts } from "./useThreadCounts";
 import { AutomatedFilterRail } from "./AutomatedFilterRail";
 import { MatchingSelection } from "./MatchingSelection";
 import { snoozeTime } from "./snoozeTime";
-import { Button, DropdownMenu, DropdownMenuItem, IconButton, InlineNotice, Toast, useDakiaColorScheme } from "@dakia/ui";
+import { Button, DropdownMenu, DropdownMenuItem, IconButton, InlineNotice, Toast, useDakiaColorScheme, Tooltip } from "@dakia/ui";
 import { DateTimeDialog } from "./DateTimeDialog";
 import { deviceTranslator } from "./deviceTranslation";
 import { useSearchSupplements } from "./useSearchSupplements";
@@ -1110,9 +1110,9 @@ export function App() {
       <div className="login">
         <img src="/dakia-icon-512.png" alt="Dakia" width="72" height="72" />
         <h1>Your mail, in one place.</h1>
-        <a title="Sign in" className="primary" href="/auth/login" onClick={() => { rememberNotificationLink(); rememberComposeLink(pendingCompose); }}>
+        <Tooltip label="Sign in"><a className="primary" href="/auth/login" onClick={() => { rememberNotificationLink(); rememberComposeLink(pendingCompose); }}>
           Sign in
-        </a>
+        </a></Tooltip>
         <InstallApp />
       </div>
     );
@@ -1140,21 +1140,20 @@ export function App() {
               }
             }} />
           </DropdownMenu>
-          <button title="Close navigation"
+          <Tooltip label="Close navigation"><button
             aria-label="Close navigation"
             className="mobile"
             onClick={() => setSidebar(false)}
           >
             <X size={18} />
-          </button>
+          </button></Tooltip>
         </div>
 
         <nav aria-label="Mailboxes">
           {navs.map(({ id, label, icon: Icon }) => (
-            <button title={label}
+            <Tooltip label={label} key={id}><button
               aria-label={["Snoozed", "Starred", "Needs attention"].includes(id) ? label : undefined}
               aria-describedby={id === "Snoozed" ? "snoozed-count" : id === "Starred" || id === "Needs attention" ? `${id === "Starred" ? "starred" : "attention"}-count` : undefined}
-              key={id}
               className={!workspace && nav === id && !q ? "selected" : ""}
               aria-current={!workspace && nav === id && !q ? "page" : undefined}
               onClick={() => navigate(id)}
@@ -1166,11 +1165,11 @@ export function App() {
                 <span className="count" aria-hidden="true">{mailboxCounts.isSuccess ? mailboxCounts.data[id === "Starred" ? "starred" : "attention"] : "…"}</span>
                 <span className="sr-only" id={`${id === "Starred" ? "starred" : "attention"}-count`}>{mailboxCounts.isSuccess ? emailCount(mailboxCounts.data[id === "Starred" ? "starred" : "attention"]) : "Count unavailable"}</span>
               </>}
-            </button>
+            </button></Tooltip>
           ))}
         </nav>
         <nav aria-label="Accounts">
-          <button title="All accounts"
+          <Tooltip label="All accounts"><button
             aria-pressed={account === "all"}
             className={account === "all" ? "selected" : ""}
             onClick={() => {
@@ -1178,7 +1177,7 @@ export function App() {
             }}
           >
             All accounts
-          </button>
+          </button></Tooltip>
           {(accounts.data || []).map((a) => (
             <div className="account-entry" key={a.id}>
             <AccountIndexingProgress account={a} online={online}>
@@ -1203,7 +1202,7 @@ export function App() {
           ))}
         </nav>
         <div className="profile">
-          <button title="Settings" className="workspace-link" aria-label="Settings" aria-current={workspace ? "page" : undefined} onClick={() => { if (!workspace) navigation.push({ ...route, workspace: true }); setSidebar(false); }}><Settings size={17} aria-hidden="true" /><span>Settings</span></button>
+          <Tooltip label="Settings"><button className="workspace-link" aria-label="Settings" aria-current={workspace ? "page" : undefined} onClick={() => { if (!workspace) navigation.push({ ...route, workspace: true }); setSidebar(false); }}><Settings size={17} aria-hidden="true" /><span>Settings</span></button></Tooltip>
           <RefreshButton updating={updating} failed={refreshFailed} status={refreshStatus} onRefresh={() => { void refreshMail(); setSidebar(false); }} />
         </div>
         <ReleaseNotice userId={session.data?.user_id} onDetails={() => {
@@ -1212,22 +1211,22 @@ export function App() {
         }} />
       </aside>
       {sidebar && (
-        <button title="Close navigation"
+        <Tooltip label="Close navigation"><button
           className="nav-scrim"
           aria-label="Close navigation"
           onClick={() => setSidebar(false)}
-        />
+        /></Tooltip>
       )}
       {workspace && <Workspace updatesFocus={updatesFocus} userId={session.data?.user_id} accounts={accounts.data || []} blockHiddenImages={blockHiddenImages} onHiddenImagesChange={setBlockHiddenImages} keyboardHints={keyboardPreferences.hints} onKeyboardHintsChange={keyboardPreferences.setHints} keyboardShortcuts={keyboardPreferences.shortcuts} onKeyboardShortcutsChange={keyboardPreferences.setShortcuts} onShortcutHelp={() => setShortcutHelp(true)} alwaysLoadImages={alwaysLoadImages} onImagePrivacyChange={setAlwaysLoadImages} onOpenNavigation={() => setSidebar(true)} onConnect={() => setSetup(true)} onSettings={setSettingsAccount} onRemove={setRemovingAccount} onReconnect={(account) => { setReconnect(account); setSetup(true); }} />}
       <main tabIndex={-1} className={`mailbox ${(nav === "INBOX" || nav === "Needs attention") && !q ? "compact-inbox" : ""} ${checked.size ? "has-selection" : ""}`}>
         <header className="pane-header mail-search-toolbar">
-          <button title="Open navigation"
+          <Tooltip label="Open navigation"><button
             className="mobile"
             aria-label="Open navigation"
             onClick={() => setSidebar(true)}
           >
             <Menu size={20} />
-          </button>
+          </button></Tooltip>
           <h1 className="dakia-sr-only">{q ? "Search" : nav === "INBOX" ? "Inbox" : nav}</h1>
           <MailSearch value={search} committed={q} ids={ids} accounts={accounts.data || []}
             onChange={setSearch} onSearch={next => { if (next === q) void refreshMail(); applySearch(next); setSidebar(false); }}
@@ -1352,10 +1351,9 @@ export function App() {
                           e.currentTarget.querySelector("input")?.focus();
                           selectMessage(item.message, e.shiftKey, !selectedHeads.has(identity(item.message)));
                         }}>
-                        <input
+                        <Tooltip label="Shift-click or Shift+Space to select a range"><input
                           type="checkbox"
                           aria-label={`Select ${item.message.subject || "(No subject)"}`}
-                          title="Shift-click or Shift+Space to select a range"
                           checked={selectedHeads.has(identity(item.message))}
                           onChange={(e) => selectMessage(item.message,
                             (e.nativeEvent as MouseEvent).shiftKey === true, e.currentTarget.checked)}
@@ -1366,10 +1364,10 @@ export function App() {
                               if (!e.repeat) selectMessage(item.message, true, !selectedHeads.has(identity(item.message)));
                             }
                           }}
-                        />
+                        /></Tooltip>
                         </label>
                         <div className="message-main">
-                        <button title={`Open ${item.message.subject || "message"}`}
+                        <button
                           className="message-open"
                           onFocus={() => prefetch.request(item.message)}
                           onMouseEnter={() => prefetch.request(item.message)}
@@ -1387,26 +1385,26 @@ export function App() {
                             }
                           }}
                         >
-                          <span className="sender" title={item.message.sender.name || item.message.sender.email || "Unknown sender"}>
+                          <Tooltip label={item.message.sender.name || item.message.sender.email || "Unknown sender"}><span className="sender">
                             <span
                               className={`unread-dot ${unread.has(identity(item.message)) ? "" : "is-read"}`}
                               aria-label={unread.has(identity(item.message)) ? "Unread" : undefined}
                             />
                             <bdi className="sender-name">{item.message.sender.name || item.message.sender.email || "Unknown sender"}</bdi>
                             {threadCount > 1 && <span className="thread-message-count" aria-label={`${threadCount} messages in thread`}>{threadCount}</span>}
-                          </span>
-                          <time dateTime={listDate(item.message)} title={listDate(item.message)}>{time(listDate(item.message))}</time>
+                          </span></Tooltip>
+                          <Tooltip label={listDate(item.message)}><time dateTime={listDate(item.message)}>{time(listDate(item.message))}</time></Tooltip>
                           <span className="message-summary">
-                            <span className="subject" title={item.message.subject || "(No subject)"} dir="auto">
+                            <Tooltip label={item.message.subject || "(No subject)"}><span className="subject" dir="auto">
                               {item.message.subject || "(No subject)"}
-                            </span>
+                            </span></Tooltip>
                             {snoozedThreads[`${item.message.account_id}/${item.message.thread_id}`]
                               ? <span className="preview snooze-deadline">Snoozed until {snoozeTime(snoozedThreads[`${item.message.account_id}/${item.message.thread_id}`].until)}</span>
                               : preview && <span className="preview" dir="auto">{preview}</span>}
                           </span>
-                          <span className="account-label" title={accounts.data?.find((a) => a.id === item.message.account_id)?.display_name || item.message.account_id} dir="auto">
+                          <Tooltip label={accounts.data?.find((a) => a.id === item.message.account_id)?.display_name || item.message.account_id}><span className="account-label" dir="auto">
                             {accounts.data?.find((a) => a.id === item.message.account_id)?.display_name || item.message.account_id}
-                          </span>
+                          </span></Tooltip>
                         </button>
                         <MailDetails message={item.message} />
                         </div>
@@ -1417,10 +1415,8 @@ export function App() {
                             ["trash", `Move ${subject} to trash`, "Move to Trash", Trash2],
                             ["spam", `Move ${subject} to spam`, "Move to spam", ShieldAlert],
                           ] as const).map(([kind, label, title, Icon]) => (
-                            <button
-                              key={kind}
+                            <Tooltip label={title} key={kind}><button
                               aria-label={label}
-                              title={title}
                               disabled={pendingTargets[identity(item.message)] > 0 || !!cleanupRows[identity(item.message)]}
                               onClick={() => {
                                 void actOnThread(item.message, { kind });
@@ -1428,10 +1424,10 @@ export function App() {
                               }}
                             >
                               <Icon size={16} aria-hidden="true" />
-                            </button>
+                            </button></Tooltip>
                           ))}
                         </div>
-                        <button title={starLabel}
+                        <Tooltip label={starLabel}><button
                           className={`star ${item.message.starred ? "starred" : ""}`}
                           disabled={pendingTargets[identity(item.message)] > 0 || !!cleanupRows[identity(item.message)]}
                           aria-label={starLabel}
@@ -1443,14 +1439,14 @@ export function App() {
                           }
                         >
                           {item.message.starred ? <FilledStar size={15} /> : <Star size={15} />}
-                        </button>
+                        </button></Tooltip>
                       </div>
                   </div>
                 );
               })}
             </div>
             {(hasNext && !mail.isFetchNextPageError && !supplements.hasError) && (
-              <button title={"Load more"}
+              <Tooltip label={"Load more"}><button
                 className="load-more"
                 data-mail-more={""}
                 aria-label={"Load more"}
@@ -1458,12 +1454,12 @@ export function App() {
                 onClick={() => loadMore()}
               >
                 {fetchingMore ? <span role="status">Loading more mail…</span> : "Load more"}
-              </button>
+              </button></Tooltip>
             )}
             {(mail.isFetchNextPageError || supplements.hasError || paginationStalled) && <p className="mail-load-status" role="status">
               {mail.isFetchNextPageError || supplements.hasError ? "Couldn’t load more mail." : paginationStalled ? "Couldn’t load the next page. Refresh mail to try again." : ""}
             </p>}
-            {(mail.isFetchNextPageError || supplements.hasError) && <button title="Retry loading mail" className="load-more" disabled={mail.isFetching} onClick={() => loadMore()}>Retry loading mail</button>}
+            {(mail.isFetchNextPageError || supplements.hasError) && <Tooltip label="Retry loading mail"><button className="load-more" disabled={mail.isFetching} onClick={() => loadMore()}>Retry loading mail</button></Tooltip>}
           </div>
         )}
         </div>

@@ -1,3 +1,4 @@
+import { Tooltip } from "@dakia/ui";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Languages } from "@dakia/ui/icons";
@@ -167,8 +168,8 @@ function TranslationBody({
   return (
     <div className="translation">
       <div className="translation-tools">
-        {imageSources.length > 0 && !allowImages && <button title="Load images" disabled={reloadingMessage} onClick={onLoadImages}>Load images</button>}
-        {controls && <><select ref={sourceSelect} title="Translate from"
+        {imageSources.length > 0 && !allowImages && <Tooltip label="Load images"><button disabled={reloadingMessage} onClick={onLoadImages}>Load images</button></Tooltip>}
+        {controls && <><Tooltip label="Translate from"><select ref={sourceSelect}
           aria-label="Translate from"
           value={language}
           disabled={
@@ -189,8 +190,8 @@ function TranslationBody({
               {label}
             </option>
           ))}
-        </select>
-        <button ref={translateButton} aria-disabled={!language || busy || !policy.data || current?.status === "pending" || current?.status === "running"} title={result ? show ? "Show original" : "Show translation" : "Translate to English"}
+        </select></Tooltip>
+        <Tooltip label={result ? show ? "Show original" : "Show translation" : "Translate to English"}><button ref={translateButton} aria-disabled={!language || busy || !policy.data || current?.status === "pending" || current?.status === "running"}
           onClick={() => void translate()}
         >
           <Languages size={15} />
@@ -199,7 +200,7 @@ function TranslationBody({
               ? "Show original"
               : "Show translation"
             : "Translate to English"}
-        </button></>}
+        </button></Tooltip></>}
       </div>
       {busy && download && <div className="translation-download">
         <div className={`translation-progress-ring ${download.stage !== "downloading" ? "is-indeterminate" : ""}`} role="progressbar" aria-label={download.stage === "downloading" ? `Downloading ${languages.find(m => m.source === language)?.sourceName}` : "Preparing translation"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={download.stage === "downloading" && download.total > 0 ? Math.min(100, Math.round(download.downloaded / download.total * 100)) : undefined}>

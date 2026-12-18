@@ -1,3 +1,4 @@
+import { Tooltip } from "@dakia/ui";
 import { useThreadCounts } from "./useThreadCounts";
 import { useEffect, useId, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -57,12 +58,12 @@ export function AttentionStrip({ account, ids, overrides, removed, snoozed, open
             {classification(m).attention.filter(a => !a.expires_at || Date.parse(a.expires_at) > now).map(a => a.label).join(" · ") || "Marked for attention"}
           </span>
         </button>
-        <button className="attention-dismiss" title="Dismiss attention item" aria-label={`Dismiss attention for ${m.subject || "message"}`} onClick={event => {
+        <Tooltip label="Dismiss attention item"><button className="attention-dismiss" aria-label={`Dismiss attention for ${m.subject || "message"}`} onClick={event => {
           const toggle = event.currentTarget.closest(".attention-strip")?.querySelector<HTMLButtonElement>(".attention-toggle");
           const next = event.currentTarget.closest(".attention-item")?.nextElementSibling?.querySelector<HTMLButtonElement>(".attention-open");
           act([m], { kind: "attention", value: false });
           requestAnimationFrame(() => { if (document.activeElement === document.body) (next?.isConnected ? next : toggle?.isConnected ? toggle : document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]'))?.focus(); });
-        }}><X size={14} aria-hidden="true" /></button>
+        }}><X size={14} aria-hidden="true" /></button></Tooltip>
       </div>)}
       {(rows.length > 3 || attention.hasNextPage) && <button className="attention-more" onClick={showAll}>View all attention items</button>}
     </div>

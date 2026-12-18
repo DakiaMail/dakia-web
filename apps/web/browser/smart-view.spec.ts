@@ -30,7 +30,7 @@ for(const width of [390,1480])test(`Conversations includes read mail and All fil
  await page.setViewportSize({width,height:900});const filters=await fixture(page);
  await page.getByRole("tab",{name:"Conversations",exact:true}).click();
  await expect(page.getByRole("checkbox",{name:"Select Personal read",exact:true})).toBeVisible();
- await page.getByTitle("Open Personal new",{exact:true}).click();await page.keyboard.press("Escape");
+ await page.getByRole("button", { name: /Personal new/ }).click();await page.keyboard.press("Escape");
  await expect(page.getByRole("checkbox",{name:"Select Personal new",exact:true})).toBeVisible();
  await page.getByRole("tab",{name:"All",exact:true}).click();
  await page.getByRole("button",{name:"Flights",exact:true}).click();await expect(page.locator(".message-row")).toHaveCount(1);

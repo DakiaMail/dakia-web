@@ -1,4 +1,4 @@
-import { CopyButton } from "@dakia/ui";
+import { CopyButton, Tooltip } from "@dakia/ui";
 import type { Message } from "@dakia/api-types";
 import { ExternalLink } from "@dakia/ui/icons";
 import { classification, safeDetailLink } from "./classification";
@@ -27,7 +27,7 @@ export function MailDetails({ message, reader = false }: { message: Message; rea
       return <div className="mail-detail" key={i}>
         {reader && detail.action === "copy" && <><span className="detail-label">{label.slice(5)}</span><span className="detail-value" dir="auto">{detail.value}</span></>}
         {detail.action === "copy" ? <CopyButton aria-label={label} variant={reader ? "tertiary" : "secondary"} className="context-copy" value={detail.value} title={label}>{reader ? "" : label}</CopyButton>
-          : url ? <a href={url.href} title={`${detail.label} · ${url.hostname}`} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={14} aria-hidden="true" />{detail.label}<span className="detail-domain">{url.hostname}</span></a>
+          : url ? <Tooltip label={`${detail.label} · ${url.hostname}`}><a href={url.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={14} aria-hidden="true" />{detail.label}<span className="detail-domain">{url.hostname}</span></a></Tooltip>
           : <span>{detail.label}: {detail.value}</span>}
       </div>;
     })}

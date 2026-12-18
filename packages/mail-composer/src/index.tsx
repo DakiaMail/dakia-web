@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Button } from "@dakia/ui";
+import { Button, Tooltip } from "@dakia/ui";
 import {
   Bold, ClearFormatting, ExpandFormatting, Italic, Link, List, ListOrdered,
   Quote, Redo2, Strikethrough, Underline, Undo2,
@@ -203,24 +203,24 @@ export function RichEditor({
           ["underline", "Underline", Underline],
           ["makeUnorderedList", "Bulleted list", List],
         ] as const).map(([command, label, Icon]) => (
-          <button type="button" key={command} title={label} aria-label={label}
+          <Tooltip label={label} key={command}><button type="button" aria-label={label}
             onMouseDown={event => event.preventDefault()}
             onClick={() => editor.current?.[command]()}>
             <Icon size={16} aria-hidden="true" />
-          </button>
+          </button></Tooltip>
         ))}
-        <button type="button" ref={linkButton} title="Add link" aria-label="Add link" aria-haspopup="dialog"
+        <Tooltip label="Add link"><button type="button" ref={linkButton} aria-label="Add link" aria-haspopup="dialog"
           onMouseDown={event => event.preventDefault()} onClick={openLink}>
           <Link size={16} aria-hidden="true" />
-        </button>
-        <button type="button" className="format-toggle" title="More formatting" aria-label="More formatting"
+        </button></Tooltip>
+        <Tooltip label="More formatting"><button type="button" className="format-toggle" aria-label="More formatting"
           aria-expanded={expanded} aria-controls={moreId}
           onMouseDown={event => event.preventDefault()} onClick={event => {
             if (expanded) event.currentTarget.focus();
             setExpanded(!expanded);
           }}>
           <ExpandFormatting size={16} aria-hidden="true" />
-        </button>
+        </button></Tooltip>
         <div id={moreId} className="format-extra" inert={!expanded}>
           {([
             ["makeOrderedList", "Numbered list", ListOrdered],
@@ -230,11 +230,11 @@ export function RichEditor({
             ["undo", "Undo", Undo2],
             ["redo", "Redo", Redo2],
           ] as const).map(([command, label, Icon]) => (
-            <button type="button" key={command} title={label} aria-label={label}
+            <Tooltip label={label} key={command}><button type="button" aria-label={label}
               onMouseDown={event => event.preventDefault()}
               onClick={() => editor.current?.[command]()}>
               <Icon size={16} aria-hidden="true" />
-            </button>
+            </button></Tooltip>
           ))}
         </div>
       </div>

@@ -9,7 +9,7 @@ import type {
 } from "@dakia/api-types";
 import { RichEditor } from "@dakia/mail-composer";
 import { MailReader, sanitizeMail } from "@dakia/mail-renderer";
-import { Button, DropdownMenu, DropdownMenuItem } from "@dakia/ui";
+import { Button, DropdownMenu, DropdownMenuItem, Tooltip } from "@dakia/ui";
 import { ChevronDown, Paperclip, Send, Trash2 } from "@dakia/ui/icons";
 import { api, ApiFailure } from "./api";
 import { Modal, ErrorNotice } from "./ui";
@@ -331,7 +331,7 @@ export function Composer({
             <p>
               This draft changed in another tab. Your version is still here.
             </p>
-            <button title="Save my version as a new draft"
+            <Tooltip label="Save my version as a new draft"><button
               onClick={() => {
                 const copy = {
                   ...current.current,
@@ -345,8 +345,8 @@ export function Composer({
               }}
             >
               Save my version as a new draft
-            </button>
-            <button title="Load server version"
+            </button></Tooltip>
+            <Tooltip label="Load server version"><button
               onClick={async () => {
                 try {
                   const latest = await api.draft(draft.account_id, draft.id);
@@ -373,7 +373,7 @@ export function Composer({
               }}
             >
               Load server version
-            </button>
+            </button></Tooltip>
           </div>
         )}
         <div className="compose-field">
@@ -416,11 +416,11 @@ export function Composer({
               }}
             />
             {name === "to" && !extras && (
-              <button title="Cc / Bcc" onClick={event => {
+              <Tooltip label="Cc / Bcc"><button onClick={event => {
                 const composer = event.currentTarget.closest(".compose");
                 setExtras(true);
                 requestAnimationFrame(() => composer?.querySelector<HTMLInputElement>('[aria-label="Cc"]')?.focus());
-              }}>Cc / Bcc</button>
+              }}>Cc / Bcc</button></Tooltip>
             )}
           </label>
         ))}
@@ -474,7 +474,7 @@ export function Composer({
           {draft.attachments.map((a) => (
             <span className="attachment" key={a.id}>
               {a.filename}
-              <button title={`Remove ${a.filename}`}
+              <Tooltip label={`Remove ${a.filename}`}><button
                 aria-label={`Remove ${a.filename}`}
                 disabled={busy}
                 onClick={() =>
@@ -486,7 +486,7 @@ export function Composer({
                 }
               >
                 <Trash2 size={14} />
-              </button>
+              </button></Tooltip>
             </span>
           ))}
         </div>
@@ -498,7 +498,7 @@ export function Composer({
           >
             {working === "send" ? due ? "Scheduling…" : "Sending…" : due ? "Schedule send" : "Send"}
           </Button>
-          <label className="file-button" title="Attach files">
+          <Tooltip label="Attach files"><label className="file-button">
             <Paperclip size={18} />
             <span className="sr-only">Attach files</span>
             <input
@@ -511,15 +511,15 @@ export function Composer({
                 e.target.value = "";
               }}
             />
-          </label>
+          </label></Tooltip>
           <SendLater value={due} disabled={busy || conflict} onChange={setDue} />
           <span role="status" className="save-status">
             {working === "attach" ? "Attaching files…" : status === "Saved" ? "Draft saved" : status}
           </span>
           {status === "Not saved" && !recipientError && !conflict && (
-            <button title="Retry save" onClick={() => void save().catch(() => {})}>
+            <Tooltip label="Retry save"><button onClick={() => void save().catch(() => {})}>
               Retry save
-            </button>
+            </button></Tooltip>
           )}
         </footer>
       </div>

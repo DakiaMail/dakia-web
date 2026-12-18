@@ -2,7 +2,7 @@ import { useContext, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { Account, Draft, Message } from "@dakia/api-types";
-import { Button, Toast } from "@dakia/ui";
+import { Button, Toast, Tooltip } from "@dakia/ui";
 import { MailMinus } from "@dakia/ui/icons";
 import { api, accountPath, ApiFailure, key, request } from "./api";
 import { SenderCleanup } from "./SenderCleanup";
@@ -100,7 +100,7 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
     {notice ? "Unsubscribe request sent" : undefined}
   </Toast>;
   return <div className="unsubscribe">
-    {action?.kind === "web" ? <a className={lazy ? undefined : "unsubscribe-trigger"} href={action.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{!lazy && <MailMinus size={15} aria-hidden="true" />}Unsubscribe <span className="unsubscribe-domain">{new URL(action.url).hostname}</span></a> : <button title="Unsubscribe" ref={trigger} className="unsubscribe-trigger" aria-disabled={busy || undefined} onClick={() => void confirm()}><MailMinus size={15} aria-hidden="true" />Unsubscribe</button>}
+    {action?.kind === "web" ? <a className={lazy ? undefined : "unsubscribe-trigger"} href={action.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{!lazy && <MailMinus size={15} aria-hidden="true" />}Unsubscribe <span className="unsubscribe-domain">{new URL(action.url).hostname}</span></a> : <Tooltip label="Unsubscribe"><button ref={trigger} className="unsubscribe-trigger" aria-disabled={busy || undefined} onClick={() => void confirm()}><MailMinus size={15} aria-hidden="true" />Unsubscribe</button></Tooltip>}
     {toastStack ? createPortal(toast, toastStack) : toast}
     {failure && !open && <><p role="alert" className="error">{failure}</p>{fallback && <button ref={fallbackTrigger} onClick={() => setOpen(true)}>Review unsubscribe page</button>}</>}
     {open && (success ? account && <CompactDialog title="Review sender mail" closeLabel="Done" onClose={close} restoreFocus={() => trigger.current}>
@@ -113,7 +113,7 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
         {fallback && <p>The request may already have been processed. You can open the sender-provided unsubscribe page to check or finish unsubscribing. Opening it may change your subscription. Dakia cannot verify the result.</p>}
         <div className="form-actions">
           {fallback && <a className="button" href={fallback} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open unsubscribe page <span>{new URL(fallback).hostname}</span></a>}
-          <button title="Close" onClick={close}>Close</button>
+          <Tooltip label="Close"><button onClick={close}>Close</button></Tooltip>
         </div>
       </div>
     </Modal>)}

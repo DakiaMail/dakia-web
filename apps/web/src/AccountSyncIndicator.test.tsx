@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderWithUI as render } from "./testing/renderWithUI";
 import { AccountSyncIndicator } from "./AccountSyncIndicator";
 import { api } from "./api";
 import type { Account } from "@dakia/api-types";

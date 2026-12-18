@@ -1,3 +1,4 @@
+import { Tooltip } from "@dakia/ui";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { extraApi } from "./extra-api";
@@ -96,8 +97,7 @@ export function RecipientField({
           aria-label={`${label} suggestions`}
         >
           {options.map((a, index) => (
-            <button title={`Add ${a.email}`}
-              key={a.email}
+            <Tooltip label={`Add ${a.email}`} key={a.email}><button
               type="button"
               role="option"
               id={`recipient-${label}-${index}`}
@@ -106,7 +106,7 @@ export function RecipientField({
               onClick={() => choose(a.email)}
             >
               {a.name && <b>{a.name}</b>} {a.email}
-            </button>
+            </button></Tooltip>
           ))}
         </span>
       )}

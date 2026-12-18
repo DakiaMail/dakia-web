@@ -1,3 +1,4 @@
+import { Tooltip } from "@dakia/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { Account } from "@dakia/api-types";
 import { api } from "./api";
@@ -14,5 +15,5 @@ export function AccountSyncIndicator({ account, online }: { account: Account; on
   // Unknown/offline/error is not evidence of activity. Coverage and cached mail
   // fetches deliberately do not drive this indicator.
   if (!enabled || activity.isError || activity.data !== true) return null;
-  return <span className="account-sync" role="img" aria-label={`Syncing ${account.display_name}`} title={`Syncing ${account.display_name}`} />;
+  return <Tooltip label={`Syncing ${account.display_name}`}><span className="account-sync" role="img" aria-label={`Syncing ${account.display_name}`} /></Tooltip>;
 }

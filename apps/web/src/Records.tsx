@@ -1,4 +1,4 @@
-import { Button } from "@dakia/ui";
+import { Button, Tooltip } from "@dakia/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { Account, Draft, Submission } from "@dakia/api-types";
 import { extraApi } from "./extra-api";
@@ -36,9 +36,8 @@ export function DraftList({
               <ErrorNotice error={rows} />
             ) : rows.length ? (
               rows.map((d) => (
-                <button title={`Open draft: ${d.subject || "(No subject)"}`}
+                <Tooltip label={`Open draft: ${d.subject || "(No subject)"}`} key={d.id}><button
                   className="draft-row"
-                  key={d.id}
                   onClick={() => onOpen(d)}
                 >
                   <b>{d.subject || "(No subject)"}</b>
@@ -46,7 +45,7 @@ export function DraftList({
                     {[...d.to, ...d.cc, ...d.bcc].map((a) => a.email).join(", ") || "No recipients"}
                   </span>
                   <small>{new Date(d.saved_at).toLocaleString()}</small>
-                </button>
+                </button></Tooltip>
               ))
             ) : (
               <p>No drafts</p>

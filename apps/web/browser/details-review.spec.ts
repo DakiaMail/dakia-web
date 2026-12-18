@@ -72,7 +72,7 @@ for(const [width,dark,reduced] of [[390,true,true],[1480,true,false],[1480,false
  await fixture(page);await page.getByRole('tab',{name:'All',exact:true}).click();await page.getByRole('button',{name:'Codes',exact:true}).click();
  await page.evaluate(()=>document.fonts.ready);
  const button=page.getByRole('button',{name:'Copy code',exact:true});const before=await button.boundingBox();await button.focus();await page.keyboard.press('Enter');
- await expect(button).toHaveAttribute('data-copy-state','copied');await expect(button).toBeFocused();await expect(button).toHaveAttribute('title','Copied');
+ await expect(button).toHaveAttribute('data-copy-state','copied');await expect(button).toBeFocused();await expect(page.getByRole('tooltip')).toHaveText('Copied');
  expect(await page.evaluate(()=>(window as any).copied)).toBe('937449');await expect(page.locator('.conversation-title')).toHaveCount(0);
  const after=await button.boundingBox();expect(after!.width).toBe(before!.width);expect(after!.height).toBe(before!.height);
  const duration=await button.locator('[data-icon="copied"]').evaluate(el=>getComputedStyle(el).transitionDuration);

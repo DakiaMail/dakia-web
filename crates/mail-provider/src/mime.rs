@@ -48,6 +48,17 @@ impl PreparedMessage {
         recipients: Vec<String>,
         max_encoded_bytes: usize,
     ) -> Result<Self> {
+        Self::restore_as(config, None, raw, recipients, max_encoded_bytes)
+    }
+
+    /// The caller must authorize the alias against the submission's account.
+    pub fn restore_as(
+        config: &Config,
+        alias: Option<&str>,
+        raw: Vec<u8>,
+        recipients: Vec<String>,
+        max_encoded_bytes: usize,
+    ) -> Result<Self> {
         if raw.len() > max_encoded_bytes {
             return Err(error(
                 ErrorKind::InvalidInput,
@@ -57,12 +68,12 @@ impl PreparedMessage {
         let parsed = mail_parser::MessageParser::default()
             .parse(&raw)
             .ok_or_else(|| error(ErrorKind::InvalidInput, "invalid persisted MIME"))?;
-        let primary = parse_mailbox(&config.primary_address)?;
+        let sender = sending_mailbox(config, alias)?;
         let from = parsed
             .from()
             .and_then(|a| a.first())
             .and_then(|a| a.address());
-        if from != Some(primary.email.as_ref())
+        if from != Some(sender.email.as_ref())
             || parsed.from().is_none_or(|a| a.iter().count() != 1)
             || parsed.bcc().is_some()
             || parsed.message_id().is_none()
@@ -76,7 +87,7 @@ impl PreparedMessage {
             .iter()
             .map(|r| parse_mailbox(r).map(|m| m.email))
             .collect::<Result<Vec<_>>>()?;
-        let envelope = lettre::address::Envelope::new(Some(primary.email), to)
+        let envelope = lettre::address::Envelope::new(Some(sender.email), to)
             .map_err(|_| error(ErrorKind::InvalidInput, "invalid persisted envelope"))?;
         Ok(Self {
             envelope,
@@ -88,6 +99,16 @@ impl PreparedMessage {
 }
 pub fn assemble(
     config: &Config,
+    draft: Compose,
+    max_encoded_bytes: usize,
+) -> Result<PreparedMessage> {
+    assemble_as(config, None, draft, max_encoded_bytes)
+}
+
+/// The caller must authorize the alias against the submission's account.
+pub fn assemble_as(
+    config: &Config,
+    alias: Option<&str>,
     draft: Compose,
     max_encoded_bytes: usize,
 ) -> Result<PreparedMessage> {
@@ -124,10 +145,7 @@ pub fn assemble(
     if total > 20 * 1024 * 1024 {
         return Err(error(ErrorKind::InvalidInput, "attachments exceed 20 MiB"));
     }
-    let from: Mailbox = config
-        .primary_address
-        .parse()
-        .map_err(|_| error(ErrorKind::InvalidInput, "invalid primary sending identity"))?;
+    let from = sending_mailbox(config, alias)?;
     let mut builder = Message::builder()
         .from(from)
         .message_id(Some(draft.message_id))
@@ -211,6 +229,25 @@ fn message_id_header(value: &str, single: bool) -> Result<String> {
     }
     Ok(ids.join(" "))
 }
+pub fn alias_address(value: &str) -> Result<lettre::Address> {
+    if !value.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        if let Ok(address) = value.parse() {
+            return Ok(address);
+        }
+    }
+    Err(error(ErrorKind::InvalidInput, "invalid send-as address"))
+}
+
+fn sending_mailbox(config: &Config, alias: Option<&str>) -> Result<Mailbox> {
+    match alias {
+        Some(alias) => Ok(Mailbox::new(None, alias_address(alias)?)),
+        None => config
+            .primary_address
+            .parse()
+            .map_err(|_| error(ErrorKind::InvalidInput, "invalid primary sending identity")),
+    }
+}
+
 fn parse_mailbox(s: &str) -> Result<Mailbox> {
     s.parse()
         .map_err(|_| error(ErrorKind::InvalidInput, "invalid recipient address"))

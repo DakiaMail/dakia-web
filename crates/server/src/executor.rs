@@ -2,7 +2,10 @@
 #[cfg(test)]
 #[path = "executor_tests.rs"]
 mod tests;
-use crate::{mail::configuration, App};
+use crate::{
+    mail::{configuration, send_as_allowed},
+    App,
+};
 use async_trait::async_trait;
 use chrono::{SecondsFormat, Utc};
 use dakia_domain::*;
@@ -56,11 +59,18 @@ async fn prepare(
     a: &AuthorizedAccount,
     s: &Submission,
 ) -> dakia_storage::Result<PreparedMessage> {
-    let config = configuration(a, &store.credential(a).await?);
+    let input = store.credential(a).await?;
+    let config = configuration(a, &input);
+    let draft = store.submission_snapshot(a, &s.id).await?;
+    let alias = draft.from_alias.as_deref();
+    if let Some(alias) = alias {
+        if !send_as_allowed(store, a, &input, alias).await? {
+            return Err(dakia_storage::Error::Invalid);
+        }
+    }
     let persisted = if let Some(mime) = store.mime(a, &s.id).await? {
         mime
     } else {
-        let draft = store.submission_snapshot(a, &s.id).await?;
         let mut attachments = Vec::new();
         for attachment in draft.attachments {
             let (metadata, bytes) = store.attachment(a, &attachment.id).await?;
@@ -71,8 +81,9 @@ async fn prepare(
             });
         }
         let message_id = format!("<{}@dakia.local>", s.id);
-        let prepared = mime::assemble(
+        let prepared = mime::assemble_as(
             &config,
+            alias,
             Compose {
                 to: draft.to.into_iter().map(|a| a.email).collect(),
                 cc: draft.cc.into_iter().map(|a| a.email).collect(),
@@ -100,8 +111,9 @@ async fn prepare(
             )
             .await?
     };
-    PreparedMessage::restore(
+    PreparedMessage::restore_as(
         &config,
+        alias,
         persisted.raw,
         persisted.recipients,
         30 * 1024 * 1024,

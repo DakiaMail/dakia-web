@@ -11,6 +11,7 @@ async fn send_case(
     reject_recipient: bool,
     lost_ack: bool,
     explicit_rejection: bool,
+    alias: Option<&str>,
 ) {
     let fixture = Fixture::new().await;
     let config = fixture.config(security);
@@ -20,7 +21,10 @@ async fn send_case(
             lettre::transport::smtp::client::Certificate::from_pem(fixture.pem.as_bytes()).unwrap(),
         )
         .unwrap();
-    let prepared = assemble(&config, compose(), 1024 * 1024).unwrap();
+    let prepared =
+        mime::assemble_as(&config, alias, compose(), 1024 * 1024).unwrap();
+    let from = alias.unwrap_or(&config.primary_address).to_owned();
+    let envelope_from = from.clone();
     let entered = Arc::new(AtomicBool::new(false));
     let server_entered = entered.clone();
     let server = tokio::spawn(async move {
@@ -28,7 +32,7 @@ async fn send_case(
         smtp_login(&mut w, security == Security::StartTls).await;
         assert!(line(&mut w)
             .await
-            .starts_with("MAIL FROM:<sender@example.test>"));
+            .starts_with(&format!("MAIL FROM:<{envelope_from}>")));
         reply(&mut w, "250 sender ok\r\n").await;
         assert!(line(&mut w).await.starts_with("RCPT TO:<to@example.test>"));
         reply(&mut w, "250 recipient ok\r\n").await;
@@ -85,6 +89,7 @@ async fn send_case(
         let parsed = mail_parser::MessageParser::default()
             .parse(raw.as_bytes())
             .unwrap();
+        assert_eq!(parsed.from().unwrap().first().unwrap().address(), Some(from.as_str()));
         assert!(parsed.bcc().is_none());
         assert!(raw.contains("In-Reply-To: <parent@example.test>"));
         assert!(raw.contains("References: <ancestor@example.test> <parent@example.test>"));
@@ -99,23 +104,27 @@ async fn send_case(
 }
 #[tokio::test]
 async fn tls_delivered_mime_bcc_attachment_and_gate() {
-    send_case(Security::Tls, false, false, false).await;
+    send_case(Security::Tls, false, false, false, None).await;
+}
+#[tokio::test]
+async fn send_as_uses_alias_in_envelope_and_header_with_mailbox_login() {
+    send_case(Security::Tls, false, false, false, Some("sales@example.test")).await;
 }
 #[tokio::test]
 async fn starttls_delivered_mime() {
-    send_case(Security::StartTls, false, false, false).await;
+    send_case(Security::StartTls, false, false, false, None).await;
 }
 #[tokio::test]
 async fn rejected_recipient_aborts_all_before_data() {
-    send_case(Security::Tls, true, false, false).await;
+    send_case(Security::Tls, true, false, false, None).await;
 }
 #[tokio::test]
 async fn lost_final_ack_is_unknown_not_retryable() {
-    send_case(Security::Tls, false, true, false).await;
+    send_case(Security::Tls, false, true, false, None).await;
 }
 #[tokio::test]
 async fn explicit_post_data_rejection_is_known_failure() {
-    send_case(Security::Tls, false, false, true).await;
+    send_case(Security::Tls, false, false, true, None).await;
 }
 #[tokio::test]
 async fn invalid_tls_never_authenticates() {

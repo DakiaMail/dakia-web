@@ -79,7 +79,7 @@ impl MailProvider for Provider {
         })
     }
 }
-async fn setup() -> (tempfile::TempDir, Store, AuthorizedAccount, Submission) {
+async fn setup(alias: Option<&str>) -> (tempfile::TempDir, Store, AuthorizedAccount, Submission) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), [1; 32]).await.unwrap();
     let user = store
@@ -89,7 +89,8 @@ async fn setup() -> (tempfile::TempDir, Store, AuthorizedAccount, Submission) {
     let input: ConnectAccount = serde_json::from_value(serde_json::json!({"email":"owner@example.invalid","display_name":"Fixture","provider":"imap","imap_host":"imap.example.invalid","imap_port":993,"imap_tls":"implicit","smtp_host":"smtp.example.invalid","smtp_port":465,"smtp_tls":"implicit","username":"owner","password":"fixture-only"})).unwrap();
     let account = store.connect(&user, &input).await.unwrap();
     let a = store.authorize(&user, &account.id).await.unwrap();
-    let draft: Draft = serde_json::from_value(serde_json::json!({"id":"draft","account_id":a.id(),"revision":0,"to":[{"email":"recipient@example.invalid","name":null}],"cc":[],"bcc":[{"email":"private@example.invalid","name":null}],"subject":"Synthetic only","text":"Original snapshot","html":"<p>Original snapshot</p>","in_reply_to":null,"references":[],"attachments":[],"saved_at":""})).unwrap();
+    let mut draft: Draft = serde_json::from_value(serde_json::json!({"id":"draft","account_id":a.id(),"revision":0,"to":[{"email":"recipient@example.invalid","name":null}],"cc":[],"bcc":[{"email":"private@example.invalid","name":null}],"subject":"Synthetic only","text":"Original snapshot","html":"<p>Original snapshot</p>","in_reply_to":null,"references":[],"attachments":[],"saved_at":""})).unwrap();
+    draft.from_alias = alias.map(str::to_owned);
     let draft = store.save_draft(&a, draft).await.unwrap();
     let submission = store
         .submit(
@@ -126,6 +127,55 @@ async fn setup() -> (tempfile::TempDir, Store, AuthorizedAccount, Submission) {
     (dir, store, a, claimed)
 }
 #[tokio::test]
+async fn send_as_uses_the_snapshot_and_rechecks_the_alias_on_retry() {
+    let alias = "sales@example.invalid";
+    let (_dir, store, account, submission) = setup(Some(alias)).await;
+    assert!(matches!(
+        prepare(&store, &account, &submission).await,
+        Err(dakia_storage::Error::Invalid)
+    ));
+    let settings = MailboxSettings {
+        send_as: vec![alias.into()],
+        ..Default::default()
+    };
+    store
+        .put_provider_document(
+            &account,
+            "mailbox-settings",
+            &serde_json::to_string(&settings).unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut draft = store.draft(&account, "draft").await.unwrap();
+    draft.from_alias = None;
+    store.save_draft(&account, draft).await.unwrap();
+
+    let prepared = prepare(&store, &account, &submission).await.unwrap();
+    let restored = prepare(&store, &account, &submission).await.unwrap();
+    assert_eq!(prepared.raw(), restored.raw());
+    let message = mail_parser::MessageParser::default()
+        .parse(restored.raw())
+        .unwrap();
+    assert_eq!(
+        message.from().unwrap().first().unwrap().address(),
+        Some(alias)
+    );
+    let without_aliases = MailboxSettings::default();
+    store
+        .put_provider_document(
+            &account,
+            "mailbox-settings",
+            &serde_json::to_string(&without_aliases).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        prepare(&store, &account, &submission).await,
+        Err(dakia_storage::Error::Invalid)
+    ));
+}
+
+#[tokio::test]
 async fn smtp_outcomes_are_durable_and_filing_never_resends() {
     for (outcome, expected) in [
         (
@@ -145,7 +195,7 @@ async fn smtp_outcomes_are_durable_and_filing_never_resends() {
             SubmissionState::Failed,
         ),
     ] {
-        let (_dir, store, a, s) = setup().await;
+        let (_dir, store, a, s) = setup(None).await;
         let provider = Provider {
             outcome,
             sends: AtomicUsize::new(0),
@@ -246,7 +296,7 @@ impl MailProvider for ProviderManagedFiling {
 
 #[tokio::test]
 async fn provider_managed_filing_wakes_discovered_sent_head() {
-    let (_dir, store, a, claimed) = setup().await;
+    let (_dir, store, a, claimed) = setup(None).await;
     store
         .put_provider_document(
             &a,
@@ -284,7 +334,7 @@ async fn provider_managed_filing_wakes_discovered_sent_head() {
 }
 #[tokio::test]
 async fn agent_send_permission_is_checked_again_at_smtp_boundary() {
-    let (_dir, store, a, old) = setup().await;
+    let (_dir, store, a, old) = setup(None).await;
     let c = store
         .control_repository()
         .create_agent(a.user_id(), "connection-fixture", "Agent", "hash-only", 0)
@@ -342,7 +392,7 @@ async fn agent_send_permission_is_checked_again_at_smtp_boundary() {
 
 #[tokio::test]
 async fn cancel_before_data_prevents_send() {
-    let (_dir, store, a, s) = setup().await;
+    let (_dir, store, a, s) = setup(None).await;
     store
         .transition(
             &a,

@@ -165,7 +165,7 @@ export class DemoMailbox {
       const id = `sent-${submission.id}`;
       const parent = Object.values(this.state.contents).find(c => c.message.account_id === account.id && c.message_id === d.in_reply_to);
       this.state.contents[identity(account.id, id)] = {
-        message: { id, account_id: account.id, provider_id: id, thread_id: parent?.message.thread_id || id, sender: { name: "Alex Morgan", email: account.email }, to: d.to, subject: d.subject, preview: d.text.slice(0, 180), received_at: submission.due_at, folder_ids: [this.state.settings[account.id]?.sent_folder || "Sent"], unread: false, starred: false, category: "People", category_status: "ready", revision: 1 },
+        message: { id, account_id: account.id, provider_id: id, thread_id: parent?.message.thread_id || id, sender: { name: d.from_alias ? null : "Alex Morgan", email: d.from_alias || account.email }, to: d.to, subject: d.subject, preview: d.text.slice(0, 180), received_at: submission.due_at, folder_ids: [this.state.settings[account.id]?.sent_folder || "Sent"], unread: false, starred: false, category: "People", category_status: "ready", revision: 1 },
         text: d.text, html: d.html, attachments: d.attachments, message_id: `<${id}@northline.example>`, references: d.references, cc: d.cc, reply_to: [], detected_language: "en",
       };
       submission.state = "accepted"; submission.filing_status = "filed"; submission.revision++;

@@ -322,6 +322,7 @@ pub(crate) async fn execute(
         let draft = Draft {
             id: format!("unsubscribe:{id}"),
             account_id: account.clone(),
+            from_alias: None,
             revision: 1,
             to: vec![Address {
                 email: to.clone(),

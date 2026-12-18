@@ -2,4 +2,4 @@
 import type { Address } from "./Address";
 import type { Attachment } from "./Attachment";
 
-export type Draft = { id: string, account_id: string, revision: number, to: Array<Address>, cc: Array<Address>, bcc: Array<Address>, subject: string, text: string, html: string, in_reply_to: string | null, references: Array<string>, attachments: Array<Attachment>, saved_at: string, };
+export type Draft = { id: string, account_id: string, from_alias?: string, revision: number, to: Array<Address>, cc: Array<Address>, bcc: Array<Address>, subject: string, text: string, html: string, in_reply_to: string | null, references: Array<string>, attachments: Array<Attachment>, saved_at: string, };

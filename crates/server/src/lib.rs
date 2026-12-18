@@ -122,6 +122,10 @@ impl IntoResponse for ApiFailure {
                     "content_reference_changed" => {
                         "This message changed while loading. Try opening it again.".into()
                     }
+                    "send_as_unavailable" => {
+                        "This sender address is no longer available. Choose another From address."
+                            .into()
+                    }
                     "message_too_large" => {
                         "This message is too large to open here. Open it in your mail provider."
                             .into()
@@ -887,6 +891,12 @@ async fn save_draft(
     let a = app.store.authorize(&user.user, &account).await?;
     if d.id != id || d.account_id != a.id() || d.attachments.len() > 100 {
         return Err(ApiFailure(StatusCode::BAD_REQUEST, "id_mismatch"));
+    }
+    if let Some(alias) = &d.from_alias {
+        let input = app.store.credential(&a).await?;
+        if !mail::send_as_allowed(&app.store, &a, &input, alias).await? {
+            return Err(ApiFailure(StatusCode::BAD_REQUEST, "send_as_unavailable"));
+        }
     }
     // Materialize only explicitly selected received parts. Browser metadata is not trusted.
     for part in &mut d.attachments {

@@ -1,18 +1,21 @@
 import { Button, Disclosure, InlineNotice } from "@dakia/ui";
 import { useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Account, MailboxSettings } from "@dakia/api-types";
-import { api } from "./api";
+import { api, ApiFailure } from "./api";
 import { extraApi } from "./extra-api";
 import { Modal } from "./ui";
 export function MailboxSettingsDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+  const client = useQueryClient();
   const returnToForm = useRef(false);
   const settings = useQuery({ queryKey: ["mailbox-settings", account.id], queryFn: () => api.mailboxSettings(account.id) });
   const folders = useQuery({ queryKey: ["folders", account.id], queryFn: () => extraApi.folders(account.id) });
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   return <Modal title={`Mailbox settings: ${account.display_name}`} onClose={() => { if (!busy) onClose(); }}>
-    {error != null && <InlineNotice error>Couldn’t save mailbox settings. Try again.</InlineNotice>}
+    {error != null && <InlineNotice error>{error instanceof ApiFailure && error.code === "invalid_send_as"
+      ? "Enter up to 50 distinct email addresses. Leave out your main address."
+      : "Couldn’t save mailbox settings. Try again."}</InlineNotice>}
     {(settings.isError || folders.isError) && <InlineNotice error action={<Button variant="tertiary" onClick={() => {
       returnToForm.current = !settings.data || !folders.data;
       if (settings.isError) void settings.refetch();
@@ -27,9 +30,14 @@ export function MailboxSettingsDialog({ account, onClose }: { account: Account; 
         full_imap_exposure_confirmed: data.get("exposure") === "on",
         sent_folder: folder("sent_folder"), archive_folder: folder("archive_folder"), trash_folder: folder("trash_folder"),
         received_cache_budget: Number(data.get("cache")) * 1024 * 1024,
+        send_as: String(data.get("send_as") || "").split(/[,\n]/).map(address => address.trim()).filter(Boolean),
       };
       setBusy(true); setError(undefined);
-      try { await api.configureMailbox(account.id, payload); onClose(); }
+      try {
+        const updated = await api.configureMailbox(account.id, payload);
+        client.setQueryData(["mailbox-settings", account.id], updated);
+        onClose();
+      }
       catch (error) { setError(error); }
       finally { setBusy(false); }
     }}>
@@ -49,6 +57,12 @@ export function MailboxSettingsDialog({ account, onClose }: { account: Account; 
       {account.provider === "gmail" && <label className="checkbox-label">
         <input type="checkbox" name="exposure" defaultChecked={settings.data.full_imap_exposure_confirmed} disabled={busy} />
         I checked Gmail settings: all labels are shown in IMAP and folder message limits are disabled.
+      </label>}
+      {account.provider === "imap" && <label>
+        <span id="mailbox-send-as-label">Send-as addresses</span>
+        <textarea name="send_as" rows={3} spellCheck={false} autoCapitalize="none"
+          aria-labelledby="mailbox-send-as-label" aria-describedby="mailbox-send-as-help" defaultValue={settings.data.send_as?.join("\n")} disabled={busy} />
+        <span id="mailbox-send-as-help">One address per line. Use addresses your mail provider allows this mailbox to send from.</span>
       </label>}
       <Disclosure label="Storage"><label>Older message cache (MiB)
         <input type="number" name="cache" min="1" max="4095" required defaultValue={Math.floor(settings.data.received_cache_budget / 1024 / 1024)} disabled={busy} />

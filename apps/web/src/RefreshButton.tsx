@@ -12,6 +12,7 @@ export function RefreshButton({ updating, failed, status, onRefresh }: {
       <Tooltip label={status}><button
         className={`header-refresh${updating ? " is-updating" : ""}${failed ? " has-error" : ""}`}
         aria-label="Refresh mail"
+        aria-description={status}
         onClick={onRefresh}
       >
         <RefreshCw size={17} aria-hidden="true" />

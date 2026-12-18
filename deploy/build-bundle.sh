@@ -14,7 +14,7 @@ cargo test --workspace --locked
 cargo build --release --locked -p dakia-server
 rm -rf deploy/bundle/bin deploy/bundle/licenses deploy/bundle/classifier
 mkdir -p deploy/bundle/bin
-for binary in dakia-server dakia-admin dakia-healthcheck dakia-classifier-check dakia-search-model-check; do
+for binary in dakia-server dakia-admin dakia-healthcheck dakia-classifier-check; do
     cp "target/release/$binary" "deploy/bundle/bin/$binary"
     strip "deploy/bundle/bin/$binary"
 done
@@ -33,10 +33,9 @@ cp workers/translation/DESKTOP_THIRD_PARTY_NOTICES.md deploy/bundle/licenses/
 cp node_modules/@fontsource-variable/ibm-plex-sans/LICENSE deploy/bundle/licenses/IBM-Plex-Sans-OFL-1.1.txt
 # Empty the generated assets only, never application data or source.
 python3 -c 'from pathlib import Path; import shutil; p=Path("deploy/bundle/web"); shutil.rmtree(p,ignore_errors=True); shutil.copytree("apps/web/dist",p)'
-python3 -c 'from pathlib import Path; import shutil; [(shutil.rmtree(Path("deploy/bundle")/dst,ignore_errors=True),shutil.copytree(src,Path("deploy/bundle")/dst,ignore=shutil.ignore_patterns("test",".download-*",".model-*"))) for src,dst in [("workers","workers"),("crates/inference/assets/multilingual-e5-small","search-model")]]; [shutil.copy2(p,"deploy/bundle/bin") for p in Path("target/release").glob("libonnxruntime.so*")]'
+python3 -c 'from pathlib import Path; import shutil; [(shutil.rmtree(Path("deploy/bundle")/dst,ignore_errors=True),shutil.copytree(src,Path("deploy/bundle")/dst,ignore=shutil.ignore_patterns("test",".download-*",".model-*"))) for src,dst in [("workers","workers")]]'
 # Test copied dependencies and WASM, not only the source checkout.
 node deploy/bundle/workers/translation/smoke.mjs
 deploy/bundle/bin/dakia-classifier-check
-DAKIA_SEARCH_MODEL_DIR=deploy/bundle/search-model deploy/bundle/bin/dakia-search-model-check
-tar -C deploy/bundle -czf deploy/bundle/runtime.tar.gz bin web workers search-model licenses scripts Dockerfile repair.Dockerfile SEARCH_REPAIR.md LICENSE THIRD_PARTY_NOTICES.md
+tar -C deploy/bundle -czf deploy/bundle/runtime.tar.gz bin web workers licenses scripts Dockerfile repair.Dockerfile SEARCH_REPAIR.md LICENSE THIRD_PARTY_NOTICES.md
 sha256sum deploy/bundle/runtime.tar.gz

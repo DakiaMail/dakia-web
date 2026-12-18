@@ -288,7 +288,7 @@ async fn all_starred_pages_bodies_accounts_restart_and_offline_open() {
         for (a, p) in [(&a, &one), (&b, &two)] {
             let before = p.fetches.load(Ordering::SeqCst);
             tick(&app, a).await.unwrap();
-            assert!(p.fetches.load(Ordering::SeqCst) <= before + 2);
+            assert_eq!(p.fetches.load(Ordering::SeqCst), before);
         }
     }
     body_cycle(&app, &a).await;
@@ -298,8 +298,14 @@ async fn all_starred_pages_bodies_accounts_restart_and_offline_open() {
     assert!(one.visits.lock().await.contains(&("Archive".into(), 50)));
     assert_eq!(rows(&app, &a).await.len(), 73); // Gmail stable IDs dedupe labels
     assert_eq!(rows(&app, &b).await.len(), 106); // IMAP identities remain folder-local
-    assert_eq!(one.fetches.load(Ordering::SeqCst), 73);
-    assert_eq!(two.fetches.load(Ordering::SeqCst), 106);
+    for (account, provider) in [(&a, &one), (&b, &two)] {
+        assert_eq!(provider.fetches.load(Ordering::SeqCst), 0);
+        let m = rows(&app, account).await[0].clone();
+        let c = app.mail.content(&app.store, account, &m.id).await.unwrap();
+        assert_eq!(c.attachments.len(), 1);
+    }
+    assert_eq!(one.fetches.load(Ordering::SeqCst), 1);
+    assert_eq!(two.fetches.load(Ordering::SeqCst), 1);
     one.offline.store(true, Ordering::SeqCst);
     two.offline.store(true, Ordering::SeqCst);
     // Restart runtime, reuse durable cursors and bodies rather than fetch again.
@@ -317,7 +323,7 @@ async fn all_starred_pages_bodies_accounts_restart_and_offline_open() {
     for a in [&a, &b] {
         resume(&app, a).await;
         tick(&app, a).await.unwrap();
-        for m in rows(&app, a).await {
+        for m in rows(&app, a).await.into_iter().take(1) {
             let c = app.mail.content(&app.store, a, &m.id).await.unwrap();
             assert_eq!(c.text.trim(), "Synthetic only");
             assert!(c.message.unread && c.message.starred);
@@ -332,8 +338,8 @@ async fn all_starred_pages_bodies_accounts_restart_and_offline_open() {
         assert!(state.contains("provider_unavailable"));
         assert!(!state.contains("private fixture"));
     }
-    assert_eq!(one.fetches.load(Ordering::SeqCst), 73);
-    assert_eq!(two.fetches.load(Ordering::SeqCst), 106);
+    assert_eq!(one.fetches.load(Ordering::SeqCst), 1);
+    assert_eq!(two.fetches.load(Ordering::SeqCst), 1);
     let id = rows(&app, &a).await[0].id.clone();
     assert!(app.store.cached_content(&b, &id).await.unwrap().is_none());
     // Real Starred navigation is local and paginates every cached account even
@@ -370,6 +376,7 @@ async fn transitions_eviction_missing_blobs_and_epoch_invalidation() {
     assert_eq!(all.len(), 4);
     // Unstar applies immediately to the next body walk and cached flags.
     let mut unstar = all[0].clone();
+    app.mail.content(&app.store, &a, &unstar.id).await.unwrap();
     unstar.starred = false;
     app.store.upsert_message(&a, unstar.clone()).await.unwrap();
     assert_eq!(rows(&app, &a).await.len(), 3);
@@ -382,20 +389,22 @@ async fn transitions_eviction_missing_blobs_and_epoch_invalidation() {
             .message
             .starred
     );
-    // Explicit eviction is respected, and warming repairs it on the next pass.
+    // Eviction is respected until an explicit open.
     app.store.evict_received(&a).await.unwrap();
     body_cycle(&app, &a).await;
     for m in rows(&app, &a).await {
-        assert!(app.store.cached_content(&a, &m.id).await.unwrap().is_some());
+        assert!(app.store.cached_content(&a, &m.id).await.unwrap().is_none());
+        assert!(app.mail.content(&app.store, &a, &m.id).await.is_ok());
     }
-    // Missing files also recover without requiring the owner to open the mail.
+    // Only the next explicit open repairs missing files.
     let cache = dir.path().join("cache").join(a.id());
     for file in std::fs::read_dir(cache).unwrap() {
         std::fs::remove_file(file.unwrap().path()).unwrap();
     }
     body_cycle(&app, &a).await;
     for m in rows(&app, &a).await {
-        assert!(app.store.cached_content(&a, &m.id).await.unwrap().is_some());
+        assert!(app.store.cached_content(&a, &m.id).await.unwrap().is_none());
+        assert!(app.mail.content(&app.store, &a, &m.id).await.is_ok());
     }
     // UIDVALIDITY changes exclude obsolete generic IMAP identities from warming.
     app.store
@@ -413,14 +422,13 @@ async fn transitions_eviction_missing_blobs_and_epoch_invalidation() {
         tick(&app, &a).await.unwrap();
     }
     assert_eq!(rows(&app, &a).await.len(), 6);
+    let before = provider.fetches.load(Ordering::SeqCst);
     body_cycle(&app, &a).await;
-    for m in rows(&app, &a).await {
-        assert!(app.store.cached_content(&a, &m.id).await.unwrap().is_some());
-    }
+    assert_eq!(provider.fetches.load(Ordering::SeqCst), before);
 }
 
 #[tokio::test]
-async fn verified_complete_snapshots_suppress_starred_work_across_restart_and_revoke_on_change() {
+async fn old_snapshots_do_not_suppress_starred_checks_across_restart() {
     let (dir, mut app, _user, a, _) = setup(0, 0).await;
     let provider = install(&app, &a, false, 1).await;
     let db = sqlx::SqlitePool::connect(&format!(
@@ -453,12 +461,12 @@ async fn verified_complete_snapshots_suppress_starred_work_across_restart_and_re
             .await
             .unwrap());
     }
-    // Four hours of five-minute eligibility windows, without provider calls.
+    // Each window permits one targeted FLAGGED page even with retained snapshots.
     for _ in 0..48 {
         tick(&app, &a).await.unwrap();
         resume(&app, &a).await;
     }
-    assert!(provider.visits.lock().await.is_empty());
+    assert_eq!(provider.visits.lock().await.len(), 48);
     app.mail = MailRuntime::default();
     app.mail
         .providers
@@ -466,7 +474,7 @@ async fn verified_complete_snapshots_suppress_starred_work_across_restart_and_re
         .await
         .insert(a.id().into(), provider.clone());
     tick(&app, &a).await.unwrap();
-    assert!(provider.visits.lock().await.is_empty());
+    assert_eq!(provider.visits.lock().await.len(), 49);
     app.store
         .put_provider_document(&a, "thread:epoch:INBOX", "2")
         .await
@@ -479,7 +487,7 @@ async fn verified_complete_snapshots_suppress_starred_work_across_restart_and_re
     provider.epoch.store(2, Ordering::SeqCst);
     resume(&app, &a).await;
     tick(&app, &a).await.unwrap();
-    assert_eq!(provider.visits.lock().await.len(), 1);
+    assert_eq!(provider.visits.lock().await.len(), 50);
     sqlx::query("UPDATE folder_scans SET coverage_limited=1 WHERE folder='Archive'")
         .execute(&db)
         .await

@@ -7,10 +7,8 @@ import { Button, DropdownMenu, DropdownMenuItem, IconButton, Toast, Tooltip, use
 import { DateTimeDialog } from "./DateTimeDialog";
 import { deviceTranslator } from "./deviceTranslation";
 import { useSearchSupplements } from "./useSearchSupplements";
-import { AccountIndexingProgress } from "./AccountIndexingProgress";
 import { useRuleUpdates } from "./mailRules";
 import { localMailCache } from "./localMailCache";
-import { useMessagePrefetch } from "./useMessagePrefetch";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -462,16 +460,16 @@ export function App() {
   }, [mail.data, providerRoots.length, mail.hasNextPage, mail.isFetching, mail.isError, mail.fetchNextPage]);
   // Warm exactly one following page without appending it or changing scroll.
   // Query keys bind both account scope and query. Foreground load reuses the
-  // same promise, so prefetched provider continuations are never fetched twice.
+  // same promise, so prefetched local continuations are never fetched twice.
   useEffect(() => {
-    if (q && lastContinuation && !mail.isFetching && !mail.isError)
+    if (q && lastContinuation && mail.data?.pages.at(-1)?.index_page && !mail.isFetching && !mail.isError)
       void client.prefetchQuery({
         queryKey: ["search-page", q, ids, categoryFilter, lastContinuation],
         queryFn: ({ signal }) => api.search(q, ids, lastContinuation, undefined, signal, false, false, true),
         staleTime: 30000,
         retry: false,
       });
-  }, [q, ids.join(","), categoryFilter, lastContinuation, mail.isFetching, mail.isError, client]);
+  }, [q, ids.join(","), categoryFilter, lastContinuation, mail.data, mail.isFetching, mail.isError, client]);
   const paginationStalled = supplements.stalled || !!lastContinuation && !!mail.data?.pageParams.includes(lastContinuation);
   const refreshInFlight = useRef<Promise<void> | null>(null);
   const refreshMail = useCallback(() => {
@@ -564,16 +562,6 @@ export function App() {
       selected
     : null;
 
-  const nextMessage = useMemo(() => {
-    if (!active) return;
-    let found = false;
-    for (const item of items) {
-      if (item.kind !== "mail") continue;
-      if (found) return item.message;
-      found = identity(item.message) === selectedRow;
-    }
-  }, [items, selectedRow]);
-  const prefetch = useMessagePrefetch(JSON.stringify([session.data?.user_id, account, nav, q, categoryFilter, ids, workspace]), nextMessage, listRef, rows);
   const submission = trackedSubmission?.submission;
   const scheduledForLater = trackedSubmission?.scheduledForLater ?? false;
   const submitState = useQuery({
@@ -947,7 +935,6 @@ export function App() {
   }
 
   async function open(m: Message, linkedAccount?: string) {
-    prefetch.foreground();
     if (!selected && listRef.current)
       positions.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] = listRef.current.scrollTop;
     const url = new URL(location.href);
@@ -1070,6 +1057,8 @@ export function App() {
   const coverage = mail.data?.pages.at(-1);
   const inboxCoverage = !q && nav === "INBOX" ? coverage : undefined;
   const inboxStale = !!inboxCoverage?.coverage.some(c => c.inbox?.stale);
+  const providerCoverage = new Map([...mail.data?.pages || [], ...supplements.pages].flatMap(page => page.coverage.map(status => [status.account_id, status.state] as const)));
+  const searchPartial = !!q && [...providerCoverage.values()].includes("partial");
   const searchIncomplete = !!q && [...mail.data?.pages || [], ...supplements.pages].some(page => page.coverage.some(c => c.state === "error"));
   const listReadFailed = mail.isError && !mail.isFetchNextPageError && !["Drafts", "Scheduled"].includes(nav);
   const mailError = accounts.error || error || deepLinkError;
@@ -1180,7 +1169,6 @@ export function App() {
           </button></Tooltip>
           {(accounts.data || []).map((a) => (
             <div className="account-entry" key={a.id}>
-            <AccountIndexingProgress account={a} online={online}>
             <button
               aria-pressed={account === a.id}
               className={account === a.id ? "selected" : ""}
@@ -1197,7 +1185,6 @@ export function App() {
                 <span className="account-state">{a.state}</span>
               )}
             </button>
-            </AccountIndexingProgress>
             </div>
           ))}
         </nav>
@@ -1259,6 +1246,8 @@ export function App() {
         </AutomatedFilterRail>}
         <div className="mail-list-area">
         {!workspace && selectionControls}
+        {q && !searchIncomplete && !fetchingMore && !mail.isFetching && !mail.isError && !supplements.hasError && (hasNext || searchPartial) &&
+          <p role="status" className="mail-load-status">{hasNext ? "Showing a page of matches. Load more to continue." : "Partial results. Some mail could not be checked."}</p>}
         <div className="pull-status" role="status" style={{ height: pull.refreshing ? 44 : pull.distance }}>
           {(pull.distance > 0 || pull.refreshing) && <span><RefreshCw size={15} />{pull.refreshing ? "Refreshing…" : pull.distance >= 64 ? "Release to refresh" : "Pull to refresh"}</span>}
         </div>
@@ -1279,7 +1268,7 @@ export function App() {
         ) : mail.isPending ? (
           <Empty title="Loading mail…" />
         ) : !rows.length && !mail.error && !supplements.hasError && !hasNext && !supplements.isFetching && !paginationStalled ? (
-          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No matches" : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Checking for mail…" : nav === "INBOX" ? view === "conversations" ? "No conversations" : typeFilter ? "No matching mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
+          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No matches" : nav === "INBOX" && coverage?.coverage.some(c => c.state === "pending") ? "Checking for mail…" : nav === "INBOX" ? view === "conversations" ? "No conversations" : typeFilter ? "No matching mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
             {q && <p>{coverage?.coverage.some(c => c.state !== "complete") ? "Try searching again in a moment." : "Try a different search."}</p>}
           </Empty></div>
         ) : (
@@ -1369,10 +1358,6 @@ export function App() {
                         <div className="message-main">
                         <button
                           className="message-open"
-                          onFocus={() => prefetch.request(item.message)}
-                          onMouseEnter={() => prefetch.request(item.message)}
-                          onMouseLeave={() => prefetch.clearIntent()}
-                          onBlur={() => prefetch.clearIntent()}
                           onClick={(e) => {
                             if (e.shiftKey) selectMessage(item.message, true, true);
                             else void open(item.message);

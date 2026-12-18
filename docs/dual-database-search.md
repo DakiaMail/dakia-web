@@ -1,5 +1,7 @@
 # Dual-database search implementation status
 
+> Historical benchmark record (2026-12-18). The measurements below describe the earlier archive-indexing implementation and do not describe current keyword coverage.
+
 The implementation passes the correctness and browser-search matrix below.
 It has not been released or deployed. Current ARM64 and AMD64 development
 packages pass offline inference, startup, sign-in configuration and restart checks.

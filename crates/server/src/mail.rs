@@ -14,7 +14,6 @@ mod initial_sync_bench;
 #[path = "mail_tests.rs"]
 mod integration_tests;
 mod reconcile;
-pub(crate) use reconcile::GmailMaintenance;
 #[path = "mail_references.rs"]
 mod references;
 use super::{ApiFailure, Result};
@@ -47,8 +46,7 @@ impl Drop for SyncActivity {
 }
 #[derive(Clone, Default)]
 pub struct MailRuntime {
-    pub(crate) search_policy_lock: Arc<Mutex<()>>,
-    pub(crate) search_queries: crate::search_query_model::QueryModel,
+    pub(crate) recent_limit: Option<u8>,
     pub(crate) gmail: Option<crate::gmail_oauth::GmailConfig>,
     pub(crate) microsoft: Option<crate::microsoft_oauth::MicrosoftConfig>,
     languages: Arc<crate::language::Detector>,
@@ -356,16 +354,10 @@ impl MailRuntime {
         self.microsoft = config;
         self
     }
-    pub fn with_search_model(mut self, path: std::path::PathBuf) -> Self {
-        self.search_queries = crate::search_query_model::QueryModel::configured(path);
+    pub fn with_recent_limit(mut self, limit: Option<u8>) -> Self {
+        self.recent_limit = limit;
         self
     }
-    pub fn with_search_model_enabled(mut self, path: std::path::PathBuf, enabled: bool) -> Self {
-        self.search_queries =
-            crate::search_query_model::QueryModel::configured_enabled(path, enabled);
-        self
-    }
-
     pub fn with_gmail(mut self, config: Option<crate::gmail_oauth::GmailConfig>) -> Self {
         self.gmail = config;
         self
@@ -797,6 +789,7 @@ impl MailRuntime {
         self.reconcile_page(store, a, folder, continuation, None)
             .await
     }
+    #[cfg(test)]
     pub(crate) async fn record_snapshot_page(
         &self,
         store: &Store,
@@ -1303,6 +1296,7 @@ impl MailRuntime {
     }
     /// Publish a provider batch body using the same cache and attachment path
     /// as opening the message. Do not hold the reader lock over provider I/O.
+    #[cfg(test)]
     pub(crate) async fn cache_prefetched_body(
         &self,
         store: &Store,

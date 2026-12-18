@@ -20,4 +20,4 @@ deploy/bundle
 
 .dakia-upgrades
 
-crates/inference/assets/multilingual-e5-small/.download-*
+crates/inference/assets/multilingual-e5-small/

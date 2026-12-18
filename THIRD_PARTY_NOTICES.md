@@ -50,12 +50,7 @@ license packaging step. Conversion runs locally without OCR or hosted APIs.
 
 ## Multilingual search embeddings
 
-Local search uses `intfloat/multilingual-e5-small`, upstream revision
-`614241f622f53c4eeff9890bdc4f31cfecc418b3`, declared MIT. Its quantized ONNX
-conversion is from `Xenova/multilingual-e5-small`, revision
-`761b726dd34fb83930e26aab4e9ac3899aa1fa78`. The pinned manifest records SHA-256
-hashes for the ONNX model, tokenizer and configuration. The runtime verifies the
-manifest against the build and verifies each asset before loading it.
+The following references document assets used by earlier releases. The keyword-only runtime does not distribute or load the E5 model.
 
 - https://huggingface.co/intfloat/multilingual-e5-small
 - https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78

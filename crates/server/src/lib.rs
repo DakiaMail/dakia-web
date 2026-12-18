@@ -23,11 +23,7 @@ pub mod push;
 mod releases;
 mod rules;
 mod search;
-pub mod search_lexical;
-pub mod search_models;
-pub mod search_policy;
-mod search_query_model;
-mod search_resources;
+#[cfg(test)]
 mod search_status;
 mod sender_cleanup;
 mod sender_mail;
@@ -236,10 +232,6 @@ pub fn router_with_shutdown(app: App, shutdown: tokio::sync::watch::Sender<bool>
             axum::routing::put(mcp::edit).delete(mcp::revoke),
         )
         .route(
-            "/search/settings",
-            get(search_policy::get_policy).put(search_policy::set_policy),
-        )
-        .route(
             "/translation/settings",
             get(translation_policy::get_policy).put(translation_policy::set_policy),
         )
@@ -297,7 +289,6 @@ pub fn router_with_shutdown(app: App, shutdown: tokio::sync::watch::Sender<bool>
         .route("/accounts/{account}/mailbox-counts", get(mailbox_counts))
         .route("/accounts/{account}/thread-counts", get(thread_counts))
         .route("/accounts/{account}/sync-active", get(sync_active))
-        .route("/accounts/{account}/indexing", get(search_status::status))
         .route(
             "/accounts/{account}/settings",
             get(mailbox_settings).put(save_mailbox_settings),

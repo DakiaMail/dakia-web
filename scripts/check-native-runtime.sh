@@ -12,7 +12,7 @@ runtime=$work/runtime
 export PATH=/usr/bin:/bin
 export LD_LIBRARY_PATH="$runtime"
 export DAKIA_DATA_DIR="$work/data" DAKIA_CREDENTIAL_KEY_FILE="$work/secrets/credential-key"
-export DAKIA_WEB_ROOT="$runtime/web" DAKIA_SEARCH_MODEL_DIR="$runtime/search-model"
+export DAKIA_WEB_ROOT="$runtime/web"
 export DAKIA_ORIGIN=https://mail.test DAKIA_RELEASE_CHECKS=false
 DAKIA_EXPECTED_RELEASE_VERSION=$(cat "$runtime/VERSION")
 export DAKIA_EXPECTED_RELEASE_VERSION
@@ -22,7 +22,6 @@ export DAKIA_MICROSOFT_CLIENT_ID=microsoft-image-fixture
 export DAKIA_MICROSOFT_CLIENT_SECRET=synthetic-image-smoke-only
 "$runtime/node" --version
 "$runtime/dakia-classifier-check"
-"$runtime/dakia-search-model-check"
 "$runtime/node" "$runtime/workers/translation/smoke.mjs"
 start() {
     "$runtime/dakia" > "$work/server.log" 2>&1 &

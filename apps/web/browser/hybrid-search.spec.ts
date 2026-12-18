@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { accounts, messages, page as original } from "./fixtures";
 import { mkdirSync } from "node:fs";
 for (const theme of ["light","dark"]) for (const viewport of [{width:1480,height:820},{width:390,height:568}]) {
-  test(`hybrid search keyboard ${theme} ${viewport.width}`,async({page})=>{
+  test(`cached and provider keyword search keyboard ${theme} ${viewport.width}`,async({page})=>{
     await page.setViewportSize(viewport);
     const requestOrder:string[]=[];
     let refreshed=false;
@@ -31,15 +31,15 @@ for (const theme of ["light","dark"]) for (const viewport of [{width:1480,height
           requestOrder.push(token||"initial");
           if(token==="work-mail-provider"){
             await heldArrival;
-            return route.fulfill({json:result([{...ranked,id:"mail-provider",subject:"A parcel update just arrived"}])});
+            return route.fulfill({json:result([{...ranked,id:"mail-provider",thread_id:"mail-thread",subject:"A parcel update just arrived"}])});
           }
           if(token==="work-provider"){
-            if(refreshed)return route.fulfill({json:result([{...ranked,id:"fresh-provider",subject:"Arrived since the previous search"}])});
+            if(refreshed)return route.fulfill({json:result([{...ranked,id:"fresh-provider",thread_id:"fresh-thread",subject:"Arrived since the previous search"}])});
             await heldWork;return route.fulfill({json:result([ranked])});
           }
           if(token==="personal-provider")return route.fulfill({json:{...result([provider]),search:{ranked:false,matches:[],degradation:[{account_id:"personal",code:"provider_literal_only"}]}}});
           if(token==="local-next"){await heldLocal;return route.fulfill({json:{...result([attachment]),search:{ranked:true,matches:[{account_id:"work",message_id:attachment.id,score:0.02,excerpt:"The delivery address appears in the attachment.",attachment:"report.pdf"}],degradation:[]}}});}
-          return route.fulfill({json:{...result([ranked],"local-next"),pending:true,cache_preview:true,index_page:true,search:{ranked:true,matches:[{account_id:"work",message_id:ranked.id,score:0.03,excerpt:"Your parcel will arrive tomorrow.",attachment:null}],degradation:[{account_id:"work",code:"semantic_search_unavailable"}]},supplement:[{account_id:"work",continuation:mailArrived?"work-mail-provider":"work-provider"},{account_id:"personal",continuation:"personal-provider"}]}});
+          return route.fulfill({json:{...result([ranked],"local-next"),pending:true,cache_preview:true,index_page:true,search:{ranked:true,matches:[{account_id:"work",message_id:ranked.id,score:0.03,excerpt:"Your parcel will arrive tomorrow.",attachment:null}],degradation:[]},supplement:[{account_id:"work",continuation:mailArrived?"work-mail-provider":"work-provider"},{account_id:"personal",continuation:"personal-provider"}]}});
         }
         return route.fulfill({json:original});
       }
@@ -75,14 +75,15 @@ for (const theme of ["light","dark"]) for (const viewport of [{width:1480,height
     expect(requestOrder).toContain("work-provider");expect(requestOrder).toContain("personal-provider");
     await expect(page.getByText("Your parcel will arrive tomorrow.",{exact:true})).toBeVisible();
     await expect(page.getByText("Some related matches and attachment text may be missing.",{exact:true})).toHaveCount(0);
+    // Small result sets use a single chronological stream (mailRows.test.ts).
     // Prefetching may warm one local page, but provider work never waits for it
     // to be appended. A slow provider also cannot disable local keyboard paging.
-    expect(await page.locator("[data-message-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-message-id")))).toEqual(["work/ranked","personal/provider"]);
+    expect(await page.locator("[data-message-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-message-id")))).toEqual(["personal/provider","work/ranked"]);
     // The local prefetch is still pending, while the independent Personal
     // provider response is already visible. Release the next ranked page.
     releaseLocal();
     await expect(page.locator('[data-message-id="work/attachment"]')).toBeVisible();
-    expect(await page.locator("[data-message-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-message-id")))).toEqual(["work/ranked","work/attachment","personal/provider"]);
+    expect(await page.locator("[data-message-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-message-id")))).toEqual(["personal/provider","work/ranked","work/attachment"]);
     releaseWork();
     await expect(page.locator('[data-message-id="work/ranked"]')).toHaveCount(1);
     await expect(input).toBeFocused();
@@ -92,7 +93,7 @@ for (const theme of ["light","dark"]) for (const viewport of [{width:1480,height
     await expect(page.getByRole("button",{name:"Search filters",exact:true})).toBeFocused();
     await page.getByRole("region",{name:"Messages",exact:true}).focus();
     await page.keyboard.press("Tab");
-    const checkbox=page.getByRole("checkbox",{name:"Select Older exact delivery match",exact:true});
+    const checkbox=page.getByRole("checkbox",{name:"Select Newer provider result",exact:true});
     await expect(checkbox).toBeFocused();
     await page.keyboard.press("Space");await expect(checkbox).toBeChecked();
     await page.keyboard.press("Space");await expect(checkbox).not.toBeChecked();

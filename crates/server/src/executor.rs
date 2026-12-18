@@ -226,10 +226,7 @@ async fn deliver(
     store.transition(a, &s.id, current.state, next).await?;
     Ok(())
 }
-async fn wake_sent_heads(
-    store: &Store,
-    a: &AuthorizedAccount,
-) -> dakia_storage::Result<()> {
+async fn wake_sent_heads(store: &Store, a: &AuthorizedAccount) -> dakia_storage::Result<()> {
     let settings: MailboxSettings = store
         .provider_document(a, "mailbox-settings")
         .await?
@@ -402,26 +399,7 @@ pub async fn run(app: App) {
                         if used == 0 {
                             let _ = crate::sync::starred::tick(&app, &a).await;
                         }
-                        // Alternate the reader backfill and search indexer,
-                        // sharing the same account and global admission budget.
-                        let bodies = if used % 2 == 0 {
-                            let warmed = crate::sync::recent_bodies::tick(&app, &a)
-                                .await
-                                .unwrap_or(false);
-                            warmed
-                                || crate::sync::full_text::tick(&app, &a)
-                                    .await
-                                    .unwrap_or(false)
-                        } else {
-                            let indexed = crate::sync::full_text::tick(&app, &a)
-                                .await
-                                .unwrap_or(false);
-                            indexed
-                                || crate::sync::recent_bodies::tick(&app, &a)
-                                    .await
-                                    .unwrap_or(false)
-                        };
-                        progressed || bodies
+                        progressed
                     });
                     task_accounts.insert(handle.id(), id);
                 }

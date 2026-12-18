@@ -263,14 +263,33 @@ pub(crate) async fn execute(
     {
         return Ok(None);
     }
-    let content = app
-        .mail
-        .content_background(&app.store, a, &job.message_id)
-        .await
-        .map_err(|error| {
-            *reason = content_failure_reason(&error);
-            Error::Invalid
-        })?;
+    // Classification is automatic. It may consume cached content but must
+    // never initiate a body download. Translation is explicitly requested.
+    let content = if job.kind == JobKind::Classify {
+        match app.store.cached_content(a, &job.message_id).await? {
+            Some(content) => content,
+            None => MessageContent {
+                message: app.store.message(a, &job.message_id).await?,
+                text: String::new(),
+                html: String::new(),
+                attachments: vec![],
+                references: vec![],
+                cc: vec![],
+                reply_to: vec![],
+                detected_language: None,
+                message_id: None,
+                calendar_sources: None,
+            },
+        }
+    } else {
+        app.mail
+            .content_background(&app.store, a, &job.message_id)
+            .await
+            .map_err(|error| {
+                *reason = content_failure_reason(&error);
+                Error::Invalid
+            })?
+    };
     if content.message.revision != job.content_revision {
         *reason = ModelFailureReason::RevisionChanged;
         return Err(Error::Conflict);
@@ -325,19 +344,16 @@ pub(crate) async fn execute(
         }
         return Ok(Some((None, Some((source, content)))));
     }
-    let raw = app
-        .mail
-        .raw(&app.store, a, &job.message_id)
-        .await
-        .map_err(|error| {
-            *reason = content_failure_reason(&error);
-            Error::Invalid
-        })?;
-    let parsed = mail_parser::MessageParser::default()
-        .parse(&raw)
-        .ok_or(Error::Invalid)?;
-    let signals =
-        dakia_inference::signals::classification_signals(&parsed, &content.message.folder_ids);
+    let raw = app.store.cached_raw(a, &job.message_id).await?;
+    let parsed = raw
+        .as_deref()
+        .and_then(|raw| mail_parser::MessageParser::default().parse(raw));
+    let signals = parsed
+        .as_ref()
+        .map(|msg| {
+            dakia_inference::signals::classification_signals(msg, &content.message.folder_ids)
+        })
+        .unwrap_or_default();
     let mut input = EmailClassificationInput::new(
         content.message.sender.name.as_deref(),
         &content.message.sender.email,
@@ -374,8 +390,8 @@ pub(crate) async fn execute(
     input.received_at = content.message.received_at.clone();
     input.html = content.html.chars().take(256_000).collect();
     input.calendar = parsed
-        .parts
         .iter()
+        .flat_map(|msg| msg.parts.iter())
         .filter(|part| part.is_content_type("text", "calendar"))
         .filter_map(|part| part.text_contents())
         .take(4)

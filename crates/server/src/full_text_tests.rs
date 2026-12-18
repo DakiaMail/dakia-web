@@ -940,55 +940,8 @@ async fn unavailable_search_store_pauses_acquisition_reports_status_and_recovers
     assert!(provider.mutations.lock().await.is_empty());
 }
 
-#[path = "hybrid_search_tests.rs"]
-mod hybrid_search_tests;
-
-#[path = "search_scale_tests.rs"]
-mod search_scale_tests;
-
 #[tokio::test]
-async fn semantic_worker_recovers_after_first_delivery_resets_search_state() {
-    let (_dir, mut app, _user, a, _provider) = controlled().await;
-    app.store.configure_search_database(None).await.unwrap();
-    app.store.maintain_search_vectors(false).await.unwrap();
-    let worker = tokio::spawn(crate::search_models::run(app.clone()));
-    let result = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if app
-                .store
-                .embedding_coverage(&a)
-                .await
-                .unwrap()
-                .model_revision
-                .is_some()
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        app.store.flush_search_index(&a).await.unwrap();
-        loop {
-            if app
-                .store
-                .embedding_coverage(&a)
-                .await
-                .unwrap()
-                .model_revision
-                .is_some()
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
-    worker.abort();
-    let _ = worker.await;
-    result.expect("worker must restore preparation after first delivery resets the index");
-}
-
-#[tokio::test]
-async fn attachment_search_checks_provider_results_and_indexed_mime() {
+async fn attachment_filter_never_downloads_uncached_matches() {
     for attached in [false, true] {
         let (_dir, app, user, a, provider) = controlled().await;
         let raw = if attached {
@@ -1001,7 +954,9 @@ async fn attachment_search_checks_provider_results_and_indexed_mime() {
         let page = run(&app, &user, "has:attachment", a.id(), None)
             .await
             .unwrap();
-        assert_eq!(page.rows.len(), if attached { 2 } else { 0 });
+        assert!(page.rows.is_empty());
+        assert_eq!(provider.fetch_calls.load(Ordering::SeqCst),0);
+        assert!(page.coverage.iter().all(|status|status.state!=CoverageState::Complete));
         assert!(provider.mutations.lock().await.is_empty());
         crate::sync::full_text::tick(&app, &a).await.unwrap();
         let filter = dakia_storage::CachedSearchFilter {

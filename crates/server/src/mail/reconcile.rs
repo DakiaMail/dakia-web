@@ -15,6 +15,7 @@ pub(super) fn reference_key(r: &p::MessageRef) -> String {
         r.uid
     )
 }
+#[cfg(test)]
 fn provider_id(identity: &p::Identity, a: &AuthorizedAccount) -> Result<String> {
     match identity {
         p::Identity::Gmail {
@@ -31,6 +32,7 @@ fn provider_id(identity: &p::Identity, a: &AuthorizedAccount) -> Result<String> 
         _ => Err(ApiFailure(StatusCode::FORBIDDEN, "account_mismatch")),
     }
 }
+#[cfg(test)]
 struct Lookup<'a> {
     store: &'a Store,
     account: &'a AuthorizedAccount,
@@ -39,6 +41,7 @@ struct Lookup<'a> {
     sent: bool,
     drafts: bool,
 }
+#[cfg(test)]
 impl Lookup<'_> {
     async fn referenced(&self, r: &p::MessageRef) -> dakia_storage::Result<Option<Message>> {
         if r.account_id != self.account.id() {
@@ -58,6 +61,7 @@ impl Lookup<'_> {
         }
     }
 }
+#[cfg(test)]
 #[async_trait::async_trait]
 impl p::MetadataLookup for Lookup<'_> {
     async fn identity_known(&self, identity: &p::Identity) -> p::Result<bool> {
@@ -82,15 +86,7 @@ impl p::MetadataLookup for Lookup<'_> {
             .map_err(|_| p::error(p::ErrorKind::Retryable, "metadata lookup failed"))
     }
 }
-pub(crate) enum GmailMaintenance {
-    Audit,
-    Unchanged,
-    Applied {
-        count: usize,
-        next: Option<p::ChangeWindow>,
-    },
-}
-
+#[cfg(test)]
 impl MailRuntime {
     /// The bool reports a successful provider check, so the scheduler charges
     /// it one turn instead of checking every completed folder in a burst.
@@ -388,81 +384,5 @@ impl MailRuntime {
             }
         }
         Ok(rows)
-    }
-
-    /// The delta cursor never enters record_scan. Only a terminal delta may
-    /// replace the old MODSEQ, together with the last positive observations.
-    pub(crate) async fn gmail_changes(
-        &self,
-        store: &Store,
-        a: &AuthorizedAccount,
-        scan: &dakia_storage::TerminalScan,
-        cp: &p::ModseqCheckpoint,
-        cursor: Option<&p::ChangeWindow>,
-    ) -> Result<GmailMaintenance> {
-        let folder = &cp.folder;
-        let observed = store.event_cursor(a).await?;
-        let (lookup, probe) = self.metadata_lookup(store, a, folder).await?;
-        let provider = self.provider(store, a).await?;
-        let observed_after = chrono::Utc::now().timestamp_micros();
-        let result = provider
-            .gmail_changes(cp, cursor, &lookup)
-            .await
-            .map_err(provider_error)?;
-        let (rows, through, next) = match result {
-            p::GmailChanges::Unchanged => return Ok(GmailMaintenance::Unchanged),
-            p::GmailChanges::Audit => return Ok(GmailMaintenance::Audit),
-            p::GmailChanges::Page {
-                rows,
-                through,
-                next,
-            } => (rows, through, next),
-        };
-        let count = rows.len();
-        let lane = self.reconciliation_lane(a).await;
-        let _guard = lane.lock().await;
-        if store.event_cursor(a).await? != observed
-            || store.scan_generation(a, folder).await? != Some(scan.generation)
-            || store
-                .provider_document(a, &format!("thread:epoch:{folder}"))
-                .await?
-                .as_deref()
-                != Some(&cp.uidvalidity.to_string())
-        {
-            return Err(ApiFailure(
-                StatusCode::CONFLICT,
-                "provider_observation_superseded",
-            ));
-        }
-        if through <= cp.modseq
-            || cursor.is_some_and(|c| c.through != through || c.since != cp.modseq)
-            || next.as_ref().is_some_and(|n| {
-                n.through != through
-                    || n.since != cp.modseq
-                    || n.upper == 0
-                    || cursor.is_some_and(|c| n.upper >= c.upper)
-            })
-            || rows
-                .iter()
-                .any(|r| matches!(r, p::MetadataChange::Unchanged(_)))
-        {
-            return Err(ApiFailure(
-                StatusCode::BAD_GATEWAY,
-                "invalid_provider_metadata",
-            ));
-        }
-        let mut page = p::ReconcilePage {
-            rows,
-            next: None,
-            full_coverage: false,
-            uidvalidity: cp.uidvalidity,
-            checkpoint: next.is_none().then(|| p::ModseqCheckpoint {
-                modseq: through,
-                ..cp.clone()
-            }),
-        };
-        self.apply_observations(&lookup, folder, probe.as_ref(), &mut page, observed_after)
-            .await?;
-        Ok(GmailMaintenance::Applied { count, next })
     }
 }

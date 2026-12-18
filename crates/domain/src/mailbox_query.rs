@@ -106,7 +106,7 @@ impl MailboxQuery {
             .map(|u| u.text.clone())
             .collect()
     }
-    pub fn semantic_text(&self) -> String {
+    pub fn keyword_text(&self) -> String {
         self.text
             .iter()
             .map(|u| u.text.as_str())
@@ -151,7 +151,7 @@ mod tests {
         );
         assert_eq!(q.phrases(), ["late delivery", "from:literal"]);
         assert_eq!(
-            q.semantic_text(),
+            q.keyword_text(),
             "shipping late delivery from:literal future:syntax"
         );
         let q = MailboxQuery::parse(r#""quote \"inside\"" subject:"two words""#).unwrap();

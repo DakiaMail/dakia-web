@@ -1,10 +1,10 @@
 //! Production orchestration and SQLite with a controlled provider boundary.
 //! All addresses, bodies, accounts and failures are disposable fixtures.
 use super::*;
-#[path = "inbox_reload_pipeline_tests.rs"]
-mod inbox_reload_pipeline_tests;
 #[path = "calendar_pipeline_tests.rs"]
 mod calendar_pipeline_tests;
+#[path = "inbox_reload_pipeline_tests.rs"]
+mod inbox_reload_pipeline_tests;
 use dakia_mail_provider::MailProvider;
 #[path = "classification_pipeline_tests.rs"]
 mod classification_pipeline_tests;
@@ -488,9 +488,9 @@ async fn epoch_change_first_valid_page_commits_without_spurious_inbox_error() {
     let (_dir, app, _, a, provider) = controlled().await;
     crate::sync::tick(&app, &a).await.unwrap();
     app.store.reset_scan(&a, "INBOX").await.unwrap();
-    // Select a historical turn, independently of the arrival-head scheduler.
+    // Force the arrival lane due without starting a historical generation.
     app.store
-        .put_provider_document(&a, "sync:folders", "{}")
+        .put_provider_document(&a, "sync:head-at:INBOX", "0")
         .await
         .unwrap();
     {
@@ -505,10 +505,28 @@ async fn epoch_change_first_valid_page_commits_without_spurious_inbox_error() {
         crate::sync::tick(&app, &a).await.is_ok(),
         "a valid UIDVALIDITY replacement page must commit into its new generation"
     );
+    let raw = app
+        .store
+        .provider_document(&a, "sync:head:INBOX")
+        .await
+        .unwrap()
+        .unwrap();
+    let checkpoint: p::HeadCheckpoint = serde_json::from_str(&raw).unwrap();
+    assert_eq!(checkpoint.uidvalidity, 2);
     assert_eq!(
-        app.store.inbox_coverage(&a).await.unwrap().state,
-        CoverageState::Complete
+        checkpoint.uid,
+        provider
+            .page
+            .lock()
+            .await
+            .rows
+            .iter()
+            .map(|m| m.reference.uid)
+            .max()
+            .unwrap()
     );
+    assert!(app.store.inbox_coverage(&a).await.unwrap().error.is_none());
+    assert_eq!(provider.fetch_calls.load(Ordering::SeqCst), 0);
 }
 
 macro_rules! rejected_page {

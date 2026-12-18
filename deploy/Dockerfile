@@ -7,9 +7,8 @@ WORKDIR /app
 COPY bin/ /app/
 COPY web/ /app/web/
 COPY workers/ /app/workers/
-COPY search-model/ /app/search-model/
 COPY licenses/ /app/licenses/
-ENV LD_LIBRARY_PATH=/app DAKIA_DATA_DIR=/data SQLITE_TMPDIR=/data DAKIA_CREDENTIAL_KEY_FILE=/secrets/credential-key DAKIA_WEB_ROOT=/app/web DAKIA_WORKERS=/app/workers DAKIA_SEARCH_MODEL_DIR=/app/search-model DAKIA_MODEL_CACHE=/data/models DAKIA_LISTEN=0.0.0.0:3025
+ENV LD_LIBRARY_PATH=/app DAKIA_DATA_DIR=/data SQLITE_TMPDIR=/data DAKIA_CREDENTIAL_KEY_FILE=/secrets/credential-key DAKIA_WEB_ROOT=/app/web DAKIA_WORKERS=/app/workers DAKIA_MODEL_CACHE=/data/models DAKIA_LISTEN=0.0.0.0:3025
 USER 1000:1000
-RUN node /app/workers/translation/smoke.mjs && /app/dakia-classifier-check && /app/dakia-search-model-check
+RUN node /app/workers/translation/smoke.mjs && /app/dakia-classifier-check
 ENTRYPOINT ["sh", "/app/workers/push/start.sh", "/app/dakia-server"]

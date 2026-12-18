@@ -838,7 +838,7 @@ kbd {
   font-size: var(--ui-font-caption);
   white-space: nowrap;
 }
-.format-bar {
+.format-bar:not([hidden]) {
   display: flex;
   gap: var(--space-6);
   padding: 9px 0;
@@ -1749,13 +1749,6 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 .compose .format-bar { align-items: center; gap: var(--space-2); border-bottom: 0; padding-block: 0 var(--space-8); }
 .compose .format-bar button { min-height: var(--ui-action-target); padding: 0; width: var(--ui-control-height); height: var(--ui-control-height); color: var(--ui-button-ghost-text); }
 .compose .format-bar button[aria-expanded="true"] { background: var(--ui-button-ghost-hover); }
-.format-options:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  padding-block: 0 var(--space-8);
-}
-.format-options button { min-height: var(--ui-action-target); font-size: var(--ui-font-small); }
 .compose-link-dialog {
   box-sizing: border-box;
   width: min(400px, calc(100vw - 32px));
@@ -1807,7 +1800,6 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 }
 @media (max-width: 600px), (pointer: coarse) {
   .compose .format-bar button { min-width: 44px; min-height: var(--ui-touch-target); }
-  .compose .format-options button { min-height: var(--ui-touch-target); }
   .compose .format-bar { flex-wrap: wrap; }
 }
 

@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@dakia/ui";
-import { Bold, Italic, Underline, Link, List, MoreHorizontal } from "@dakia/ui/icons";
+import {
+  Bold, ClearFormatting, Italic, Link, List, ListOrdered, MoreHorizontal,
+  Quote, Redo2, Strikethrough, Underline, Undo2,
+} from "@dakia/ui/icons";
 import Squire from "squire-rte";
 import DOMPurify from "dompurify";
 
@@ -216,19 +219,19 @@ export function RichEditor({
           <MoreHorizontal size={16} aria-hidden="true" />
         </button>
       </div>
-      <div id={moreId} className="format-options" hidden={!expanded} role="group" aria-label="More formatting">
+      <div id={moreId} className="format-bar" hidden={!expanded} role="group" aria-label="More formatting">
         {([
-          ["makeOrderedList", "Numbered list"],
-          ["strikethrough", "Strikethrough"],
-          ["increaseQuoteLevel", "Quote"],
-          ["removeAllFormatting", "Clear formatting"],
-          ["undo", "Undo"],
-          ["redo", "Redo"],
-        ] as const).map(([command, label]) => (
-          <button type="button" key={command}
+          ["makeOrderedList", "Numbered list", ListOrdered],
+          ["strikethrough", "Strikethrough", Strikethrough],
+          ["increaseQuoteLevel", "Quote", Quote],
+          ["removeAllFormatting", "Clear formatting", ClearFormatting],
+          ["undo", "Undo", Undo2],
+          ["redo", "Redo", Redo2],
+        ] as const).map(([command, label, Icon]) => (
+          <button type="button" key={command} title={label} aria-label={label}
             onMouseDown={event => event.preventDefault()}
             onClick={() => editor.current?.[command]()}>
-            {label}
+            <Icon size={16} aria-hidden="true" />
           </button>
         ))}
       </div>

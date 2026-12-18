@@ -16,6 +16,9 @@ export function Underline(props: GlyphProps) {
 export function ClearFormatting(props: GlyphProps) {
   return <Glyph {...props}><path d="m2 9 6.5-6.5a1.5 1.5 0 0 1 2.1 0l3.4 3.4a1.5 1.5 0 0 1 0 2.1L8 14H5l-3-3a1.4 1.4 0 0 1 0-2ZM5 6l6 6M8 14h6"/></Glyph>;
 }
+export function ExpandFormatting(props: GlyphProps) {
+  return <Glyph {...props}><path d="m3 4 4 4-4 4m6-8 4 4-4 4"/></Glyph>;
+}
 export function Keyboard(props: GlyphProps) {
   return <Glyph {...props}><rect x="1" y="3" width="14" height="10" rx="2"/><path d="M4 6h.5M7.75 6h.5M11.5 6h.5M5 10h6"/></Glyph>;
 }

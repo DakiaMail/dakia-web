@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@dakia/ui";
 import {
-  Bold, ClearFormatting, Italic, Link, List, ListOrdered, MoreHorizontal,
+  Bold, ClearFormatting, ExpandFormatting, Italic, Link, List, ListOrdered,
   Quote, Redo2, Strikethrough, Underline, Undo2,
 } from "@dakia/ui/icons";
 import Squire from "squire-rte";
@@ -213,13 +213,13 @@ export function RichEditor({
           onMouseDown={event => event.preventDefault()} onClick={openLink}>
           <Link size={16} aria-hidden="true" />
         </button>
-        <button type="button" title="More formatting" aria-label="More formatting"
+        <button type="button" className="format-toggle" title="More formatting" aria-label="More formatting"
           aria-expanded={expanded} aria-controls={moreId}
           onMouseDown={event => event.preventDefault()} onClick={event => {
             if (expanded) event.currentTarget.focus();
             setExpanded(!expanded);
           }}>
-          <MoreHorizontal size={16} aria-hidden="true" />
+          <ExpandFormatting size={16} aria-hidden="true" />
         </button>
         <div id={moreId} className="format-extra" inert={!expanded}>
           {([

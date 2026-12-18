@@ -1756,7 +1756,9 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
   height: var(--ui-control-height);
   color: var(--ui-button-ghost-text);
 }
-.compose .format-bar button[aria-expanded="true"] { background: var(--ui-button-ghost-hover); }
+.compose .format-toggle[aria-expanded="true"] { background: var(--ui-button-ghost-hover); }
+.format-toggle svg { transition: transform var(--ui-motion-duration) ease; }
+.format-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .format-extra { display: contents; }
 .compose .format-extra button {
   transition: width var(--ui-motion-duration) ease, min-width var(--ui-motion-duration) ease,
@@ -1769,7 +1771,7 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .compose .format-extra button { transition: none; }
+  .compose .format-extra button, .format-toggle svg { transition: none; }
 }
 .compose-link-dialog {
   box-sizing: border-box;

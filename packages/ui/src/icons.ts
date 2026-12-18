@@ -65,4 +65,4 @@ export {
   PersonIcon as UserRound,
   XIcon as X,
 } from "@primer/octicons-react";
-export { ClearFormatting, ComposeIcon, Keyboard, Plane, ReplyAll, Truck, Underline } from "./mailGlyphs";
+export { ClearFormatting, ComposeIcon, ExpandFormatting, Keyboard, Plane, ReplyAll, Truck, Underline } from "./mailGlyphs";

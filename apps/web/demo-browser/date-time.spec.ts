@@ -13,10 +13,10 @@ async function tabTo(page: Page, name: string) {
 
 async function tabToElement(page: Page, locator: Locator) {
   for (let i = 0; i < 350; i++) {
-    if (await locator.evaluate(el => el === document.activeElement)) return;
+    if (await locator.and(page.locator(":focus")).count()) return;
     await page.keyboard.press("Tab");
   }
-  throw new Error("Could not reach message");
+  throw new Error(`Could not reach ${locator} with Tab`);
 }
 
 async function waitForAppliedActions(page: Page) {
@@ -38,7 +38,7 @@ test("snooze keyboard presets and custom bulk selection persist after reload", a
   await page.keyboard.press("Escape");
   await expect(row).toBeFocused();
   await page.keyboard.press("b");
-  await tabTo(page, "Tomorrow"); await page.keyboard.press("Enter");
+  await tabToElement(page, dialog.getByRole("button", { name: /^Tomorrow\b/ })); await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await waitForAppliedActions(page);
   await page.reload();
@@ -54,7 +54,7 @@ test("snooze keyboard presets and custom bulk selection persist after reload", a
     await page.keyboard.press("x");
   }
   await tabTo(page, "Snooze"); await page.keyboard.press("Enter");
-  await tabTo(page, "Pick date & time"); await page.keyboard.press("Enter");
+  await tabToElement(page, page.getByRole("button", { name: "Pick date & time", exact: true })); await page.keyboard.press("Enter");
   dialog = page.getByRole("dialog", { name: "Pick date & time" });
   await expect(dialog.getByLabel("Date", { exact: true })).toBeFocused();
   await tabTo(page, "Back to time options"); await page.keyboard.press("Enter");

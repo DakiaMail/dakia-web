@@ -125,8 +125,8 @@ test("keyboard workspace settings persist and notifications never request permis
   const dialog = page.getByRole("dialog", { name: "Mailbox settings: Work" });
   await expect(dialog).toBeVisible();
   const archiveFolder = dialog.getByRole("combobox", { name: "Archive folder", exact: true });
-  const focusedArchiveFolder = archiveFolder.and(page.locator(":focus"));
-  for (let i = 0; i < 350 && !(await focusedArchiveFolder.count()); i++) {
+  await expect(archiveFolder).toBeEnabled();
+  for (let i = 0; i < 350 && !(await archiveFolder.evaluate(el => el === document.activeElement)); i++) {
     await page.keyboard.press("Tab");
   }
   await expect(archiveFolder).toBeFocused();

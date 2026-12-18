@@ -25,8 +25,16 @@ test("keyboard compose, send, persistence, reset, and isolated visitors without 
   await page.keyboard.type("friend@example.invalid");
   await tabTo(page, "Subject");
   await page.keyboard.type("A note from the keyboard");
-  await tabTo(page, "Message");
+  const message = dialog.getByRole("textbox", { name: "Message", exact: true });
+  await page.keyboard.press("Tab");
+  await expect(message).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("textbox", { name: "Subject" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(message).toBeFocused();
   await page.keyboard.type("Everything stays in this browser.");
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Bold" })).toBeFocused();
   await tabTo(page, "Send");
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);

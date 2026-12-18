@@ -56,7 +56,9 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
   if (!action && !lazy) return null;
   const fallback = !success && action?.kind === "one_click" && !!failure ? action.url : null;
   const close = () => { if (busy) return false; setOpen(false); };
-  const showSuccess = () => { setDone(true); setNotice(crypto.randomUUID()); };
+  const showSuccess = () => { setDone(true); setError(""); setNotice(crypto.randomUUID()); };
+  const showFailure = (message: string) => { setError(message); setNotice(crypto.randomUUID()); };
+  const reviewFailure = () => { setNotice(undefined); setOpen(true); };
   const confirm = async () => {
     if (sending.current) return;
     sending.current = true;
@@ -65,9 +67,9 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
       const current = validAction(info.data) ? info.data : (await info.refetch()).data;
       const action = validAction(current) ? current : null;
       const status = current?.attempt_status;
-      if (!action) { setError("Unsubscribe isn’t available for this email."); return; }
+      if (!action) { showFailure("Unsubscribe isn’t available for this email."); return; }
       if (done || status === "request_accepted") { showSuccess(); return; }
-      if (attempted || (status && status !== "attempted")) { setOpen(true); return; }
+      if (attempted || (status && status !== "attempted")) { reviewFailure(); return; }
       // Web unsubscribe pages remain explicit links, opened only by a click.
       if (action.kind === "web") return;
       setAttempted(true);
@@ -80,7 +82,7 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
         recovered = await info.refetch();
       }
       if (recovered.data?.attempt_status === "request_accepted") showSuccess();
-      else setError(outcomeError(recovered.data?.attempt_status || "result_unknown"));
+      else showFailure(outcomeError(recovered.data?.attempt_status || "result_unknown"));
     } catch (error) {
       // Lost browser acknowledgements are reconciled by GET, never a second POST.
       let recovered = await info.refetch();
@@ -91,18 +93,18 @@ export function Unsubscribe({ message, account, onCleanup, lazy = false }: { mes
         recovered = await info.refetch();
       }
       if (recovered.data?.attempt_status === "request_accepted") showSuccess();
-      else setError(outcomeError(recovered.data?.attempt_status || (error instanceof ApiFailure && error.code === "unsubscribe_request_rejected" ? "request_rejected" : "result_unknown")));
+      else showFailure(outcomeError(recovered.data?.attempt_status || (error instanceof ApiFailure && error.code === "unsubscribe_request_rejected" ? "request_rejected" : "result_unknown")));
     } finally { sending.current = false; setBusy(false); }
   };
-  const toast = <Toast tone="success" announcementKey={notice} autoClose={!account}
-    actions={account && <Button variant="tertiary" onClick={() => { setNotice(undefined); setOpen(true); }}>Review sender mail</Button>}
+  const toast = <Toast tone={error ? "error" : "success"} announcementKey={notice} autoClose={!error && !account}
+    actions={!error && account && <Button variant="tertiary" onClick={() => { setNotice(undefined); setOpen(true); }}>Review sender mail</Button>}
     dismiss={notice ? { label: "Dismiss unsubscribe notification", onClick: () => { trigger.current?.focus(); setNotice(undefined); } } : undefined}>
-    {notice ? "Unsubscribe request sent" : undefined}
+    {notice ? error || "Unsubscribe request sent" : undefined}
   </Toast>;
   return <div className="unsubscribe">
     {action?.kind === "web" ? <a className={lazy ? undefined : "unsubscribe-trigger"} href={action.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{!lazy && <MailMinus size={15} aria-hidden="true" />}Unsubscribe <span className="unsubscribe-domain">{new URL(action.url).hostname}</span></a> : <Tooltip label="Unsubscribe"><button ref={trigger} className="unsubscribe-trigger" aria-disabled={busy || undefined} onClick={() => void confirm()}><MailMinus size={15} aria-hidden="true" />Unsubscribe</button></Tooltip>}
     {toastStack ? createPortal(toast, toastStack) : toast}
-    {failure && !open && <><p role="alert" className="error">{failure}</p>{fallback && <button ref={fallbackTrigger} onClick={() => setOpen(true)}>Review unsubscribe page</button>}</>}
+    {fallback && !open && <button ref={fallbackTrigger} onClick={reviewFailure}>Review unsubscribe page</button>}
     {open && (success ? account && <CompactDialog title="Review sender mail" closeLabel="Done" onClose={close} restoreFocus={() => trigger.current}>
       <div className="unsubscribe-content unsubscribe-cleanup">
         <SenderCleanup message={message} account={account} cached={cached.data} cacheFailed={cached.isError} onClose={rows => { close(); onCleanup?.(rows); }} />

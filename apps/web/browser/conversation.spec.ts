@@ -122,7 +122,7 @@ test("reply, reply-all and forward use the chosen card, including sent-to-origin
   expect(state.drafts.at(-1)?.in_reply_to).toBeNull();
   expect(state.drafts.at(-1)?.to).toEqual([]);
 });
-test("replying to a collapsed message reports a load error beside the action and can retry", async ({ page }) => {
+test("replying to a collapsed message reports a load error in a toast and can retry", async ({ page }) => {
   const state = await fixture(page, { third: true });
   const card = page.getByRole("region", { name: "Message from You", exact: true });
   await expect(card.locator("iframe")).toHaveCount(0);
@@ -131,12 +131,13 @@ test("replying to a collapsed message reports a load error beside the action and
     ? route.fulfill({ status: 503, json: { code: "provider_unavailable", message: "This message couldn’t be loaded. Please try again." } })
     : route.fallback());
   await card.getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(card.getByRole("alert")).toHaveText("This message couldn’t be loaded. Please try again.");
+  const toast = page.locator(".dakia-toast-stack").getByRole("alert");
+  await expect(toast).toHaveText("This message couldn’t be loaded. Please try again.");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   fail = false;
   await card.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(card.getByRole("alert")).toHaveCount(0);
+  await expect(toast).toHaveCount(0);
   await expect.poll(() => state.drafts.at(-1)?.in_reply_to).toBe("<sent-reply@example.invalid>");
   await expect(card.locator("iframe")).toHaveCount(0);
 });

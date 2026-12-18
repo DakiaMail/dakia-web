@@ -2,11 +2,11 @@ import { messageContent, messageImagesKey } from "./messageContent";
 import { useEffect, useId, useState, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronDown, CornerUpRight, FileText, Languages, MoreHorizontal, RefreshCw, Reply, ReplyAll } from "@dakia/ui/icons";
-import { Button, InlineNotice, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton, Tooltip } from "@dakia/ui";
+import { Button, DropdownMenu, DropdownMenuItem, FloatingPanel, IconButton, Tooltip } from "@dakia/ui";
 import type { Account, Address, Draft, Message, MessageContent } from "@dakia/api-types";
 import { api } from "./api";
 import { KeyHint } from "./KeyboardHints";
-import { ErrorNotice } from "./ui";
+import { ErrorToast } from "./ui";
 import { Translation } from "./Translation";
 import { MailDetails } from "./MailDetails";
 import { CalendarReview, CalendarSuggestion } from "./calendar/CalendarReview";
@@ -30,6 +30,7 @@ type Props = {
 };
 export function Conversation(props: Props) {
   const { selected } = props;
+  const article = useRef<HTMLElement>(null);
   const client = useQueryClient();
   const cleanupRows = props.cleanupRows || {};
 
@@ -72,13 +73,15 @@ export function Conversation(props: Props) {
     if (m.account_id !== selected.account_id || seen.has(m.id) || (m.id !== selected.id && cleanupRows[`${m.account_id}/${m.id}`])) return false;
     seen.add(m.id); return true;
   });
-  return <article className="message conversation" aria-label="Conversation">
+  return <article ref={article} className="message conversation" aria-label="Conversation">
     <div className="conversation-title">
       {props.onBack && <button className="reader-back" aria-label="Back to inbox" onClick={props.onBack}><ArrowLeft size={18} /></button>}
       <h2 dir="auto">{selected.subject || "(No subject)"}</h2>
     </div>
 
-    {rows.length > 1 && thread.isError && !last?.complete && <InlineNotice error action={<Button variant="tertiary" onClick={() => void thread.refetch()}>Retry conversation</Button>}>Couldn’t check for more messages.</InlineNotice>}
+    <ErrorToast error={rows.length > 1 && thread.isError && !last?.complete && "Couldn’t check for more messages."}
+      actions={<Button variant="tertiary" onClick={() => void thread.refetch()}>Retry conversation</Button>}
+      onFocusLost={() => article.current?.closest<HTMLElement>(".reader")?.focus()} />
     <div className="conversation-messages">
       {rows.map((message, i) => <ConversationMessage key={`${message.account_id}/${message.id}`} {...props} message={message}
         initiallyOpen={message.id === selected.id || (!!last?.complete && i === rows.length - 1)} />)}
@@ -184,9 +187,11 @@ function ConversationMessage({ message, initiallyOpen, ...props }: Props & { mes
         {content.data && <Unsubscribe message={message} account={account} onDraft={props.onDraft} onCleanup={props.onCleanup} />}
       </div>}
     </header>
-    {replyError != null && <div className="conversation-action-error"><ErrorNotice error={replyError} /></div>}
+    <ErrorToast error={replyError} />
     <div id={region} hidden={!expanded} className="conversation-body">
-      {content.isError && <InlineNotice error action={<Button variant="tertiary" onClick={() => void content.refetch()}>Retry message</Button>}>Couldn’t load this message</InlineNotice>}
+      <ErrorToast error={expanded && content.isError && "Couldn’t load this message"}
+        actions={<Button variant="tertiary" onClick={() => void content.refetch()}>Retry message</Button>}
+        onFocusLost={() => section.current?.querySelector("button")?.focus()} />
       {expanded && content.isPending && (slow
         ? <p role="status">This message is taking longer to load.</p>
         : <div className="message-body-placeholder" role="status" aria-label="Loading message body"><span /><span /><span /></div>)}

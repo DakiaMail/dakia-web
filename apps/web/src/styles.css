@@ -683,14 +683,6 @@ kbd {
   margin: 0;
   line-height: 1.7;
 }
-.error {
-  margin: 0;
-  padding: var(--space-12) 18px;
-  background: var(--color-selected);
-  border-left: 3px solid var(--color-accent);
-  font-size: var(--ui-font-small);
-  overflow-wrap: anywhere;
-}
 .connection-recovery { text-align: center; }
 .connection-recovery p { max-width: 34ch; margin: 0; line-height: 1.6; color: var(--color-secondary); }
 .load-more {
@@ -733,6 +725,17 @@ kbd {
 .dialog:has([data-dakia-date-time]) .compose > footer { z-index: 2; }
 .dialog.wide {
   width: min(760px, calc(100vw - 32px));
+}
+.dialog > .dialog-toast-stack {
+  /* Keep controls in the active dialog’s focus scope and above its footer. */
+  position: sticky;
+  inset: auto 0 0 auto;
+  margin-inline-start: auto;
+  padding: 0;
+  max-height: 40dvh;
+}
+.dialog > .dialog-toast-stack:has(.dakia-toast:not([data-empty])) {
+  padding: var(--space-8);
 }
 .dialog > header {
   display: flex;
@@ -793,6 +796,12 @@ kbd {
 }
 .setup footer {
   text-align: right;
+}
+.account-removal-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-12);
 }
 .compose {
   padding: 0 20px var(--space-16);
@@ -1777,7 +1786,7 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 .compose-link-dialog form, .compose-link-dialog label { display: grid; gap: var(--space-8); }
 .compose-link-dialog label { font-size: var(--ui-font-small); }
 .compose-link-dialog input { width: 100%; }
-.compose-link-dialog .error { margin: 0; }
+.compose-link-dialog .dakia-toast { margin-block-start: var(--space-8); }
 .compose-link-actions {
   display: flex;
   justify-content: flex-end;

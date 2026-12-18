@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Account, Message } from "@dakia/api-types";
 import { extraApi } from "./extra-api";
-import { ErrorNotice, Modal } from "./ui";
+import { ErrorToast, Modal } from "./ui";
 
 // Snapshot targets when opening the dialog. Folder names belong to accounts,
 // never to the currently open preview or an unrelated account's namespace.
@@ -28,7 +28,7 @@ export function MoveMessages({ messages, accounts, onMove, onClose }: {
     }}>
       <p>{messages.length} selected messages. Choose a destination for each account.</p>
       {ids.map((id, index) => <div key={id}>
-        <ErrorNotice error={folders[index].error} />
+        <ErrorToast error={folders[index].error} context={accounts.find(account => account.id === id)?.display_name || id} />
         {folders[index].isPending && <p role="status">Loading folders…</p>}
         <label>Folder for {accounts.find(account => account.id === id)?.display_name || id}
           <Tooltip label="Choose destination folder"><select required value={chosen[id] || ""} disabled={!folders[index].data} onChange={event => setChosen(old => ({ ...old, [id]: event.target.value }))}>

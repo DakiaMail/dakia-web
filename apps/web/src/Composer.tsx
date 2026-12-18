@@ -12,7 +12,7 @@ import { MailReader, sanitizeMail } from "@dakia/mail-renderer";
 import { Button, DropdownMenu, DropdownMenuItem, Tooltip } from "@dakia/ui";
 import { ChevronDown, Paperclip, Send, Trash2 } from "@dakia/ui/icons";
 import { api, ApiFailure } from "./api";
-import { Modal, ErrorNotice } from "./ui";
+import { Modal, ErrorToast } from "./ui";
 import { RecipientField } from "./RecipientField";
 import { SendLater } from "./SendLaterDialog";
 import { localDateTime, validSendTime } from "./sendLater";
@@ -325,7 +325,7 @@ export function Composer({
       }}
     >
       <div className="compose">
-        <ErrorNotice error={aliasUnavailable ? "This sender address is no longer available. Choose another From address." : error} />
+        <ErrorToast error={aliasUnavailable ? "This sender address is no longer available. Choose another From address." : error} />
         {conflict && (
           <div className="conflict">
             <p>

@@ -5,7 +5,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AccountSetup } from "./AccountSetup";
 import { request, api } from "./api";
 vi.mock("./api", () => ({ request: vi.fn(), api: { discover: vi.fn(), connect: vi.fn(), probe: vi.fn() } }));
-vi.mock("./ui", () => ({ Modal: ({ children }: any) => <div>{children}</div>, ErrorNotice: () => null }));
+vi.mock("./ui", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./ui")>(),
+  Modal: ({ children }: any) => <div>{children}</div>,
+}));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 function setup(enabled: boolean | "failed" = true) {
   if (enabled === "failed") vi.mocked(request).mockRejectedValue(new Error("offline"));

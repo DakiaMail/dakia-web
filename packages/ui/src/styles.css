@@ -225,18 +225,6 @@
 .dakia-floating-panel.dakia-floating-panel { max-width: calc(100vw - 16px); max-height: calc(100dvh - 24px); overflow: auto; padding: var(--space-16); border: 1px solid var(--ui-surface-border); border-radius: var(--ui-panel-radius); background: var(--ui-surface-raised); color: var(--color-text); box-shadow: var(--ui-panel-shadow); font: 400 var(--ui-font-size)/1.5 var(--ui-font-family); overscroll-behavior: contain; text-wrap: pretty; }
 .dakia-floating-panel:focus-visible { outline: var(--ui-focus-width) solid var(--ui-focus-color); outline-offset: 2px; }
 
-.dakia-inline-notice {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-12);
-  padding: var(--space-8) var(--space-12);
-  color: var(--color-secondary);
-  font-size: var(--ui-font-size);
-}
-.dakia-inline-notice[data-error] { border-inline-start: 2px solid var(--color-danger); }
-.dakia-inline-notice[data-error] > span { color: var(--color-text); }
-
 .dakia-disclosure > summary {
   width: fit-content;
   cursor: pointer;

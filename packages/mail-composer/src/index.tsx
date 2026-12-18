@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Button, Tooltip } from "@dakia/ui";
+import { Button, Toast, Tooltip } from "@dakia/ui";
 import {
   Bold, ClearFormatting, ExpandFormatting, Italic, Link, List, ListOrdered,
   Quote, Redo2, Strikethrough, Underline, Undo2,
@@ -92,7 +92,6 @@ function LinkDialog({ href, hasSelection, onApply, onClose }: {
             aria-describedby={invalid ? errorId : undefined}
             onChange={event => { setAddress(event.target.value); setInvalid(false); }} />
         </label>
-        {invalid && <p id={errorId} role="alert" className="error">Enter a valid link address.</p>}
         {!hasSelection && <label>
           Display text (optional)
           <input value={text} onChange={event => setText(event.target.value)} />
@@ -103,6 +102,7 @@ function LinkDialog({ href, hasSelection, onApply, onClose }: {
           <Button type="submit" variant="primary">{href ? "Save link" : "Insert link"}</Button>
         </div>
       </form>
+      <div id={errorId}><Toast tone="error">{invalid ? "Enter a valid link address." : undefined}</Toast></div>
     </dialog>
   );
 }

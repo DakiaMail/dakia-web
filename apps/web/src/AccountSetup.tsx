@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Account, ConnectAccount, DiscoveryResult } from "@dakia/api-types";
 import { request, api } from "./api";
-import { Modal, ErrorNotice } from "./ui";
+import { Modal, ErrorToast } from "./ui";
 import gmailLogo from "./gmail-logo.png";
 function GmailLogo() {
   return <img src={gmailLogo} className="provider-logo" alt="" aria-hidden="true" />;
@@ -171,7 +171,7 @@ export function AccountSetup({
           void connect(e.currentTarget);
         }}
       >
-        <ErrorNotice error={error} />
+        <ErrorToast error={error} />
         {provider === "imap" && <Button variant="secondary" type="button" disabled={busy || !!saved} onClick={() => { setProvider("gmail"); setAppPassword(false); }}><GmailLogo /> Connect Gmail</Button>}
         <label>
           Provider

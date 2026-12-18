@@ -134,7 +134,7 @@ test("composer links preserve keyboard selection and survive reopening a draft",
   await page.keyboard.press("Enter");
   await page.keyboard.type("javascript:alert(1)");
   await page.keyboard.press("Enter");
-  await expect(linkDialog.getByRole("alert")).toBeVisible();
+  await expect(linkDialog.locator(".dakia-toast").getByRole("alert")).toBeVisible();
   await address.fill("example.org/guide");
   await page.keyboard.press("Enter");
   await expect(message).toBeFocused();

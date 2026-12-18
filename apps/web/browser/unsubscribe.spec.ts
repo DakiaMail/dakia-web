@@ -243,7 +243,7 @@ test("unsupported, hostile and failed actions never silently send or retry", asy
   await page.reload(); await expect(page.getByRole("region", { name: "Reading pane" })).toBeVisible();
   await page.getByRole("button", { name: "Unsubscribe", exact: true }).click();
 
-  await expect(page.getByRole("alert")).toContainText("No further request will be sent");
+  await expect(page.locator(".dakia-toast-stack").getByRole("alert")).toContainText("No further request will be sent");
   await expect(page.getByRole("button", { name: "Confirm unsubscribe" })).toHaveCount(0);
   await page.screenshot({ path: "artifacts/unsubscribe-error-desktop-light.png", animations: "disabled" });
   expect(mutations.filter(m => m.path === "/unsubscribe")).toHaveLength(1);
@@ -296,8 +296,13 @@ for (const dark of [false, true]) for (const narrow of [false, true]) test(`Subs
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Unsubscribe", exact: true })).toBeVisible();
   await tabTo("Unsubscribe"); await page.keyboard.press("Enter");
-  await expect(page.getByRole("alert")).toContainText("wasn’t confirmed");
+  const notice = page.locator(".dakia-toast-stack").getByRole("alert").filter({ hasText: "wasn’t confirmed" });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  expect((await notice.boundingBox())!.y).toBeGreaterThan(page.viewportSize()!.height / 2);
+  await expect(page.locator(".unsubscribe [role=alert]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Unsubscribe", exact: true })).toBeFocused();
   await expect(page.getByRole("link", { name: /Open unsubscribe page/ })).toHaveCount(0);
+  await page.screenshot({ path: `artifacts/unsubscribe-unconfirmed-${dark}-${narrow}.png`, animations: "disabled" });
   await tabTo("Review unsubscribe page"); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
@@ -311,6 +316,7 @@ for (const dark of [false, true]) for (const narrow of [false, true]) test(`Subs
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Review unsubscribe page" })).toBeFocused();
   await page.reload();
+  await expect(notice).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Review unsubscribe page" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Unsubscribe", exact: true })).toBeVisible();
   await tabTo("Unsubscribe"); await page.keyboard.press("Enter");

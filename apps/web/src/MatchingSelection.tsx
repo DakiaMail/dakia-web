@@ -1,3 +1,4 @@
+import { Tooltip } from "@dakia/ui";
 import { selectionSummaries } from "./useThreadCounts";
 import type { ThreadSummary } from "./api";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -44,18 +45,18 @@ export function MatchingSelection({ visible, checked, selectedHeads, expanded, a
   }
   return <div className="selection-actions matching-selection" role="group" aria-label="Selected message actions" ref={root} hidden={!checked.size}>
     <div className="selection-scope">
-    <label className="visible-selection-control" title="Select visible"><input type="checkbox" checked={allVisible}
+    <Tooltip label="Select visible"><label className="visible-selection-control"><input type="checkbox" checked={allVisible}
       ref={input => { if (input) input.indeterminate = someVisible && !allVisible; }} disabled={!visible.length || busy}
       onChange={event => { const rows = event.target.checked ? visible : []; setBatch(rows.map(identity)); setError(""); select(rows, false); }} />
       <span>Select visible</span>
-    </label>
+    </label></Tooltip>
     <span role="status">{busy ? "Selecting all matches…" : `${checked.size} selected`}</span>
     <span className="matching-selection-banner">
       {busy ? <button onClick={() => { request.current?.abort(); finish(); }}>Cancel</button>
         : expanded ? <button onClick={() => { setBatch(visible.map(identity)); select(visible, false); }}>Select visible only</button>
         : offer && <button onClick={() => void expand()}>{error ? "Retry selection" : "Select all matches"}</button>}
     </span>
-    <button className="selection-count" title="Clear selection" aria-label={busy ? "Clear selection" : `Clear selection (${checked.size} selected)`} onClick={clear}><X size={15} aria-hidden="true" /></button>
+    <Tooltip label="Clear selection"><button className="selection-count" aria-label={busy ? "Clear selection" : `Clear selection (${checked.size} selected)`} onClick={clear}><X size={15} aria-hidden="true" /></button></Tooltip>
     </div>
     {actions}
     {error && <span role="alert">{error}</span>}

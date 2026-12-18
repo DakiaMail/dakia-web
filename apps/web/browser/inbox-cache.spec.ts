@@ -19,7 +19,8 @@ test("saved inbox renders while refresh is pending, then settles without a diagn
   await expect(page.getByText("A few thoughts on the launch", { exact: true })).toBeVisible();
   // Background cache reconciliation does not impersonate a clicked refresh.
   await expect(page.locator(".header-refresh")).not.toHaveClass(/is-updating/);
-  await expect(page.locator(".header-refresh-control [role=tooltip]")).toHaveText("Refresh mail");
+  await page.getByRole("button", { name: "Refresh mail", exact: true }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Refresh mail");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.screenshot({ path: "test-results/inbox-cached-refresh.png" });
   await expect(page.locator(".header-refresh")).not.toHaveClass(/is-updating/, { timeout: 6000 });
@@ -43,7 +44,8 @@ for (const state of ["pending", "history-error", "arrival-stale"] as const) {
     await page.goto("/");
     await expect(page.getByText("Checking for mail…", { exact: true })).toBeVisible();
     await expect(page.getByText("All caught up", { exact: true })).toHaveCount(0);
-    await expect(page.locator(".header-refresh-control [role=tooltip]")).toHaveText(state === "arrival-stale" ? "Couldn’t update mail. Try refreshing again." : "Refresh mail");
+    await page.getByRole("button", { name: "Refresh mail", exact: true }).hover();
+    await expect(page.getByRole("tooltip")).toHaveText(state === "arrival-stale" ? "Couldn’t update mail. Try refreshing again." : "Refresh mail");
     if (state === "arrival-stale") {
       await expect(page.getByRole("status", { name: "Inbox sync status" })).toContainText("Showing saved mail.");
     } else {

@@ -1,4 +1,4 @@
-import { Button } from "@dakia/ui";
+import { Button, Tooltip } from "@dakia/ui";
 import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import type { Account, Message } from "@dakia/api-types";
@@ -31,12 +31,12 @@ export function MoveMessages({ messages, accounts, onMove, onClose }: {
         <ErrorNotice error={folders[index].error} />
         {folders[index].isPending && <p role="status">Loading folders…</p>}
         <label>Folder for {accounts.find(account => account.id === id)?.display_name || id}
-          <select title="Choose destination folder" required value={chosen[id] || ""} disabled={!folders[index].data} onChange={event => setChosen(old => ({ ...old, [id]: event.target.value }))}>
+          <Tooltip label="Choose destination folder"><select required value={chosen[id] || ""} disabled={!folders[index].data} onChange={event => setChosen(old => ({ ...old, [id]: event.target.value }))}>
             <option value="" disabled>Choose folder</option>
             {folders[index].data?.map(folder => <option key={folder} value={folder}>{folder}</option>)}
-          </select>
+          </select></Tooltip>
         </label>
-        {folders[index].error && <button title="Retry folders" type="button" onClick={() => void folders[index].refetch()}>Retry folders</button>}
+        {folders[index].error && <Tooltip label="Retry folders"><button type="button" onClick={() => void folders[index].refetch()}>Retry folders</button></Tooltip>}
       </div>)}
       <Button type="submit" variant="primary" title="Move" disabled={!valid}>Move</Button>
     </form>

@@ -34,7 +34,7 @@ import { Button, ConfirmationButton, IconButton } from '@dakia/ui';
 </ConfirmationButton>
 ```
 
-`Button` and `IconButton` forward their refs. Their default type is `button`; specify `type="submit"` for form submission. `IconButton` requires a `label`, used for its accessible name and native tooltip. Button variants come from the central theme.
+`Button` and `IconButton` forward their refs. Their default type is `button`; specify `type="submit"` for form submission. `IconButton` requires a `label`, used for its accessible name and tooltip. Button variants come from the central theme.
 
 `Button` supports Mantine sections, loading, disabled and full-width props. Its `keepFocusable` option uses `aria-disabled` and blocks activation while retaining keyboard focus; use `ConfirmationButton` for asynchronous actions that need a changing label.
 

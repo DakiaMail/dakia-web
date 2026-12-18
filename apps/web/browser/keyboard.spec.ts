@@ -334,9 +334,9 @@ test("reply starts in the editor, compose in To, and filing preserves row focus"
   await expect(page.locator(".message-open").first()).toBeFocused();
   // Focus a different row than the open reader so removing it keeps the reader.
   const next = page.locator(".message-open").nth(2);
-  const title = await next.getAttribute("title");
+  const subject = await next.locator(".subject").innerText();
   await page.locator(".message-open").nth(1).focus(); await page.keyboard.press("Delete");
-  await expect(page.locator(`.message-open[title=${JSON.stringify(title)}]`)).toBeFocused();
+  await expect(page.locator(".message-open").filter({ has: page.getByText(subject, { exact: true }) })).toBeFocused();
 });
 
 for (const width of [320, 390, 720, 1440]) for (const theme of ["light", "dark"]) test(`shortcut reference reflows with readable spacing ${width} ${theme}`, async ({ page }, testInfo) => {

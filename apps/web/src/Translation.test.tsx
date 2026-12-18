@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderWithUI as render } from "./testing/renderWithUI";
 import { Translation } from "./Translation";
 import { messages, content } from "../browser/fixtures";
 import { ApiFailure, api } from "./api";

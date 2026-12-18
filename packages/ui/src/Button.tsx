@@ -1,6 +1,8 @@
 import { Button as MantineButton, Loader, type ButtonProps as MantineButtonProps } from "@mantine/core";
 import { forwardRef, type ComponentPropsWithoutRef } from "react";
 
+import { Tooltip } from "./Tooltip";
+
 export type ButtonVariant = "primary" | "secondary" | "tertiary";
 export interface ButtonProps extends Omit<MantineButtonProps, "variant">, Omit<ComponentPropsWithoutRef<"button">, keyof MantineButtonProps> {
   variant?: ButtonVariant;
@@ -10,10 +12,10 @@ export interface ButtonProps extends Omit<MantineButtonProps, "variant">, Omit<C
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { disabled, loading, keepFocusable = false, onClick, type = "button", "aria-disabled": ariaDisabled, leftSection, children, tone = "default", ...props }, ref,
+  { title, disabled, loading, keepFocusable = false, onClick, type = "button", "aria-disabled": ariaDisabled, leftSection, children, tone = "default", ...props }, ref,
 ) {
   const blocked = disabled || loading || ariaDisabled === true || ariaDisabled === "true";
-  return <MantineButton {...props} ref={ref} type={type}
+  const button = <MantineButton {...props} ref={ref} type={type}
     disabled={keepFocusable ? false : disabled}
     loading={keepFocusable ? false : loading}
     leftSection={leftSection}
@@ -26,4 +28,5 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     }}>
       {keepFocusable && loading ? <><span style={{ opacity: 0 }}>{children}</span><span className="dakia-button-loader" aria-hidden="true"><Loader size={14} color="currentColor" /></span></> : children}
     </MantineButton>;
+  return title ? <Tooltip label={title}>{button}</Tooltip> : button;
 });

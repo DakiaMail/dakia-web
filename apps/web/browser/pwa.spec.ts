@@ -116,10 +116,10 @@ test("iPhone Safari instructions, safe-area layout, reader and compose", async (
   await expect(page.locator("pwa-install").getByRole("button", { name: "Add to Home Screen", exact: true })).toBeVisible();
   await expect.poll(() => !!announceUpdate).toBe(true);
   await announceUpdate!();
-  await expect(page.locator('.app-update button[title="Reload"]')).toBeDisabled();
+  await expect(page.locator('.app-update button:first-of-type')).toBeDisabled();
   await screenshot(page, "chromium-iphone-ua-install-instructions");
   await page.keyboard.press("Escape");
-  await expect(page.locator('.app-update button[title="Reload"]')).toBeEnabled();
+  await expect(page.locator('.app-update button:first-of-type')).toBeEnabled();
   await page.unroute("**/app-version.json");
   // Chromium does not emulate display-mode via Emulation.setEmulatedMedia.
   // Simulate Safari's standalone property, not a native iOS installation.

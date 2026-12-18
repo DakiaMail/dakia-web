@@ -1,4 +1,4 @@
-import { Button } from "@dakia/ui";
+import { Button, Tooltip } from "@dakia/ui";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Account, ConnectAccount, DiscoveryResult } from "@dakia/api-types";
@@ -175,7 +175,7 @@ export function AccountSetup({
         {provider === "imap" && <Button variant="secondary" type="button" disabled={busy || !!saved} onClick={() => { setProvider("gmail"); setAppPassword(false); }}><GmailLogo /> Connect Gmail</Button>}
         <label>
           Provider
-          <select title="Email provider"
+          <Tooltip label="Email provider"><select
             value={provider}
             disabled={busy || !!saved}
             onChange={(e) => {
@@ -191,7 +191,7 @@ export function AccountSetup({
             <option value="gmail">Gmail</option>
             <option value="microsoft">Microsoft (Outlook / Microsoft 365)</option>
             <option value="imap">Automatic</option>
-          </select>
+          </select></Tooltip>
         </label>
         <label>
           Account name
@@ -282,10 +282,10 @@ export function AccountSetup({
                 </label>
                 <label>
                   Encryption
-                  <select title={`${kind.toUpperCase()} security`} name={`${kind}_tls`} value={fields[`${kind}_tls`]} disabled={busy || !!saved} onChange={(e) => setFields({ ...fields, [`${kind}_tls`]: e.target.value })}>
+                  <Tooltip label={`${kind.toUpperCase()} security`}><select name={`${kind}_tls`} value={fields[`${kind}_tls`]} disabled={busy || !!saved} onChange={(e) => setFields({ ...fields, [`${kind}_tls`]: e.target.value })}>
                     <option value="implicit">TLS</option>
                     <option value="starttls">Required STARTTLS</option>
-                  </select>
+                  </select></Tooltip>
                 </label>
               </fieldset>
             ))}

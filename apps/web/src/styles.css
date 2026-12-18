@@ -308,24 +308,6 @@ kbd {
   font-weight: 700;
   line-height: 12px;
 }
-.refresh-tooltip {
-  position: absolute;
-  z-index: 20;
-  bottom: calc(100% + 6px);
-  inset-inline-end: 0;
-  width: max-content;
-  max-width: 150px;
-  padding: var(--space-8) 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-bg);
-  color: var(--color-text);
-  box-shadow: var(--ui-panel-shadow);
-  font-size: var(--ui-font-small);
-  visibility: hidden;
-}
-.header-refresh-control:hover .refresh-tooltip:not(.dismissed),
-.header-refresh-control:focus-within .refresh-tooltip:not(.dismissed) { visibility: visible; }
 @keyframes mail-refresh-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .header-refresh.is-updating > svg { animation: none; }

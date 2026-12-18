@@ -62,9 +62,12 @@ for (const width of [1480, 390]) for (const theme of ["light", "dark"]) {
     const toolbar = reader.locator(".reader-toolbar");
     await expect(toolbar.getByRole("button")).toHaveCount(5);
     await expect(page.getByRole("menuitem", { name: "Move", exact: true })).toHaveCount(0);
-    for (const button of await page.getByRole("button").all()) {
-      await expect(button).toHaveAttribute("title", /.+/);
-    }
+    await expect(toolbar.locator("button[title]")).toHaveCount(0);
+    const archive = toolbar.getByRole("button", { name: "Archive", exact: true });
+    await archive.hover();
+    await expect(page.getByRole("tooltip")).toHaveText("Archive");
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     for (const label of await toolbar.locator(".message-action-label").all()) {
       if ((await reader.boundingBox())!.width >= 560) await expect(label).toBeVisible();
       else await expect(label).toBeHidden();

@@ -1,4 +1,4 @@
-import { Button, Disclosure, InlineNotice } from "@dakia/ui";
+import { Button, Disclosure, InlineNotice, Tooltip } from "@dakia/ui";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Account, MailboxSettings } from "@dakia/api-types";
@@ -43,7 +43,7 @@ export function MailboxSettingsDialog({ account, onClose }: { account: Account; 
     }}>
       {(["sent_folder", "archive_folder", "trash_folder"] as const).map((key) => <label key={key} htmlFor={`mailbox-${key}`}>
         {key === "sent_folder" ? "Sent folder" : key === "archive_folder" ? "Archive folder" : "Trash folder"}
-        <select title={key === "sent_folder" ? "Sent folder" : key === "archive_folder" ? "Archive folder" : "Trash folder"} id={`mailbox-${key}`} name={key} defaultValue={settings.data[key] || ""} key={folders.data ? "loaded" : "waiting"} disabled={busy || !folders.data}
+        <Tooltip label={key === "sent_folder" ? "Sent folder" : key === "archive_folder" ? "Archive folder" : "Trash folder"} key={folders.data ? "loaded" : "waiting"}><select id={`mailbox-${key}`} name={key} defaultValue={settings.data[key] || ""} disabled={busy || !folders.data}
           ref={node => { if (node && key === "sent_folder" && folders.data && returnToForm.current) {
             returnToForm.current = false;
             if (document.activeElement === document.body || document.activeElement?.matches('[role="dialog"]')) node.focus();
@@ -51,7 +51,7 @@ export function MailboxSettingsDialog({ account, onClose }: { account: Account; 
           <option value="">Automatic discovery</option>
           {settings.data[key] && !folders.data?.includes(settings.data[key]) && <option value={settings.data[key]}>{settings.data[key]}</option>}
           {folders.data?.map((folder) => <option key={folder} value={folder}>{folder}</option>)}
-        </select>
+        </select></Tooltip>
       </label>)}
       {!folders.data && !folders.isError && <InlineNotice>Loading folder choices…</InlineNotice>}
       {account.provider === "gmail" && <label className="checkbox-label">

@@ -215,25 +215,28 @@ export function RichEditor({
         </button>
         <button type="button" title="More formatting" aria-label="More formatting"
           aria-expanded={expanded} aria-controls={moreId}
-          onMouseDown={event => event.preventDefault()} onClick={() => setExpanded(value => !value)}>
+          onMouseDown={event => event.preventDefault()} onClick={event => {
+            if (expanded) event.currentTarget.focus();
+            setExpanded(!expanded);
+          }}>
           <MoreHorizontal size={16} aria-hidden="true" />
         </button>
-      </div>
-      <div id={moreId} className="format-bar" hidden={!expanded} role="group" aria-label="More formatting">
-        {([
-          ["makeOrderedList", "Numbered list", ListOrdered],
-          ["strikethrough", "Strikethrough", Strikethrough],
-          ["increaseQuoteLevel", "Quote", Quote],
-          ["removeAllFormatting", "Clear formatting", ClearFormatting],
-          ["undo", "Undo", Undo2],
-          ["redo", "Redo", Redo2],
-        ] as const).map(([command, label, Icon]) => (
-          <button type="button" key={command} title={label} aria-label={label}
-            onMouseDown={event => event.preventDefault()}
-            onClick={() => editor.current?.[command]()}>
-            <Icon size={16} aria-hidden="true" />
-          </button>
-        ))}
+        <div id={moreId} className="format-extra" inert={!expanded}>
+          {([
+            ["makeOrderedList", "Numbered list", ListOrdered],
+            ["strikethrough", "Strikethrough", Strikethrough],
+            ["increaseQuoteLevel", "Quote", Quote],
+            ["removeAllFormatting", "Clear formatting", ClearFormatting],
+            ["undo", "Undo", Undo2],
+            ["redo", "Redo", Redo2],
+          ] as const).map(([command, label, Icon]) => (
+            <button type="button" key={command} title={label} aria-label={label}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => editor.current?.[command]()}>
+              <Icon size={16} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
       </div>
       {link && <LinkDialog href={link.href} hasSelection={!link.range.collapsed}
         onApply={closeLink} onClose={() => closeLink()} />}

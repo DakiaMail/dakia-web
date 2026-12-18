@@ -838,7 +838,7 @@ kbd {
   font-size: var(--ui-font-caption);
   white-space: nowrap;
 }
-.format-bar:not([hidden]) {
+.format-bar {
   display: flex;
   gap: var(--space-6);
   padding: 9px 0;
@@ -1746,9 +1746,31 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 .compose .compose-field { gap: var(--space-8); }
 .compose .compose-field input, .compose .compose-field select { font-size: var(--ui-font-size); }
 .compose .compose-field.subject-field input { font-weight: 500; font-size: var(--ui-font-reading); }
-.compose .format-bar { align-items: center; gap: var(--space-2); border-bottom: 0; padding-block: 0 var(--space-8); }
-.compose .format-bar button { min-height: var(--ui-action-target); padding: 0; width: var(--ui-control-height); height: var(--ui-control-height); color: var(--ui-button-ghost-text); }
+.compose .format-bar { align-items: center; flex-wrap: wrap; gap: 0; border-bottom: 0; padding-block: 0 var(--space-8); }
+.compose .format-bar button {
+  flex: none;
+  min-height: var(--ui-action-target);
+  margin-inline-end: var(--space-2);
+  padding: 0;
+  width: var(--ui-control-height);
+  height: var(--ui-control-height);
+  color: var(--ui-button-ghost-text);
+}
 .compose .format-bar button[aria-expanded="true"] { background: var(--ui-button-ghost-hover); }
+.format-extra { display: contents; }
+.compose .format-extra button {
+  transition: width var(--ui-motion-duration) ease, min-width var(--ui-motion-duration) ease,
+    margin-inline-end var(--ui-motion-duration) ease, opacity var(--ui-motion-duration) ease;
+}
+.compose .format-extra[inert] button {
+  width: 0;
+  min-width: 0;
+  margin-inline-end: 0;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .compose .format-extra button { transition: none; }
+}
 .compose-link-dialog {
   box-sizing: border-box;
   width: min(400px, calc(100vw - 32px));
@@ -1800,7 +1822,6 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 }
 @media (max-width: 600px), (pointer: coarse) {
   .compose .format-bar button { min-width: 44px; min-height: var(--ui-touch-target); }
-  .compose .format-bar { flex-wrap: wrap; }
 }
 
 @media (min-width: 601px) and (pointer: fine) {

@@ -141,12 +141,22 @@ test("composer links preserve keyboard selection and survive reopening a draft",
   await expect(message.getByRole("link", { name: "the guide" })).toHaveAttribute("href", "https://example.org/guide");
 
   const more = composer.getByRole("button", { name: "More formatting" });
+  const numberedList = composer.getByRole("button", { name: "Numbered list" });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.focus();
+  await page.keyboard.press("Tab");
+  await expect(composer.getByRole("button", { name: "Send", exact: true })).toBeFocused();
   await more.focus();
   await page.keyboard.press("Space");
   await page.keyboard.press("Tab");
-  await expect(composer.getByRole("button", { name: "Numbered list" })).toBeFocused();
+  await expect(numberedList).toBeFocused();
+  expect((await numberedList.boundingBox())?.y).toBe((await more.boundingBox())?.y);
   await page.keyboard.press("Enter");
   await expect(message.locator("ol > li")).toContainText("Read the guide");
+  await more.focus();
+  await page.keyboard.press("Space");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(composer).toHaveCount(0);
   expect([...state.drafts.values()][0].html).toContain('href="https://example.org/guide"');

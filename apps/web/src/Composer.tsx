@@ -71,7 +71,7 @@ export function Composer({
   forwardAttachments?: Attachment[];
   initialDue?: string;
   onClose: () => void;
-  onSubmitted: (s: Submission) => void;
+  onSubmitted: (submission: Submission, scheduledForLater: boolean) => void;
 }) {
   const [draft, setDraft] = useState(() => ({
     ...initial,
@@ -241,7 +241,7 @@ export function Composer({
         due_at: due ? new Date(due).toISOString() : null,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
-      onSubmitted(result);
+      onSubmitted(result, Boolean(due));
       onClose();
     } catch (e) {
       setError(e);

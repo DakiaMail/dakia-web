@@ -263,7 +263,10 @@ export function App() {
   const [actionError, setActionError] = useState<string>();
   const attemptedReads = useRef(new Set<string>());
   const [pendingTargets, setPendingTargets] = useState<Record<string, number>>({});
-  const [submission, setSubmission] = useState<Submission | null>(null);
+  const [trackedSubmission, setTrackedSubmission] = useState<{
+    submission: Submission;
+    scheduledForLater: boolean;
+  } | null>(null);
   const [toast, setToast] = useState<{ id: string; message: string } | null>(null);
   const [toastStack, setToastStack] = useState<HTMLDivElement | null>(null);
   const [dismissedSubmission, setDismissedSubmission] = useState<string>();
@@ -571,6 +574,8 @@ export function App() {
     }
   }, [items, selectedRow]);
   const prefetch = useMessagePrefetch(JSON.stringify([session.data?.user_id, account, nav, q, categoryFilter, ids, workspace]), nextMessage, listRef, rows);
+  const submission = trackedSubmission?.submission;
+  const scheduledForLater = trackedSubmission?.scheduledForLater ?? false;
   const submitState = useQuery({
     queryKey: ["submission", submission?.account_id, submission?.id],
     queryFn: () => api.submission(submission!),
@@ -584,7 +589,7 @@ export function App() {
     },
   });
   const latestSubmission = submitState.data || submission;
-  const sendMessage = latestSubmission ? submissionLabel(latestSubmission) : undefined;
+  const sendMessage = latestSubmission ? submissionLabel(latestSubmission, scheduledForLater) : undefined;
   const sendNoticeKey = latestSubmission && JSON.stringify([latestSubmission.account_id, latestSubmission.id, sendMessage]);
   const sendNotice = sendNoticeKey === dismissedSubmission ? null : latestSubmission;
   const sendError = sendNotice?.state === "failed" || sendNotice?.state === "delivery_unknown" || sendNotice?.filing_status === "failed";
@@ -915,9 +920,9 @@ export function App() {
     document.querySelector<HTMLElement>(target)?.focus();
   }
 
-  function trackSubmission(next: Submission) {
+  function trackSubmission(next: Submission, scheduledForLater: boolean) {
     setDismissedSubmission(undefined);
-    setSubmission(next);
+    setTrackedSubmission({ submission: next, scheduledForLater });
   }
 
   async function cancelSend(current: Submission, button: HTMLButtonElement, edit: boolean) {
@@ -927,7 +932,10 @@ export function App() {
         button.closest(".dakia-toast")?.querySelector<HTMLElement>(".dakia-toast-dismiss")?.focus();
       }
       client.setQueryData(["submission", cancelled.account_id, cancelled.id], cancelled);
-      setSubmission(previous => previous?.id === cancelled.id ? cancelled : previous);
+      setTrackedSubmission(previous =>
+        previous?.submission.id === cancelled.id && previous.submission.account_id === cancelled.account_id
+          ? { ...previous, submission: cancelled } : previous,
+      );
       void client.invalidateQueries({ queryKey: ["submission"] });
       if (edit) {
         const draft = await api.draft(cancelled.account_id, cancelled.draft_id);
@@ -1268,7 +1276,7 @@ export function App() {
             onOpen={(draft) => setCompose({ draft })}
           />
         ) : nav === "Scheduled" ? (
-          <ScheduledList accounts={ready} onSelect={trackSubmission} />
+          <ScheduledList accounts={ready} onSelect={s => trackSubmission(s, true)} />
         ) : mail.isPending ? (
           <Empty title="Loading mail…" />
         ) : !rows.length && !mail.error && !supplements.hasError && !hasNext && !supplements.isFetching && !paginationStalled ? (
@@ -1502,8 +1510,8 @@ export function App() {
           forwardAttachments={compose.forwardAttachments}
           accounts={accounts.data || []}
           onClose={() => setCompose(null)}
-          onSubmitted={(s) => {
-            trackSubmission(s);
+          onSubmitted={(s, scheduledForLater) => {
+            trackSubmission(s, scheduledForLater);
             void client.invalidateQueries({ queryKey: ["mail"] });
           }}
         />
@@ -1537,7 +1545,7 @@ export function App() {
           actions={sendNotice && ["scheduled", "claimed"].includes(sendNotice.state) ? (
             <>
               <Button variant="tertiary" onClick={event => void cancelSend(sendNotice, event.currentTarget, false)}>Cancel send</Button>
-              {sendNotice.state === "scheduled" &&
+              {scheduledForLater && sendNotice.state === "scheduled" &&
                 <Button variant="tertiary" onClick={event => void cancelSend(sendNotice, event.currentTarget, true)}>Edit scheduled</Button>}
             </>
           ) : undefined}>

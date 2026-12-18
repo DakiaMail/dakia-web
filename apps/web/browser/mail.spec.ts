@@ -85,7 +85,8 @@ async function fixture(page: Page): Promise<FixtureState> {
         id: "send1",
         account_id: "work",
         draft_revision: body.expected_revision,
-        state: body.due_at ? "scheduled" : "claimed",
+        state: "scheduled",
+        due_at: body.due_at ?? new Date().toISOString(),
         filing_status: "pending",
         revision: 1,
       };
@@ -197,7 +198,9 @@ test("reply send feedback keeps tracking after dismissal and reports a later fil
   await expect(compose).toHaveCount(0);
 
   const toast = page.locator(".dakia-toast").filter({ has: page.getByRole("button", { name: "Dismiss send status" }) });
+  expect(state.submissions[0].state).toBe("scheduled");
   await expect(toast.getByRole("status")).toHaveText("Sending…");
+  await expect(toast.getByRole("button", { name: "Edit scheduled" })).toHaveCount(0);
   const dismiss = toast.getByRole("button", { name: "Dismiss send status" });
   await toast.getByRole("button", { name: "Cancel send" }).focus();
   await page.keyboard.press("Tab");
@@ -720,6 +723,10 @@ test("compose saves server draft and schedules exact revision", async ({
   expect(state.submissions[0].draft_revision).toBe(draft.revision);
   expect(state.submissions[0].due_at).toBe("2027-01-01T08:00:00.000Z");
   expect(state.submissions[0].timezone).toBe("Europe/Tallinn");
+  const toast = page.locator(".dakia-toast").filter({ has: page.getByRole("button", { name: "Dismiss send status" }) });
+  await expect(toast.getByRole("status")).toHaveText("Scheduled");
+  await expect(toast.getByRole("button", { name: "Edit scheduled" })).toBeVisible();
+  await expect(toast.getByRole("button", { name: "Cancel send" })).toBeVisible();
 });
 test("mobile list, reader and navigation", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

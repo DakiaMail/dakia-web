@@ -25,12 +25,12 @@ Read an email in another language and choose **Translate to English**. With on-d
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/translation-original.webp" alt="Original Estonian email with Translate to English available"></td>
-    <td width="50%"><img src="docs/images/translation.webp" alt="The same email translated to English on the device, with Show original available"></td>
+    <td width="50%"><img src="docs/images/translation-original.webp" alt="Original French demo email with Translate to English available"></td>
+    <td width="50%"><img src="docs/images/translation.webp" alt="The same demo email in English, with Show original available"></td>
   </tr>
   <tr>
     <td>The original email.</td>
-    <td>English, translated on your device.</td>
+    <td>English in the demo. The demo uses a prepared translation.</td>
   </tr>
 </table>
 
@@ -42,8 +42,8 @@ Bring Gmail, Outlook.com, Microsoft 365, and other IMAP/SMTP mailboxes into one 
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/transactions.webp" alt="Transactions filter showing monthly receipts and a receipt attachment"></td>
-    <td width="50%"><img src="docs/images/compose.webp" alt="New message with the send-later date and time picker open"></td>
+    <td width="50%"><img src="docs/images/transactions.webp" alt="Transactions filter showing monthly receipts"></td>
+    <td width="50%"><img src="docs/images/compose.webp" alt="New message with the send-later picker open"></td>
   </tr>
   <tr>
     <td>Find receipts and invoices together.</td>

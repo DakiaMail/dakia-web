@@ -32,7 +32,7 @@ Reading doesn't dismiss attention. Dismiss it explicitly, snooze it, or archive 
 
 Choose **Translate to English** in a message and switch between the translation and original. On-device translation runs in your browser. Its first use downloads a language pack; saved packs can be reused after reloads and browser restarts, including offline when the message and session are already available.
 
-![Real on-device translation of an Estonian message](images/translation.webp)
+![Prepared English translation of the French demo message](images/translation.webp)
 
 The installation owner chooses **On devices**, **On devices with host fallback**, or **On the host** in **Workspace → Translation**. Server translation is the default. Everyone can remove saved language packs from their own browser. See [translation settings](on-device-translation.md) for supported behavior and storage limits.
 

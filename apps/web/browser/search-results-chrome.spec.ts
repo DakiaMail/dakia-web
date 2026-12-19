@@ -71,6 +71,7 @@ for (const width of [320, 390, 1480]) test(`search results chrome ${width}`, asy
   await page.goForward();
   await expect(page.locator(".results-search input")).toHaveValue(longQuery);
   await expect(page.locator(".results-search input")).toBeVisible();
+  if (width <= 600) await page.locator(".search-return").click();
   await selectAccount(page, accounts[0].id);
   const scopedRequest = page.waitForRequest(request => {
     const url = new URL(request.url());

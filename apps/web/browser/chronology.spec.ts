@@ -65,8 +65,8 @@ for (const width of [390, 1480]) {
     await page.setViewportSize({ width, height: 1200 });
     const state = await fixture(page);
     const footer = page.getByRole("button", { name: "Load more", exact: true });
-    await expect.poll(() => state.calls).toEqual(["initial", "second"]);
-    await footer.click();
+    await page.locator(".message-list").focus();
+    await page.keyboard.press("End");
     await expect.poll(() => state.calls).toEqual(["initial", "second", "third"]);
     await expect(footer).toHaveCount(0);
     await expect.poll(() => displayed(page)).toEqual(["Unread October 30", ...expected]);
@@ -77,6 +77,7 @@ for (const width of [390, 1480]) {
     const dir = resolve("../../docs/screenshots/chronology"); mkdirSync(dir, { recursive: true });
     await page.screenshot({ path: `${dir}/${width}-seen.png`, fullPage: true });
     state.refresh();
+    if (width <= 600) await page.getByRole("button", {name:"Open navigation"}).click();
     await page.locator(".header-refresh").click();
     // Read status and refreshed pages must not move the email being read.
     await expect.poll(() => displayed(page)).toEqual(["New arrival", "Unread October 30", ...expected]);
@@ -88,13 +89,13 @@ for (const width of [390, 1480]) {
     await page.getByRole("button", { name: "Mark unread", exact: true }).click();
     if (width === 390) await page.getByRole("button", { name: "Back to inbox", exact: true }).click();
     await expect.poll(() => displayed(page)).toEqual(["New arrival", "Unread October 30", ...expected]);
-    await page.getByRole("tab", { name: "All", exact: true }).click();
-    await footer.click();
+    if (width <= 600) await page.locator(".mobile-view").selectOption("all");
+    else await page.getByRole("tab", { name: "All", exact: true }).click();
     await expect.poll(() => displayed(page)).toEqual(["New arrival", "Unread October 30", ...expected]);
     expect(state.operations.every(op => op.account_id === "work" && op.target_id === "Unread October 30" && op.change.kind === "read")).toBe(true);
     expect(new Set(await displayed(page)).size).toBe(9);
     await selectAccount(page, "personal");
-    await expect.poll(() => displayed(page)).toEqual(["New arrival", "October 29", "October 28"]);
+    await expect.poll(() => displayed(page)).toEqual(["New arrival", "October 29", "October 28", "Timezone earlier"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }

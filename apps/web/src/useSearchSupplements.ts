@@ -98,7 +98,7 @@ export function useSearchSupplements(q: string, ids: string[], category: string 
   const emptyKey = JSON.stringify(following.filter(token => {
     const parent = queries.find((query,index) => query.data?.continuation === token.continuation && tokens[index].account_id===token.account_id && tokens[index].epoch===token.epoch && tokens[index].generation===token.generation);
     // Continue empty folders only within the first bounded set of requests.
-    // The opaque continuation remains available through Load more.
+    // The tail observer resumes when the viewport reaches this page.
     const pagesForAccount = tokens.filter(item => item.account_id === token.account_id && item.epoch === token.epoch && item.generation === token.generation).length;
     return pagesForAccount < 4 && parent?.data && !parent.data.rows.length;
   }));

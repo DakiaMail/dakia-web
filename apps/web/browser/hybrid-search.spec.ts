@@ -75,15 +75,15 @@ for (const theme of ["light","dark"]) for (const viewport of [{width:1480,height
     expect(requestOrder).toContain("work-provider");expect(requestOrder).toContain("personal-provider");
     await expect(page.getByText("Your parcel will arrive tomorrow.",{exact:true})).toBeVisible();
     await expect(page.getByText("Some related matches and attachment text may be missing.",{exact:true})).toHaveCount(0);
-    // Small result sets use a single chronological stream (mailRows.test.ts).
+    // The visible cached hit keeps its place when newer provider hits arrive.
     // Prefetching may warm one local page, but provider work never waits for it
     // to be appended. A slow provider also cannot disable local keyboard paging.
-    expect(await page.locator("[data-message-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-message-id")))).toEqual(["personal/provider","work/ranked"]);
+    expect(await page.locator("[data-message-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-message-id")))).toEqual(["work/ranked","personal/provider"]);
     // The local prefetch is still pending, while the independent Personal
     // provider response is already visible. Release the next ranked page.
     releaseLocal();
     await expect(page.locator('[data-message-id="work/attachment"]')).toBeVisible();
-    expect(await page.locator("[data-message-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-message-id")))).toEqual(["personal/provider","work/ranked","work/attachment"]);
+    expect(await page.locator("[data-message-id]").evaluateAll(rows=>rows.map(row=>row.getAttribute("data-message-id")))).toEqual(["work/ranked","personal/provider","work/attachment"]);
     releaseWork();
     await expect(page.locator('[data-message-id="work/ranked"]')).toHaveCount(1);
     await expect(input).toBeFocused();
@@ -93,7 +93,7 @@ for (const theme of ["light","dark"]) for (const viewport of [{width:1480,height
     await expect(page.getByRole("button",{name:"Search filters",exact:true})).toBeFocused();
     await page.getByRole("region",{name:"Messages",exact:true}).focus();
     await page.keyboard.press("Tab");
-    const checkbox=page.getByRole("checkbox",{name:"Select Newer provider result",exact:true});
+    const checkbox=page.getByRole("checkbox",{name:"Select Older exact delivery match",exact:true});
     await expect(checkbox).toBeFocused();
     await page.keyboard.press("Space");await expect(checkbox).toBeChecked();
     await page.keyboard.press("Space");await expect(checkbox).not.toBeChecked();

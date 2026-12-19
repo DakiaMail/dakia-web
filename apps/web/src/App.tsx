@@ -679,8 +679,22 @@ export function App() {
       if (key === "m" && !e.shiftKey) return consume(() => setMove([...targets]));
       if (key === "b" && !e.shiftKey) return consume(() => setSnooze([...targets]));
     };
+    // Returning focus from a reader menu opens its Mantine tooltip. Floating UI
+    // stops Escape before the window bubble handler, even after the menu closes.
+    const readerEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !selected || compose || setup || workspace || !session.data ||
+          !(e.target instanceof Element) || !e.target.closest('.reader button[aria-label="More actions"]') ||
+          document.querySelector('[role="menu"],[role="listbox"],[aria-expanded="true"][aria-haspopup="menu"]') ||
+          !canDismissMail(e)) return;
+      keyboard(e);
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", readerEscape, true);
     window.addEventListener("keydown", keyboard);
-    return () => window.removeEventListener("keydown", keyboard);
+    return () => {
+      window.removeEventListener("keydown", readerEscape, true);
+      window.removeEventListener("keydown", keyboard);
+    };
   });
   function releasePending(id: string) {
     setPendingTargets(old => {

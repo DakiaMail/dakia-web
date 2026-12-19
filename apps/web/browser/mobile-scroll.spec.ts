@@ -19,7 +19,7 @@ async function openInbox(page: Page) {
     return respond([]);
   });
   await page.goto("/");
-  await page.getByRole("tab", { name: "All", exact: true }).click();
+  await page.getByRole("combobox", { name: "Inbox view" }).selectOption("all");
   await expect(page.locator(".message-row").first()).toBeVisible();
 }
 

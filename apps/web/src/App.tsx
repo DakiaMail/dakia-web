@@ -607,15 +607,15 @@ export function App() {
       window.removeEventListener("offline", update);
     };
   }, []);
-  const listHeight = virtual.getTotalSize();
+  const listReady = virtual.getTotalSize() > 0;
   useLayoutEffect(() => {
     // The virtualizer temporarily measures zero while the mobile list is
     // hidden. Restore again when its rows regain height, before paint.
     const list = listRef.current;
-    if (!list?.clientHeight || !listHeight) return;
+    if (!list?.clientHeight || !listReady) return;
     const offset = positions.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] || 0;
     if (Math.abs(list.scrollTop - offset) > 1) list.scrollTop = offset;
-  }, [account, nav, q, view, typeFilter, mail.isPending, selected, listHeight]);
+  }, [account, nav, q, view, typeFilter, mail.isPending, selected, listReady]);
   useEffect(() => {
     const restore = () => void reconcileMail();
     window.addEventListener("online", restore);

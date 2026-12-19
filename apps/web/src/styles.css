@@ -1898,7 +1898,7 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 @media (max-width: 600px) {
   .mail-filters:has(.mobile-view) { display: flex; align-items: center; flex: none; padding-left: 10px; border-bottom: 1px solid var(--color-border); }
   .mailbox .mail-filters .view-toolbar, .mail-search-toolbar > .mail-search-refinements:has(> .mail-search-back:only-child) { display: none; }
-  .mobile-view { display: block; height: 44px; min-width: 58px; field-sizing: content; max-width: 42%; font: inherit; color: inherit; background-color: transparent; border: 0; }
+  .mobile-view { display: inline-flex; align-items: center; gap: 6px; padding-inline: 6px; height: 44px; min-width: 58px; field-sizing: content; max-width: 42%; font: inherit; color: inherit; background-color: transparent; border: 0; }
   .mail-filters .automated-filter-bar { flex: 1; min-width: 0; border: 0; }
   .mail-filters .filter-scroll { display: none; }
   .mail-search-toolbar > .search-return { display: grid; place-items: center; grid-area: 1 / 1; width: 44px; height: 44px; }

@@ -75,6 +75,8 @@ for (const width of [390, 360, 1280])
     if (width < 600) {
       const view = page.locator(".mobile-view");
       await view.selectOption("conversations");
+      await expect(view).toHaveValue("conversations");
+      await shot("conversations");
       await view.selectOption("all");
       await page
         .getByRole("button", { name: "Transactions", exact: true })

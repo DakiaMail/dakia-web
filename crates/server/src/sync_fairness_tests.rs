@@ -4,10 +4,10 @@ use super::*;
 mod head_sync_tests;
 #[path = "idle_pipeline_tests.rs"]
 mod idle_pipeline_tests;
-#[path = "scheduler_tests.rs"]
-mod scheduler_tests;
 #[path = "refresh_capacity_tests.rs"]
 mod refresh_capacity_tests;
+#[path = "scheduler_tests.rs"]
+mod scheduler_tests;
 
 struct PagedProvider {
     base: Arc<InboxProvider>,
@@ -36,7 +36,10 @@ impl p::MailProvider for PagedProvider {
         let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
         self.maximum.fetch_max(active, Ordering::SeqCst);
         self.head_calls.fetch_add(1, Ordering::SeqCst);
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        tokio::time::sleep(Duration::from_millis(
+            self.delay_ms.load(Ordering::SeqCst) as u64
+        ))
+        .await;
         self.active.fetch_sub(1, Ordering::SeqCst);
         if self.base.fail.load(Ordering::SeqCst) {
             return Err(p::error(p::ErrorKind::Retryable, "head fixture failure"));
@@ -259,269 +262,130 @@ async fn paged(
     (dir, app, user, a, provider)
 }
 #[tokio::test]
-async fn gmail_limited_and_imap_complete_scans_cool_down_while_all_folders_advance() {
-    for limited in [true, false] {
-        let (_dir, app, _, a, provider) = paged(limited).await;
-        for _ in 0..20 {
-            let before = provider.visited.lock().await.len();
-            crate::sync::tick(&app, &a).await.unwrap();
-            assert!(provider.visited.lock().await.len() <= before + 1);
+async fn recent_heads_cover_both_arrival_folders_without_archive_walks() {
+    for gmail in [false, true] {
+        let (_dir, app, user, a, p) = paged(gmail).await;
+        p.heads.store(true, Ordering::SeqCst);
+        assert!(crate::sync::tick(&app, &a).await.unwrap());
+        for _ in 0..12 {
+            assert!(!crate::sync::tick(&app, &a).await.unwrap());
         }
-        let visits = provider.visited.lock().await.clone();
-        assert_eq!(
-            visits.len(),
-            9,
-            "exactly three pages per folder, no cycling"
-        );
-        assert_eq!(
-            &visits[..5],
-            &[
-                ("INBOX".into(), 0),
-                ("Archive".into(), 0),
-                ("INBOX".into(), 1),
-                ("Sent".into(), 0),
-                ("INBOX".into(), 2)
-            ]
-        );
-        for folder in ["INBOX", "Archive", "Sent"] {
-            assert_eq!(
-                visits
-                    .iter()
-                    .filter(|(f, _)| f == folder)
-                    .map(|(_, p)| *p)
-                    .collect::<Vec<_>>(),
-                vec![0, 1, 2]
-            );
-            assert!(app.store.scan_state(&a, folder).await.unwrap().is_none());
+        assert_eq!(p.head_calls.load(Ordering::SeqCst), 2);
+        for folder in ["INBOX", "Sent"] {
+            let page=search(&app,&user,serde_json::json!({"q":format!("folder:{folder}"),"accounts":a.id(),"cache_first":true})).await.unwrap();
+            assert_eq!(page.rows.len(), 1);
+            assert!(!page.pending);
+            assert_eq!(page.coverage[0].state, CoverageState::Partial);
         }
-        let coverage = app.store.inbox_coverage(&a).await.unwrap();
-        assert_eq!(
-            coverage.state,
-            if limited {
-                CoverageState::Partial
-            } else {
-                CoverageState::Complete
-            }
-        );
-        let freshness = coverage.inbox.unwrap();
-        assert!(freshness.last_scanned_at.is_some());
-        assert!(!freshness.refreshing);
-        let reopened = Store::open(_dir.path(), [29; 32]).await.unwrap();
-        let reopened_a = reopened.authorize(a.user_id(), a.id()).await.unwrap();
-        assert!(reopened
-            .scan_state(&reopened_a, "INBOX")
-            .await
-            .unwrap()
-            .is_none());
-        assert_eq!(
-            reopened
-                .inbox_coverage(&reopened_a)
-                .await
-                .unwrap()
-                .inbox
-                .unwrap(),
-            freshness
-        );
+        assert!(p.visited.lock().await.is_empty());
     }
 }
+
 #[tokio::test]
-async fn failing_inbox_does_not_starve_backfill_and_recovery_is_honest() {
-    let (_dir, app, _, a, provider) = paged(true).await;
-    provider.base.fail.store(true, Ordering::SeqCst);
-    for _ in 0..12 {
-        crate::sync::tick(&app, &a).await.unwrap();
-    }
-    let visits = provider.visited.lock().await.clone();
-    assert_eq!(visits.iter().filter(|(f, _)| f == "Archive").count(), 3);
-    assert_eq!(visits.iter().filter(|(f, _)| f == "Sent").count(), 3);
+async fn failed_head_preserves_saved_mail_and_retries_without_history() {
+    let (_dir, app, _, a, p) = paged(true).await;
+    p.heads.store(true, Ordering::SeqCst);
+    crate::sync::tick(&app, &a).await.unwrap();
+    let checkpoint = app
+        .store
+        .provider_document(&a, "sync:head:INBOX")
+        .await
+        .unwrap()
+        .unwrap();
+    app.store
+        .put_provider_document(&a, "sync:head-at:INBOX", "0")
+        .await
+        .unwrap();
+    p.base.fail.store(true, Ordering::SeqCst);
+    assert!(app.mail.check_head(&app.store, &a, "INBOX").await.is_err());
     assert_eq!(
         app.store.inbox_coverage(&a).await.unwrap().state,
         CoverageState::Error
     );
     assert_eq!(
         app.store
-            .inbox_coverage(&a)
+            .provider_document(&a, "sync:head:INBOX")
             .await
             .unwrap()
-            .inbox
-            .unwrap()
-            .last_scanned_at,
-        None
+            .unwrap(),
+        checkpoint
     );
-    provider.base.fail.store(false, Ordering::SeqCst);
-    for _ in 0..3 {
-        crate::sync::tick(&app, &a).await.unwrap();
-    }
-    assert_eq!(
-        app.store.inbox_coverage(&a).await.unwrap().state,
-        CoverageState::Partial
-    );
-    assert!(
-        !app.store
-            .inbox_coverage(&a)
-            .await
-            .unwrap()
-            .inbox
-            .unwrap()
-            .refreshing
-    );
-}
-#[tokio::test]
-async fn concurrent_background_and_request_refreshes_serialize_and_preserve_cooldown() {
-    let (_dir, app, user, a, provider) = paged(true).await;
-    let req = serde_json::json!({"q":"folder:INBOX","accounts":a.id()});
-    let background = async {
-        for _ in 0..12 {
-            crate::sync::tick(&app, &a).await.unwrap();
-        }
-    };
-    let requests = async {
-        for _ in 0..12 {
-            search(&app, &user, req.clone()).await.unwrap();
-        }
-    };
-    tokio::join!(background, requests);
-    wait_refresh(&app, &a).await;
-    assert_eq!(provider.maximum.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        provider
-            .visited
-            .lock()
-            .await
-            .iter()
-            .filter(|(f, _)| f == "INBOX")
-            .count(),
-        3
-    );
-    let result = search(&app, &user, req).await.unwrap();
-    assert!(!result.pending);
-    assert_eq!(result.coverage[0].state, CoverageState::Partial);
-    // A different account's initial scan/freshness must remain untouched.
-    let accounts = app.store.accounts(&user).await.unwrap();
-    let other = accounts.iter().find(|b| b.id != a.id()).unwrap();
-    let other = app.store.authorize(&user, &other.id).await.unwrap();
-    assert_eq!(
-        app.store.inbox_coverage(&other).await.unwrap().state,
-        CoverageState::Pending
-    );
+    assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 1);
+    p.base.fail.store(false, Ordering::SeqCst);
+    p.arrival_uid.store(1, Ordering::SeqCst);
+    assert!(!app.mail.check_head(&app.store, &a, "INBOX").await.unwrap());
+    tokio::time::sleep(Duration::from_millis(5100)).await;
+    assert!(app.mail.check_head(&app.store, &a, "INBOX").await.unwrap());
+    assert!(app.store.inbox_coverage(&a).await.unwrap().error.is_none());
+    assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 2);
+    assert!(p.visited.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn expired_completed_folders_cannot_restart_ahead_of_unfinished_history() {
-    for limited in [true, false] {
-        let (dir, app, _, a, provider) = paged(limited).await;
-        provider.cold_rows.store(200, Ordering::SeqCst);
-        let db = sqlx::SqlitePool::connect_with(
-            sqlx::sqlite::SqliteConnectOptions::new().filename(
-                dir.path()
-                    .join("accounts")
-                    .join(format!("{}.sqlite", a.id())),
-            ),
-        )
-        .await
-        .unwrap();
-        for _ in 0..20 {
-            // Simulate folders taking longer than the real 60-second cooldown.
-            // Only disposable scheduler time is advanced, not a live mailbox.
-            sqlx::query("UPDATE folder_scans SET last_scanned_at=0 WHERE continuation IS NULL AND (completed_at IS NOT NULL OR coverage_limited=1)")
-                .execute(&db).await.unwrap();
-            crate::sync::tick(&app, &a).await.unwrap();
-            if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM messages")
-                .fetch_one(&db)
+async fn concurrent_background_and_request_refreshes_share_the_head_cooldown() {
+    let (_dir, app, user, a, p) = paged(true).await;
+    p.heads.store(true, Ordering::SeqCst);
+    tokio::join!(
+        async {
+            for _ in 0..12 {
+                crate::sync::tick(&app, &a).await.unwrap();
+            }
+        },
+        async {
+            for _ in 0..12 {
+                search(
+                    &app,
+                    &user,
+                    serde_json::json!({"q":"folder:INBOX","accounts":a.id()}),
+                )
                 .await
-                .unwrap()
-                == 1800
-            {
-                break;
+                .unwrap();
             }
         }
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM messages")
-                .fetch_one(&db)
-                .await
-                .unwrap(),
-            1800
-        );
-        let visits = provider.visited.lock().await.clone();
-        assert_eq!(
-            visits.len(),
-            9,
-            "completed folders must yield to unfinished traversal: {visits:?}"
-        );
-        for folder in ["INBOX", "Archive", "Sent"] {
-            assert_eq!(
-                visits
-                    .iter()
-                    .filter(|(f, _)| f == folder)
-                    .map(|(_, p)| *p)
-                    .collect::<Vec<_>>(),
-                vec![0, 1, 2]
-            );
-        }
-        // Normal periodic reconciliation resumes after all traversals finish.
-        crate::sync::tick(&app, &a).await.unwrap();
-        assert_eq!(provider.visited.lock().await.len(), 10);
-        assert_eq!(provider.maximum.load(Ordering::SeqCst), 1);
-        let reopened = Store::open(dir.path(), [29; 32]).await.unwrap();
-        let reopened_a = reopened.authorize(a.user_id(), a.id()).await.unwrap();
-        assert_eq!(
-            reopened
-                .terminal_scan_folders(&reopened_a)
-                .await
-                .unwrap()
-                .len(),
-            2
-        );
-        let other = app
-            .store
-            .accounts(a.user_id())
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|b| b.id != a.id())
-            .unwrap();
-        let other = app.store.authorize(a.user_id(), &other.id).await.unwrap();
-        assert!(app
-            .store
-            .terminal_scan_folders(&other)
-            .await
-            .unwrap()
-            .is_empty());
-    }
+    );
+    wait_refresh(&app, &a).await;
+    // A Sent commit can invalidate an in-flight INBOX observation once.
+    let calls = p.head_calls.load(Ordering::SeqCst);
+    assert!((2..=3).contains(&calls));
+    assert!(!crate::sync::tick(&app, &a).await.unwrap());
+    assert_eq!(p.head_calls.load(Ordering::SeqCst), calls);
+    assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 1);
+    assert!(p.visited.lock().await.is_empty());
 }
 
 #[tokio::test]
-async fn unfinished_failure_cannot_suppress_routine_reconciliation_forever() {
-    let (dir, app, _, a, provider) = paged(true).await;
-    for _ in 0..20 {
-        crate::sync::tick(&app, &a).await.unwrap();
-    }
-    assert_eq!(provider.visited.lock().await.len(), 9);
-    app.store.reset_scan(&a, "INBOX").await.unwrap();
-    provider.base.fail.store(true, Ordering::SeqCst);
-    let db = sqlx::SqlitePool::connect_with(
-        sqlx::sqlite::SqliteConnectOptions::new().filename(
-            dir.path()
-                .join("accounts")
-                .join(format!("{}.sqlite", a.id())),
-        ),
-    )
-    .await
-    .unwrap();
-    // Keep routine folders due while the unfinished INBOX always fails.
-    for _ in 0..70 {
-        sqlx::query("UPDATE folder_scans SET last_scanned_at=0 WHERE folder<>'INBOX'")
-            .execute(&db)
+async fn no_legacy_maintenance_restart_after_folder_cache_expiry() {
+    let (_dir, app, _, a, p) = paged(false).await;
+    p.heads.store(true, Ordering::SeqCst);
+    let maintenance = serde_json::json!({"Archive":{"due":0,"cursor":"old"}});
+    let state = serde_json::json!({"folders":[],"index":2,"refreshed":0,"maintenance":maintenance});
+    app.store
+        .put_provider_document(&a, "sync:folders", &state.to_string())
+        .await
+        .unwrap();
+    crate::sync::tick(&app, &a).await.unwrap();
+    let saved: serde_json::Value = serde_json::from_str(
+        &app.store
+            .provider_document(&a, "sync:folders")
             .await
-            .unwrap();
-        crate::sync::tick(&app, &a).await.unwrap();
-    }
-    let visits = provider.visited.lock().await;
-    for folder in ["Archive", "Sent"] {
-        assert!(
-            visits.iter().filter(|(f, _)| f == folder).count() > 3,
-            "routine {folder} was starved"
-        );
-    }
-    assert_eq!(provider.maximum.load(Ordering::SeqCst), 1);
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved["maintenance"], maintenance);
+    assert_eq!(saved["index"], 2);
+    assert!(p.visited.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn unsupported_heads_never_fall_back_to_unfiltered_history() {
+    let (_dir, app, _, a, p) = paged(false).await;
+    assert!(!crate::sync::tick(&app, &a).await.unwrap());
+    assert!(p.visited.lock().await.is_empty());
+    assert!(app
+        .store
+        .provider_document(&a, "sync:head:INBOX")
+        .await
+        .unwrap()
+        .is_none());
 }

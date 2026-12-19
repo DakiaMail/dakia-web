@@ -450,8 +450,7 @@ async fn four_hours_of_unchanged_completed_snapshots_keep_generation_and_rows_wi
 }
 
 #[tokio::test]
-async fn completed_folder_checks_charge_one_scheduler_turn_and_failures_do_not_starve_other_folders(
-) {
+async fn dormant_completed_folders_do_not_schedule_archival_checks() {
     let (dir, app, _, a, base) = setup(0, 0).await;
     let provider = Arc::new(DeltaProvider {
         base,
@@ -534,44 +533,16 @@ async fn completed_folder_checks_charge_one_scheduler_turn_and_failures_do_not_s
         .execute(&db)
         .await
         .unwrap();
-    for expected in 1..=22 {
-        assert!(crate::sync::tick(&app, &a).await.unwrap());
-        assert_eq!(provider.checks.load(Ordering::SeqCst), expected);
-    }
-    assert!(!crate::sync::tick(&app, &a).await.unwrap());
-    assert_eq!(provider.checks.load(Ordering::SeqCst), 22);
-    assert_eq!(provider.pages.load(Ordering::SeqCst), 0);
-    provider.mode.store(11, Ordering::SeqCst);
-    sqlx::query("UPDATE folder_scans SET last_scanned_at=unixepoch('now')-301")
-        .execute(&db)
-        .await
-        .unwrap();
-    for _ in 0..2 {
+    for _ in 0..22 {
         assert!(!crate::sync::tick(&app, &a).await.unwrap());
     }
-    let state: serde_json::Value = serde_json::from_str(
-        &app.store
-            .provider_document(&a, "sync:folders")
-            .await
-            .unwrap()
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        state["index"], 2,
-        "failed Inbox check yielded the next turn to Folder-1"
-    );
-    assert_eq!(provider.checks.load(Ordering::SeqCst), 24);
-    for folder in &folders {
-        assert_eq!(
-            app.store.scan_generation(&a, &folder.name).await.unwrap(),
-            Some(1)
-        );
-    }
+    assert_eq!(provider.checks.load(Ordering::SeqCst), 0);
+    assert_eq!(provider.pages.load(Ordering::SeqCst), 0);
+    db.close().await;
 }
 
 #[tokio::test]
-async fn partial_gmail_resumes_changes_without_certifying_coverage_and_periodically_audits() {
+async fn dormant_partial_gmail_does_not_resume_archive_audits() {
     let (dir, app, _, a, base) = setup(2, 0).await;
     app.mail
         .page(&app.store, &a, "INBOX", p::Search::default(), None)
@@ -602,52 +573,26 @@ async fn partial_gmail_resumes_changes_without_certifying_coverage_and_periodica
     .unwrap();
 
     sqlx::query("UPDATE folder_scans SET completed_at=NULL,coverage_limited=1,last_scanned_at=unixepoch('now')-301 WHERE folder='INBOX'").execute(&db).await.unwrap();
-    provider.mode.store(20, Ordering::SeqCst);
-    assert!(crate::sync::tick(&app, &a).await.unwrap());
-    assert!(!crate::sync::tick(&app, &a).await.unwrap());
-    assert_eq!(provider.checks.load(Ordering::SeqCst), 1);
-    let mut state: serde_json::Value = serde_json::from_str(
-        &app.store
-            .provider_document(&a, "sync:folders")
-            .await
-            .unwrap()
-            .unwrap(),
-    )
-    .unwrap();
-    state["maintenance"]["INBOX"]["due"] = 0.into();
-    app.store
-        .put_provider_document(&a, "sync:folders", &state.to_string())
-        .await
-        .unwrap();
-    provider.mode.store(21, Ordering::SeqCst);
-    for expected in [90, 95] {
-        assert!(crate::sync::tick(&app, &a).await.unwrap());
-        let cp: p::ModseqCheckpoint = serde_json::from_str(
-            &app.store
-                .provider_document(&a, "sync:modseq:INBOX")
-                .await
-                .unwrap()
-                .unwrap(),
+    // scan_state() starts a new generation when a limited scan is stale.
+    // Read the retained checkpoint without causing that transition.
+    let checkpoint = || {
+        sqlx::query_as::<_, (i64, Option<String>)>(
+            "SELECT generation, continuation FROM folder_scans WHERE folder='INBOX'",
         )
-        .unwrap();
-        assert_eq!(cp.modseq, expected);
-        assert_eq!(
-            app.store.scan_generation(&a, "INBOX").await.unwrap(),
-            Some(generation)
-        );
-        assert!(!app
-            .store
-            .verified_snapshot_current(&a, "INBOX")
+        .fetch_one(&db)
+    };
+    let before = checkpoint().await.unwrap();
+    assert_eq!(provider.pages.load(Ordering::SeqCst), 1, "seed page");
+    provider.mode.store(20, Ordering::SeqCst);
+    assert!(!crate::sync::tick(&app, &a).await.unwrap());
+    assert_eq!(checkpoint().await.unwrap(), before);
+    let limited: i64 =
+        sqlx::query_scalar("SELECT coverage_limited FROM folder_scans WHERE folder='INBOX'")
+            .fetch_one(&db)
             .await
-            .unwrap());
-        assert!(app.store.terminal_scans(&a).await.unwrap()[0].coverage_limited);
-    }
+            .unwrap();
+    assert_eq!(limited, 1);
+    assert_eq!(provider.checks.load(Ordering::SeqCst), 0);
     assert_eq!(provider.pages.load(Ordering::SeqCst), 1);
-    sqlx::query("UPDATE folder_scans SET last_scanned_at=0 WHERE folder='INBOX'")
-        .execute(&db)
-        .await
-        .unwrap();
-    assert!(crate::sync::tick(&app, &a).await.unwrap());
-    assert_eq!(provider.pages.load(Ordering::SeqCst), 2);
     db.close().await;
 }

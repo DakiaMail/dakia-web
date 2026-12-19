@@ -120,15 +120,12 @@ async fn idle_supervisor_drives_durable_heads_and_stops_when_account_is_revoked(
 }
 
 #[tokio::test]
-async fn independent_heads_arrive_during_history_and_continue_after_limited_cooldown_without_pruning(
-) {
+async fn independent_heads_continue_without_historical_scans_or_pruning() {
     let (_dir, app, user, a, provider) = paged(true).await;
     provider.heads.store(true, Ordering::SeqCst);
-    crate::sync::tick(&app, &a).await.unwrap(); // Sent head
-    crate::sync::tick(&app, &a).await.unwrap(); // historical INBOX
     let before = app.store.scan_state(&a, "INBOX").await.unwrap();
-    crate::sync::tick(&app, &a).await.unwrap(); // Archive
-    crate::sync::tick(&app, &a).await.unwrap(); // independent INBOX head
+    assert!(crate::sync::tick(&app, &a).await.unwrap());
+    assert!(!crate::sync::tick(&app, &a).await.unwrap());
     assert_eq!(provider.head_calls.load(Ordering::SeqCst), 2);
     assert_eq!(app.store.scan_state(&a, "INBOX").await.unwrap(), before);
     assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 1);
@@ -148,18 +145,31 @@ async fn independent_heads_arrive_during_history_and_continue_after_limited_cool
     for folder in ["INBOX", "Archive", "Sent"] {
         assert_eq!(
             visits.iter().filter(|(f, _)| f == folder).count(),
-            3,
+            0,
             "{folder}"
         );
-        assert!(app.store.scan_state(&a, folder).await.unwrap().is_none());
+        assert!(app
+            .store
+            .scan_state(&a, folder)
+            .await
+            .unwrap()
+            .is_none_or(|(_, cursor)| cursor.is_none()));
     }
     assert!(
         provider.head_calls.load(Ordering::SeqCst) > 3,
-        "head checks continue while historical scan cools down"
+        "head checks continue without history"
     );
     assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 1);
     assert_eq!(
-        app.store.inbox_coverage(&a).await.unwrap().state,
+        search(
+            &app,
+            &user,
+            serde_json::json!({"q":"folder:INBOX","accounts":a.id()})
+        )
+        .await
+        .unwrap()
+        .coverage[0]
+            .state,
         CoverageState::Partial
     );
     assert_eq!(provider.maximum.load(Ordering::SeqCst), 1);
@@ -242,17 +252,12 @@ async fn sent_is_read_locally_and_new_arrivals_do_not_wait_for_history() {
     );
     let first = search(&app, &user, req.clone()).await.unwrap();
     assert_eq!(first.rows.len(), 1);
-    assert!(first.pending);
+    assert!(!first.pending);
     assert!(first.cache_preview.is_none());
-    assert_eq!(provider.head_calls.load(Ordering::SeqCst), 1);
-
-    crate::sync::tick(&app, &a).await.unwrap(); // INBOX history
-    crate::sync::tick(&app, &a).await.unwrap(); // Archive history
-    crate::sync::tick(&app, &a).await.unwrap(); // INBOX head
-    crate::sync::tick(&app, &a).await.unwrap(); // Sent history
-    let history = app.store.scan_state(&a, "Sent").await.unwrap().unwrap();
-    assert!(history.1.is_some());
-
+    assert_eq!(provider.head_calls.load(Ordering::SeqCst), 2);
+    assert!(!crate::sync::tick(&app, &a).await.unwrap());
+    assert!(provider.visited.lock().await.is_empty());
+    let baseline = app.store.scan_state(&a, "Sent").await.unwrap();
     // The same wake-up the filing executor records after APPEND.
     provider.arrival_uid.store(1, Ordering::SeqCst);
     app.store
@@ -260,10 +265,7 @@ async fn sent_is_read_locally_and_new_arrivals_do_not_wait_for_history() {
         .await
         .unwrap();
     assert!(crate::sync::tick(&app, &a).await.unwrap());
-    assert_eq!(
-        app.store.scan_state(&a, "Sent").await.unwrap(),
-        Some(history)
-    );
+    assert_eq!(app.store.scan_state(&a, "Sent").await.unwrap(), baseline);
 
     provider.base.fail.store(true, Ordering::SeqCst);
     let saved = search(&app, &user, req).await.unwrap();
@@ -438,7 +440,10 @@ async fn sent_maintains_strict_reverse_chronological_order_across_accounts_and_p
             std::cmp::Reverse(pair[1].account_id.as_str()),
             pair[1].id.as_str(),
         );
-        assert!(left > right, "out of order across pages: {left:?} <= {right:?}");
+        assert!(
+            left > right,
+            "out of order across pages: {left:?} <= {right:?}"
+        );
     }
     // Quoted folder filter takes the same fast ordered local path.
     let quoted = collect_all(r#"folder:"Sent""#, true).await;

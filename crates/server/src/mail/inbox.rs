@@ -104,6 +104,7 @@ impl MailRuntime {
                 store.account_state(a, AccountState::Reconnect).await?;
             } else if folder.eq_ignore_ascii_case("INBOX") {
                 store.inbox_arrival_result(a, false).await?;
+                store.inbox_scan_result(a, Some(error.1)).await?;
             }
         }
         result
@@ -227,6 +228,7 @@ impl MailRuntime {
             .await?;
         if folder.eq_ignore_ascii_case("INBOX") {
             store.inbox_arrival_result(a, true).await?;
+            store.inbox_scan_result(a, None).await?;
         } else {
             retry.empty_sent = if empty {
                 (retry.empty_sent + 1).min(3)
@@ -307,6 +309,7 @@ impl MailRuntime {
             let _activity = if explicit { Some(runtime.begin_sync(&a).await) } else { None };
             let started = Instant::now();
             tracing::info!(target: "dakia_server::diagnostics", stage = "queued", "inbox refresh started");
+
             let result = if explicit {
                 runtime.check_head(&store, &a, "INBOX").await
             } else {

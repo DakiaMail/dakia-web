@@ -223,7 +223,7 @@ async fn full_text_backfill_fetches_read_only_resumes_and_does_not_cache_attachm
     assert!(provider.mutations.lock().await.is_empty());
 }
 #[tokio::test]
-async fn full_text_federated_pages_are_ordered_complete_is_verified_and_fallback_is_bound() {
+async fn full_text_federated_previews_are_ordered_and_provider_fallback_is_bound() {
     let (_dir, mut app, user, a, provider) = controlled().await;
     app.store.configure_search_database(None).await.unwrap();
     app.store.maintain_search_vectors(false).await.unwrap();
@@ -289,19 +289,22 @@ async fn full_text_federated_pages_are_ordered_complete_is_verified_and_fallback
         let page = run(&app, &user, "cafe\u{301}", &accounts, token)
             .await
             .unwrap();
-        assert!(!page.pending && page.cache_preview.is_none());
+        assert!(page.pending && page.cache_preview == Some(true));
         assert!(page
             .coverage
             .iter()
-            .all(|c| c.state == CoverageState::Complete));
+            .all(|c| c.state == CoverageState::Partial));
         assert!(page.rows.len() <= 50);
+        assert!(!page.rows.is_empty());
         for m in page.rows {
             let key = format!("{}:{}", m.account_id, m.id);
             assert!(got.insert(key));
             order.push((m.account_id, m.id));
         }
         token = page.continuation;
-        if token.is_none() {
+        assert!(token.is_some() && !order.is_empty() && got.is_subset(&expected));
+        if got.len() == expected.len() {
+            assert!(token.is_some(), "archive still requires provider coverage");
             break;
         }
     }
@@ -955,8 +958,11 @@ async fn attachment_filter_never_downloads_uncached_matches() {
             .await
             .unwrap();
         assert!(page.rows.is_empty());
-        assert_eq!(provider.fetch_calls.load(Ordering::SeqCst),0);
-        assert!(page.coverage.iter().all(|status|status.state!=CoverageState::Complete));
+        assert_eq!(provider.fetch_calls.load(Ordering::SeqCst), 0);
+        assert!(page
+            .coverage
+            .iter()
+            .all(|status| status.state != CoverageState::Complete));
         assert!(provider.mutations.lock().await.is_empty());
         crate::sync::full_text::tick(&app, &a).await.unwrap();
         let filter = dakia_storage::CachedSearchFilter {

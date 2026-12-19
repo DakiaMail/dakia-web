@@ -32,7 +32,7 @@ Repeat this for additional mailboxes. **Unified inbox** shows your connected acc
 
 ## Check your first mailbox
 
-Mail can appear before the full history has finished syncing. Keep the server running; older messages and search results may still be incomplete during import. The syncing indicator shows when an account is working. Repeated connection errors need attention in Workspace.
+Gmail and IMAP start with recent inbox messages and keep checking for arrivals and stars. Use keyword search for older messages. Your provider must be reachable for uncached results, message bodies and attachments. The syncing indicator shows when an account is working. Repeated connection errors need attention in Workspace.
 
 Open a message and check its attachments. Send a short test message to an address you control and confirm it arrives. If sending reports an uncertain result, check the recipient and provider's Sent folder before trying again.
 

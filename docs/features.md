@@ -38,7 +38,7 @@ The installation owner chooses **On devices**, **On devices with host fallback**
 
 ## Search and conversations
 
-Keyword search checks saved mail and can request more matches from connected providers. A page with **Load more** has a continuation. Partial results can omit mail. If an account is unavailable, check its connection before relying on the results.
+Keyword search checks saved mail and can request more matches from connected providers. More matches load as you scroll. Delayed matches join the list by date below any separate top matches. Partial results can omit mail. If an account is unavailable, check its connection before relying on the results.
 
 For Gmail and IMAP, the first inbox check requests up to 50 of the newest headers. Operators can lower this page size with `DAKIA_RECENT_HEAD_LIMIT` (1–50). New arrivals use the saved mailbox position. Starred mail is checked separately, including older messages. Opening an uncached message requires provider access. The page size does not delete older saved mail or set a retention period.
 

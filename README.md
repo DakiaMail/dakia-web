@@ -7,7 +7,7 @@ Dakia is a free, open-source email client you run on your own server. Bring your
 
 ## All and Conversations
 
-**All** opens with every message in your inbox. Choose **Conversations** to catch up on exchanges with people and likely first messages. A later automated acknowledgment won’t move a conversation up the list. Open the thread to read the entire exchange.
+**All** shows the inbox messages available to Dakia. Choose **Conversations** to catch up on exchanges with people and likely first messages. A later automated acknowledgment won’t move a conversation up the list. Open the thread to read the entire exchange.
 
 In **All**, filter by **Transactions**, **Orders**, **Shipping**, **Invitations**, **Codes**, **Flights**, **Newsletters**, **Offers**, or **Security alerts**. Transactions includes both receipts and invoices.
 

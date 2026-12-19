@@ -364,7 +364,9 @@ pub async fn run(app: App) {
             let restore = !recovered.contains(&id);
             let task = workers.spawn(async move {
                 if let Ok(provider) = app.mail.provider(&app.store, &a).await {
-                    if provider.supports_head() || provider.graph().is_some() {
+                    // IMAP heads run inside the bounded metadata slot. A second
+                    // detached poll here would escape both admission and shutdown.
+                    if provider.graph().is_some() {
                         app.mail.refresh_inbox(&app.store, &a, false).await;
                     }
                 }
@@ -394,8 +396,6 @@ pub async fn run(app: App) {
                         let _permit = permit;
                         let progressed = crate::sync::tick(&app, &a).await.unwrap_or(false);
                         // Filtered discovery retains its original admission.
-                        // Body acquisition has its own bounded page and shares
-                        // this job's finite per-account/global admission.
                         if used == 0 {
                             let _ = crate::sync::starred::tick(&app, &a).await;
                         }
@@ -408,7 +408,7 @@ pub async fn run(app: App) {
         first_account = next_account;
     }
 }
-// Six metadata/head/body jobs per account per five-second admission window. Two
+// Six metadata jobs per account per five-second admission window. Two
 // globally active, one per account. Idle/error waits until the next window;
 // successful work immediately refills free slots within this finite budget.
 const METADATA_TURNS_PER_WINDOW: usize = 6;

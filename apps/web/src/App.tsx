@@ -1309,7 +1309,7 @@ export function App() {
         ) : mail.isPending ? (
           <Empty title="Loading mail…" />
         ) : !rows.length && !mail.error && !supplements.hasError && !hasNext && !supplements.isFetching && !paginationStalled ? (
-          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No results" : nav === "INBOX" && coverage?.coverage.some(c => c.state === "pending") ? "Checking for mail…" : nav === "INBOX" ? view === "conversations" ? "No conversations" : typeFilter ? "No matching mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
+          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No results" : nav === "INBOX" && coverage?.coverage.some(c => c.state === "pending" || c.state === "error" || c.inbox?.stale) ? "Checking for mail…" : nav === "INBOX" ? view === "conversations" ? "No conversations" : typeFilter ? "No matching mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
 
           </Empty></div>
         ) : (

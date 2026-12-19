@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { accounts, content, page as mail } from "./fixtures";
 
-for (const width of [390, 1480]) test(`keyboard open bypasses stalled prefetch, mark-read and discovery at ${width}`, async ({ page }, testInfo) => {
+for (const width of [390, 1480]) test(`keyboard open avoids speculative body reads and bypasses stalled mark-read and discovery at ${width}`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 844 });
   await page.addInitScript(theme => localStorage.setItem("dakia-theme", theme), width === 390 ? "dark" : "light");
   const message = { ...mail.rows[0], unread: true };
@@ -33,11 +33,14 @@ for (const width of [390, 1480]) test(`keyboard open bypasses stalled prefetch, 
   });
   try {
     await page.goto("/");
-    await expect.poll(() => prefetches).toBe(1);
+    await expect(page.locator(".message-open")).toBeVisible();
+    expect(prefetches).toBe(0);
+    expect(opens).toBe(0);
     await page.locator(".message-open").focus();
     await page.keyboard.press("Enter");
     await expect(page.frameLocator('iframe[title="Message body"]').getByText("Foreground body is readable")).toBeVisible();
     expect(opens).toBe(1);
+    expect(prefetches).toBe(0);
     await expect.poll(() => readUpdates).toBe(1);
     await expect.poll(() => discoveries).toBeGreaterThan(0);
     await expect(page.getByText("This message is taking longer to load.")).toHaveCount(0);

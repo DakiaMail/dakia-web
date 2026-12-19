@@ -20,6 +20,7 @@ struct PagedProvider {
     arrival_uid: AtomicUsize,
     idle_hints: AtomicBool,
     delay_ms: AtomicUsize,
+    head_delay_ms: AtomicUsize,
     cold_rows: AtomicUsize,
     mutations: AtomicUsize,
 }
@@ -37,7 +38,7 @@ impl p::MailProvider for PagedProvider {
         self.maximum.fetch_max(active, Ordering::SeqCst);
         self.head_calls.fetch_add(1, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(
-            self.delay_ms.load(Ordering::SeqCst) as u64
+            self.head_delay_ms.load(Ordering::SeqCst) as u64,
         ))
         .await;
         self.active.fetch_sub(1, Ordering::SeqCst);
@@ -249,6 +250,7 @@ async fn paged(
         arrival_uid: AtomicUsize::new(0),
         idle_hints: AtomicBool::new(false),
         delay_ms: AtomicUsize::new(10),
+        head_delay_ms: AtomicUsize::new(10),
         cold_rows: AtomicUsize::new(0),
         mutations: AtomicUsize::new(0),
     });

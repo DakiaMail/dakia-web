@@ -111,7 +111,7 @@ async fn executor_idle_and_disabled_jobs_do_not_spin_or_reopen_history() {
 #[tokio::test]
 async fn executor_stalled_account_does_not_block_other_account_or_request_head() {
     let (_dir, app, user, a, slow) = ready().await;
-    slow.delay_ms.store(30_000, Ordering::SeqCst);
+    slow.head_delay_ms.store(30_000, Ordering::SeqCst);
     let mut input = app.store.credential(&a).await.unwrap();
     input.email = "second@example.invalid".into();
     let account = app.store.connect(&user, &input).await.unwrap();
@@ -133,6 +133,7 @@ async fn executor_stalled_account_does_not_block_other_account_or_request_head()
         arrival_uid: AtomicUsize::new(0),
         idle_hints: AtomicBool::new(false),
         delay_ms: AtomicUsize::new(10),
+        head_delay_ms: AtomicUsize::new(10),
         cold_rows: AtomicUsize::new(0),
         mutations: AtomicUsize::new(0),
     });
@@ -188,7 +189,7 @@ async fn executor_serial_read_intent_can_progress_during_slow_arrival() {
         .put_provider_document(&a, "sync:head-at:INBOX", "0")
         .await
         .unwrap();
-    provider.delay_ms.store(8_000, Ordering::SeqCst);
+    provider.head_delay_ms.store(8_000, Ordering::SeqCst);
     let job = tokio::spawn(crate::executor::run(app.clone()));
     wait_heads(&provider, 3, 3).await;
     let queued_at = Instant::now();
@@ -234,7 +235,7 @@ async fn executor_serial_read_intent_can_progress_during_slow_arrival() {
 #[tokio::test]
 async fn executor_third_account_gets_freed_slot_before_tick_and_global_limit_is_two() {
     let (_dir, app, user, a, first) = ready().await;
-    first.delay_ms.store(200, Ordering::SeqCst);
+    first.head_delay_ms.store(200, Ordering::SeqCst);
     let mut providers = vec![first];
     for i in 0..2 {
         let mut input = app.store.credential(&a).await.unwrap();
@@ -257,7 +258,8 @@ async fn executor_third_account_gets_freed_slot_before_tick_and_global_limit_is_
             head_calls: AtomicUsize::new(0),
             arrival_uid: AtomicUsize::new(0),
             idle_hints: AtomicBool::new(false),
-            delay_ms: AtomicUsize::new(200),
+            delay_ms: AtomicUsize::new(10),
+            head_delay_ms: AtomicUsize::new(200),
             cold_rows: AtomicUsize::new(0),
             mutations: AtomicUsize::new(0),
         });
@@ -305,7 +307,7 @@ async fn cold_scheduler_storage_benchmark() {
     for replicate in 0..3 {
         let (_dir, app, _, a, provider) = ready().await;
 
-        provider.delay_ms.store(150, Ordering::SeqCst);
+        provider.head_delay_ms.store(150, Ordering::SeqCst);
         let started = Instant::now();
         let job = tokio::spawn(crate::executor::run(app.clone()));
         tokio::time::timeout(Duration::from_secs(100), async {

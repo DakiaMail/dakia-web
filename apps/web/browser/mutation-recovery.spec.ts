@@ -49,7 +49,8 @@ for (const [width, height, theme, lostAck] of [[1480, 980, "dark", false], [390,
       await page.getByRole("button", { name: "Dakia menu" }).click();
       await page.getByRole("menuitem", { name: "Dark theme", exact: true }).click();
     }
-    await page.getByRole("tab", { name: "All", exact: true }).click();
+    if (width < 600) await page.getByRole("combobox", { name: "Inbox view" }).selectOption("all");
+    else await page.getByRole("tab", { name: "All", exact: true }).click();
     const row = page.locator(".message-row").filter({ hasText: "Synthetic archive recovery" });
     await expect(row).toBeVisible();
     // Exercise the user's row action using keyboard only.

@@ -169,10 +169,11 @@ async fn transient_head_failures_back_off_per_account_and_recover_without_advanc
     app.mail.refresh_inbox(&app.store, &a, false).await;
     wait_refresh(&app, &a).await;
     let retrying = app.store.inbox_coverage(&a).await.unwrap();
-    assert!(
-        retrying.error.is_none(),
-        "arrival failure does not alter history"
-    );
+    // The head is now the only inbox refresh. Report failed coverage
+    // immediately but preserve the stale threshold for user notifications.
+    assert_eq!(retrying.state, CoverageState::Error);
+    assert_eq!(retrying.error.as_deref(), Some("provider_unavailable"));
+    assert!(retrying.inbox.as_ref().unwrap().last_scanned_at.is_none());
     assert!(
         !retrying.inbox.unwrap().stale,
         "one failed check stays quiet"

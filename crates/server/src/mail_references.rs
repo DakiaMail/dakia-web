@@ -94,6 +94,7 @@ impl MailRuntime {
         ))
     }
     #[tracing::instrument(target="dakia_server::diagnostics",skip_all,fields(account_key=crate::diagnostics::correlation(a.id()),purpose="reference_recovery"))]
+    #[cfg(test)]
     pub(crate) async fn recover_content_reference(
         &self,
         store: &Store,

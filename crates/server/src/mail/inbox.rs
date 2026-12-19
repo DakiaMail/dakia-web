@@ -104,6 +104,7 @@ impl MailRuntime {
                 store.account_state(a, AccountState::Reconnect).await?;
             } else if folder.eq_ignore_ascii_case("INBOX") {
                 store.inbox_arrival_result(a, false).await?;
+                store.inbox_scan_result(a, Some(error.1)).await?;
             }
         }
         result
@@ -167,7 +168,10 @@ impl MailRuntime {
         let observed = store.event_cursor(a).await?;
         let epoch_key = format!("thread:epoch:{folder}");
         let starting_epoch = store.provider_document(a, &epoch_key).await?;
-        let page = match provider.head(folder, after.as_ref()).await {
+        let result = provider
+            .recent_head(folder, after.as_ref(), self.recent_limit.unwrap_or(50))
+            .await;
+        let page = match result {
             Ok(page) => {
                 retry.failures = 0;
                 retry.retry_at = None;
@@ -196,7 +200,7 @@ impl MailRuntime {
         if page.checkpoint.account_id != a.id() || page.checkpoint.folder != folder {
             return Err(ApiFailure(StatusCode::FORBIDDEN, "account_mismatch"));
         }
-        if page.rows.len() > 50
+        if page.rows.len() > usize::from(self.recent_limit.unwrap_or(50))
             || after.as_ref().is_some_and(|old| {
                 old.uidvalidity == page.checkpoint.uidvalidity && page.checkpoint.uid < old.uid
             })
@@ -224,6 +228,7 @@ impl MailRuntime {
             .await?;
         if folder.eq_ignore_ascii_case("INBOX") {
             store.inbox_arrival_result(a, true).await?;
+            store.inbox_scan_result(a, None).await?;
         } else {
             retry.empty_sent = if empty {
                 (retry.empty_sent + 1).min(3)
@@ -304,78 +309,21 @@ impl MailRuntime {
             let _activity = if explicit { Some(runtime.begin_sync(&a).await) } else { None };
             let started = Instant::now();
             tracing::info!(target: "dakia_server::diagnostics", stage = "queued", "inbox refresh started");
-            let mut lane_wait_ms = 0;
-            let mut stage = "seed_memberships";
-            let mut fallback_check = false;
-            let result = async {
-                store.seed_inbox_memberships(&a).await?;
-                stage = "head";
-                let checked = if explicit {
-                    runtime.check_head(&store, &a, "INBOX").await?
-                } else {
-                    runtime.poll_head(&store, &a, "INBOX").await?
-                };
-                if checked {
-                    stage = "persist_head";
-                    return Ok(());
-                }
-                let provider = runtime.provider(&store, &a).await?;
-                if provider.supports_head() || provider.graph().is_some() {
-                    stage = "no_scan_state";
-                    return Ok(());
-                }
-                stage = "scan_state";
-                fallback_check = true;
-                let lane = runtime.sync_lane(&a).await;
-                let _sync = lane.lock().await;
-                lane_wait_ms = started.elapsed().as_millis() as u64;
-                let (scan, verified) = runtime.prepare_scan(&store, &a, "INBOX").await?;
-                if verified {
-                    stage = "unchanged_snapshot";
-                    store.inbox_scan_result(&a, None).await?;
-                    store.inbox_arrival_result(&a, true).await?;
-                    return Ok(());
-                }
-                let Some((generation, continuation)) = scan else {
-                    stage = "no_scan_state";
-                    return Ok(());
-                };
-                stage = "scan_page";
-                fallback_check = continuation.is_none();
-                runtime
-                    .record_snapshot_page(&store, &a, "INBOX", generation, continuation.as_deref())
-                    .await?;
-                store.inbox_scan_result(&a, None).await?;
-                if fallback_check {
-                    store.inbox_arrival_result(&a, true).await?;
-                }
-                Ok::<_, ApiFailure>(())
-            }
-            .await;
+
+            let result = if explicit {
+                runtime.check_head(&store, &a, "INBOX").await
+            } else {
+                runtime.poll_head(&store, &a, "INBOX").await
+            };
             if let Err(error) = result {
                 if error.1 == "provider_observation_superseded" {
                     tracing::info!(target: "dakia_server::diagnostics", stage = "superseded", outcome = "skipped", "newer account state retained");
                     *guard = Some(Instant::now());
                     return;
                 }
-                tracing::warn!(target: "dakia_server::diagnostics", stage, reason = error.1,
-                    lane_wait_ms, elapsed_ms = started.elapsed().as_millis() as u64,
-                    outcome = "failed", "inbox refresh completed; saved mail retained");
-                if error.1 == "provider_reference_changed" {
-                    let _ = store.reset_scan(&a, "INBOX").await;
-                }
-                // Store only the API's allowlisted code, never provider text.
-                if matches!(stage, "scan_state" | "scan_page" | "unchanged_snapshot")
-                    && (store.inbox_scan_result(&a, Some(error.1)).await.is_err()
-                        || (fallback_check && store.inbox_arrival_result(&a, false).await.is_err()))
-                {
-                    tracing::warn!(target: "dakia_server::diagnostics", stage = "persist_error",
-                        "inbox refresh error not persisted");
-                }
+                tracing::warn!(target:"dakia_server::diagnostics",stage="head",reason=error.1,elapsed_ms=started.elapsed().as_millis() as u64,outcome="failed","inbox refresh completed; saved mail retained");
             } else {
-                tracing::info!(target: "dakia_server::diagnostics", stage,
-                    lane_wait_ms, elapsed_ms = started.elapsed().as_millis() as u64,
-                    outcome = if stage == "no_scan_state" { "skipped" } else { "success" }, "inbox refresh completed");
+                tracing::info!(target:"dakia_server::diagnostics",stage="head",elapsed_ms=started.elapsed().as_millis() as u64,outcome=if matches!(result,Ok(true)) {"success"}else{"skipped"},"inbox refresh completed");
             }
             *guard = Some(Instant::now());
         }.instrument(span));

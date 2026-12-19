@@ -223,7 +223,7 @@ async fn full_text_backfill_fetches_read_only_resumes_and_does_not_cache_attachm
     assert!(provider.mutations.lock().await.is_empty());
 }
 #[tokio::test]
-async fn full_text_federated_pages_are_ordered_complete_is_verified_and_fallback_is_bound() {
+async fn full_text_federated_previews_are_ordered_and_provider_fallback_is_bound() {
     let (_dir, mut app, user, a, provider) = controlled().await;
     app.store.configure_search_database(None).await.unwrap();
     app.store.maintain_search_vectors(false).await.unwrap();
@@ -289,19 +289,22 @@ async fn full_text_federated_pages_are_ordered_complete_is_verified_and_fallback
         let page = run(&app, &user, "cafe\u{301}", &accounts, token)
             .await
             .unwrap();
-        assert!(!page.pending && page.cache_preview.is_none());
+        assert!(page.pending && page.cache_preview == Some(true));
         assert!(page
             .coverage
             .iter()
-            .all(|c| c.state == CoverageState::Complete));
+            .all(|c| c.state == CoverageState::Partial));
         assert!(page.rows.len() <= 50);
+        assert!(!page.rows.is_empty());
         for m in page.rows {
             let key = format!("{}:{}", m.account_id, m.id);
             assert!(got.insert(key));
             order.push((m.account_id, m.id));
         }
         token = page.continuation;
-        if token.is_none() {
+        assert!(token.is_some() && !order.is_empty() && got.is_subset(&expected));
+        if got.len() == expected.len() {
+            assert!(token.is_some(), "archive still requires provider coverage");
             break;
         }
     }
@@ -940,55 +943,8 @@ async fn unavailable_search_store_pauses_acquisition_reports_status_and_recovers
     assert!(provider.mutations.lock().await.is_empty());
 }
 
-#[path = "hybrid_search_tests.rs"]
-mod hybrid_search_tests;
-
-#[path = "search_scale_tests.rs"]
-mod search_scale_tests;
-
 #[tokio::test]
-async fn semantic_worker_recovers_after_first_delivery_resets_search_state() {
-    let (_dir, mut app, _user, a, _provider) = controlled().await;
-    app.store.configure_search_database(None).await.unwrap();
-    app.store.maintain_search_vectors(false).await.unwrap();
-    let worker = tokio::spawn(crate::search_models::run(app.clone()));
-    let result = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if app
-                .store
-                .embedding_coverage(&a)
-                .await
-                .unwrap()
-                .model_revision
-                .is_some()
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        app.store.flush_search_index(&a).await.unwrap();
-        loop {
-            if app
-                .store
-                .embedding_coverage(&a)
-                .await
-                .unwrap()
-                .model_revision
-                .is_some()
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
-    worker.abort();
-    let _ = worker.await;
-    result.expect("worker must restore preparation after first delivery resets the index");
-}
-
-#[tokio::test]
-async fn attachment_search_checks_provider_results_and_indexed_mime() {
+async fn attachment_filter_never_downloads_uncached_matches() {
     for attached in [false, true] {
         let (_dir, app, user, a, provider) = controlled().await;
         let raw = if attached {
@@ -1001,7 +957,12 @@ async fn attachment_search_checks_provider_results_and_indexed_mime() {
         let page = run(&app, &user, "has:attachment", a.id(), None)
             .await
             .unwrap();
-        assert_eq!(page.rows.len(), if attached { 2 } else { 0 });
+        assert!(page.rows.is_empty());
+        assert_eq!(provider.fetch_calls.load(Ordering::SeqCst), 0);
+        assert!(page
+            .coverage
+            .iter()
+            .all(|status| status.state != CoverageState::Complete));
         assert!(provider.mutations.lock().await.is_empty());
         crate::sync::full_text::tick(&app, &a).await.unwrap();
         let filter = dakia_storage::CachedSearchFilter {

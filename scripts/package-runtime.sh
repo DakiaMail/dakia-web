@@ -20,10 +20,10 @@ docker cp "$container:/app/." "$work/runtime/"
 docker cp "$container:/usr/local/bin/node" "$work/runtime/node"
 cp "$source_root/deploy/native/dakia" "$source_root/deploy/native/dakia.service" "$work/runtime/"
 chmod 755 "$work/runtime/dakia" "$work/runtime/node"
-for file in dakia-server dakia-admin dakia-healthcheck dakia-classifier-check dakia-search-model-check node; do
+for file in dakia-server dakia-admin dakia-healthcheck dakia-classifier-check node; do
     test -x "$work/runtime/$file"
 done
-for file in workers/push/start.sh workers/push/provision.mjs workers/push/main.mjs workers/push/service.mjs workers/push/node_modules/web-push/package.json web/index.html workers/translation/smoke.mjs search-model/model.onnx search-model/tokenizer.json licenses/Node-LICENSE; do
+for file in workers/push/start.sh workers/push/provision.mjs workers/push/main.mjs workers/push/service.mjs workers/push/node_modules/web-push/package.json web/index.html workers/translation/smoke.mjs licenses/Node-LICENSE; do
     test -s "$work/runtime/$file"
 done
 printf '%s\n' "$version" > "$work/runtime/VERSION"

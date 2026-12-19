@@ -2,7 +2,7 @@ use super::*;
 use dakia_mail_provider::Search;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
-mod hybrid;
+
 mod indexed;
 mod preview;
 // Version 8 treats attachment presence as a strict filter on every retrieval path.
@@ -118,7 +118,7 @@ async fn indexed_or_provider(
             provider.provider_only = true;
             provider.provider_accounts = BTreeSet::from([status.account_id.clone()]);
             provider.local_index = false;
-            provider.fused = None;
+
             let token = app
                 .store
                 .save_search_cursor(&user.user, &serde_json::to_string(&provider).ok()?)
@@ -194,10 +194,6 @@ struct Cursor {
     #[serde(default)]
     provider_started: BTreeSet<String>,
     #[serde(default)]
-    fused: Option<hybrid::FrozenPage>,
-    #[serde(default)]
-    fused_lexical_more: bool,
-    #[serde(default)]
     version: u32,
     #[serde(default)]
     local_index: bool,
@@ -244,7 +240,7 @@ fn wants_snoozed(q: &str) -> bool {
 }
 fn parse(q: &str) -> Result<(Search, Option<String>, bool)> {
     let plan = dakia_domain::mailbox_query::MailboxQuery::parse(q).map_err(|_| invalid())?;
-    let text = plan.semantic_text();
+    let text = plan.keyword_text();
     let text_units = plan.text_units();
     let query = Search {
         text_units,
@@ -503,12 +499,6 @@ pub(super) async fn search(
                     .iter()
                     .all(|c| c.state == CoverageState::Complete);
                 *cursor.full_coverage.entry(a.id().into()).or_insert(true) &= complete;
-                app.store
-                    .request_classification(
-                        &a,
-                        &page.rows.iter().map(|m| m.id.clone()).collect::<Vec<_>>(),
-                    )
-                    .await?;
                 for row in page.rows {
                     if (r.exclude_trash || wanted.is_none() || query.text.is_some())
                         && row.folder_ids.iter().any(|folder| {
@@ -525,7 +515,10 @@ pub(super) async fn search(
                         continue;
                     }
                     if has_attachment {
-                        let content = app.mail.content_background(&app.store, &a, &row.id).await?;
+                        let Some(content) = app.store.cached_content(&a, &row.id).await? else {
+                            cursor.full_coverage.insert(a.id().into(), false);
+                            continue;
+                        };
                         if content.attachments.is_empty() {
                             continue;
                         }
@@ -696,6 +689,14 @@ async fn sent_coverage(
         }
         app.mail.wake_graph(a.id()).await;
     }
+    let mut recent = !folder_ids.is_empty();
+    for folder in &folder_ids {
+        recent &= app
+            .store
+            .provider_document(a, &format!("sync:head:{folder}"))
+            .await?
+            .is_some();
+    }
     let terminal: BTreeMap<_, _> = app
         .store
         .terminal_scan_coverage(a)
@@ -704,6 +705,8 @@ async fn sent_coverage(
         .collect();
     let (state, error) = if mapping_missing || folder_ids.is_empty() && discovered.is_some() {
         (CoverageState::Error, Some("folder_mapping_required".into()))
+    } else if recent {
+        (CoverageState::Partial, None)
     } else if folder_ids.is_empty() || folder_ids.iter().any(|f| !terminal.contains_key(f)) {
         (CoverageState::Pending, None)
     } else if folder_ids.iter().any(|f| terminal[f]) {
@@ -802,7 +805,21 @@ async fn inbox(
                 inbox: None,
             });
         } else {
-            coverage.push(app.store.inbox_coverage(a).await?);
+            let mut status = app.store.inbox_coverage(a).await?;
+            if app
+                .store
+                .provider_document(a, "sync:head:INBOX")
+                .await?
+                .is_some()
+            {
+                if status.error.is_none() {
+                    status.state = CoverageState::Partial;
+                }
+                if let Some(fresh) = status.inbox.as_mut() {
+                    fresh.refreshing = false;
+                }
+            }
+            coverage.push(status);
             app.mail
                 .refresh_inbox(&app.store, a, r.refresh && r.continuation.is_none())
                 .await;

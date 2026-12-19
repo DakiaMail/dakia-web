@@ -12,7 +12,7 @@ function fixture() {
   const app = path.join(dir, 'app');
   const tools = path.join(dir, 'tools');
   fs.mkdirSync(tools);
-  for (const file of ['dakia-server', 'dakia-admin', 'dakia-healthcheck', 'dakia-classifier-check', 'dakia-search-model-check', 'libonnxruntime.so.1', 'web/index.html', 'workers/push/start.sh', 'workers/push/provision.mjs', 'workers/push/main.mjs', 'workers/push/service.mjs', 'workers/push/node_modules/web-push/package.json', 'workers/translation/smoke.mjs', 'search-model/model.onnx', 'search-model/tokenizer.json', 'licenses/Node-LICENSE']) {
+  for (const file of ['dakia-server', 'dakia-admin', 'dakia-healthcheck', 'dakia-classifier-check', 'libonnxruntime.so.1', 'web/index.html', 'workers/push/start.sh', 'workers/push/provision.mjs', 'workers/push/main.mjs', 'workers/push/service.mjs', 'workers/push/node_modules/web-push/package.json', 'workers/translation/smoke.mjs', 'licenses/Node-LICENSE']) {
     const target = path.join(app, file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, 'fixture\n', { mode: 0o755 });
@@ -39,7 +39,7 @@ for (const arch of ['amd64', 'arm64']) test(`packages the complete ${arch} runti
     const archive = `dakia-v0.1.0-linux-${arch}.tar.gz`;
     const unpack = path.join(dir, 'unpack'); fs.mkdirSync(unpack);
     assert.equal(spawnSync('tar', ['-xzf', path.join(out, archive), '-C', unpack]).status, 0);
-    for (const name of ['node', 'dakia', 'dakia.service', 'dakia-server', 'search-model/model.onnx', 'workers/push/start.sh', 'workers/push/provision.mjs', 'workers/push/main.mjs', 'workers/push/service.mjs', 'workers/push/node_modules/web-push/package.json', 'workers/translation/smoke.mjs', 'licenses/Node-LICENSE', 'libonnxruntime.so.1']) assert(fs.existsSync(path.join(unpack, name)), name);
+    for (const name of ['node', 'dakia', 'dakia.service', 'dakia-server', 'workers/push/start.sh', 'workers/push/provision.mjs', 'workers/push/main.mjs', 'workers/push/service.mjs', 'workers/push/node_modules/web-push/package.json', 'workers/translation/smoke.mjs', 'licenses/Node-LICENSE', 'libonnxruntime.so.1']) assert(fs.existsSync(path.join(unpack, name)), name);
     assert.equal(fs.readFileSync(path.join(unpack, 'VERSION'), 'utf8'), 'v0.1.0\n');
     assert.equal(spawnSync('shasum', ['-a', '256', '-c', `${archive}.sha256`], { cwd: out }).status, 0);
     assert.match(fs.readFileSync(path.join(dir, 'commands'), 'utf8'), /"rm","fixture-container"/);
@@ -64,7 +64,7 @@ test('missing push bootstrap assets fail packaging', () => {
 test('missing runtime assets fail packaging and clean up the temporary container', () => {
   const { dir, app, run, cleanup } = fixture();
   try {
-    fs.unlinkSync(path.join(app, 'search-model/model.onnx'));
+    fs.unlinkSync(path.join(app, 'dakia-classifier-check'));
     assert.notEqual(run().status, 0);
     assert(!fs.existsSync(path.join(dir, 'out/dakia-v0.1.0-linux-amd64.tar.gz')));
     assert.match(fs.readFileSync(path.join(dir, 'commands'), 'utf8'), /"rm","fixture-container"/);

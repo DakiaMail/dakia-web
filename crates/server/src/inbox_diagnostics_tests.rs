@@ -40,6 +40,7 @@ async fn refresh_logs_correlate_failure_and_recovery_without_private_data() {
         CoverageState::Error
     );
     provider.fail.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(5100)).await;
     let slot = app
         .mail
         .inbox_refreshes
@@ -57,11 +58,11 @@ async fn refresh_logs_correlate_failure_and_recovery_without_private_data() {
         "inbox_refresh",
         "account_key=",
         "refresh_key=",
-        "stage=\"scan_page\"",
+        "stage=\"head\"",
         "reason=\"provider_unavailable\"",
         "outcome=\"failed\"",
         "outcome=\"success\"",
-        "lane_wait_ms=",
+        "inbox refresh started",
         "elapsed_ms=",
     ] {
         assert!(text.contains(expected), "missing {expected}: {text}");

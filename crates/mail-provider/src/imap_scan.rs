@@ -1,6 +1,23 @@
 use super::*;
 
 impl ImapProvider {
+    pub(crate) async fn current_flags(&self, r: &MessageRef) -> Result<Option<Metadata>> {
+        if r.account_id != self.config.account_id || r.uid == 0 || r.graph_id.is_some() {
+            return Err(error(ErrorKind::InvalidInput, "invalid IMAP reference"));
+        }
+        self.bounded(async {
+            let mut s = self.read_command().await?;
+            let epoch = select(&mut s, &r.folder, true).await?;
+            if epoch != r.uidvalidity {
+                return Ok(None);
+            }
+            let (mut rows, _) = self.metadata(&mut s, &r.folder, epoch, &[r.uid]).await?;
+            Ok(rows
+                .pop()
+                .filter(|row| rows.is_empty() && row.reference == *r))
+        })
+        .await
+    }
     pub async fn gmail_starred_page(
         &self,
         folder: &str,
@@ -132,6 +149,18 @@ impl ImapProvider {
     /// Check only arrivals above a committed watermark. On first use or epoch
     /// reset, seed from the newest 50; historical reconciliation remains separate.
     pub async fn head(&self, folder: &str, after: Option<&HeadCheckpoint>) -> Result<HeadPage> {
+        self.head_page(folder, after, None).await
+    }
+
+    pub(crate) async fn head_page(
+        &self,
+        folder: &str,
+        after: Option<&HeadCheckpoint>,
+        limit: Option<u8>,
+    ) -> Result<HeadPage> {
+        if limit.is_some_and(|n| !(1..=50).contains(&n)) {
+            return Err(error(ErrorKind::InvalidInput, "invalid head limit"));
+        }
         quote(folder)?;
         if after.is_some_and(|c| c.account_id != self.config.account_id || c.folder != folder) {
             return Err(error(
@@ -145,7 +174,7 @@ impl ImapProvider {
             } else {
                 self.read_command().await?
             };
-            let (validity, uidnext) = select_info(&mut s, folder, true).await?;
+            let (validity, uidnext, exists) = select_info(&mut s, folder, true).await?;
             let after = after.filter(|c| c.uidvalidity == validity);
             // IMAP reverses a range whose lower bound exceeds '*'. Filter locally
             // too; never send MAX+1 or interpret the last old UID as an arrival.
@@ -156,6 +185,17 @@ impl ImapProvider {
                 // keep the portable SEARCH fallback.
                 Some(c) if head_already_current(c.uid, uidnext) => Vec::new(),
                 Some(c) => search_uids(&mut s, &format!("UID {}:*", c.uid + 1)).await?,
+                None if limit.is_some() => {
+                    // A message sequence range (not UID range) selects the newest
+                    // visible messages even when UIDs are sparse.
+                    let end = exists.ok_or_else(|| error(ErrorKind::Unsupported, "missing EXISTS"))?;
+                    if end == 0 {
+                        Vec::new()
+                    } else {
+                        let start = end.saturating_sub(u32::from(limit.unwrap())) + 1;
+                        search_uids(&mut s, &format!("{start}:{end}")).await?
+                    }
+                }
                 None => search_uids(&mut s, "ALL").await?,
             };
             uids.retain(|u| *u != 0 && after.is_none_or(|c| *u > c.uid));
@@ -166,7 +206,7 @@ impl ImapProvider {
             if after.is_none() {
                 uids.reverse();
             }
-            uids.truncate(50);
+            uids.truncate(usize::from(limit.unwrap_or(50)));
             let (rows, consumed) = self.metadata(&mut s, folder, validity, &uids).await?;
             let uid = if after.is_none() {
                 uids.first().copied().unwrap_or(0)

@@ -19,11 +19,12 @@ async fn ready() -> (
                 .unwrap();
         }
     }
+    provider.heads.store(true, Ordering::SeqCst);
     (dir, app, user, a, provider)
 }
-async fn wait_pages(p: &PagedProvider, n: usize, seconds: u64) {
+async fn wait_heads(p: &PagedProvider, n: usize, seconds: u64) {
     tokio::time::timeout(Duration::from_secs(seconds), async {
-        while p.visited.lock().await.len() < n {
+        while p.head_calls.load(Ordering::SeqCst) < n {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -32,83 +33,55 @@ async fn wait_pages(p: &PagedProvider, n: usize, seconds: u64) {
 }
 
 #[tokio::test]
-async fn executor_refills_bounded_turns_without_accelerating_mutation_maintenance() {
-    let (_dir, app, _, a, provider) = ready().await;
+async fn executor_bounds_arrival_work_without_scheduling_history() {
+    let (_dir, app, _, a, p) = ready().await;
     let job = tokio::spawn(crate::executor::run(app.clone()));
-    wait_pages(&provider, 6, 3).await;
+    wait_heads(&p, 2, 3).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(
-        provider.visited.lock().await.len(),
-        6,
-        "six jobs per admission window"
-    );
-    assert_eq!(provider.maximum.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        app.store.inbox_coverage(&a).await.unwrap().state,
-        CoverageState::Partial
-    );
-    let visits = provider.visited.lock().await.clone();
-    assert_eq!(
-        visits,
-        vec![
-            ("INBOX".into(), 0),
-            ("Archive".into(), 0),
-            ("INBOX".into(), 1),
-            ("Sent".into(), 0),
-            ("INBOX".into(), 2),
-            ("Archive".into(), 1)
-        ]
-    );
+    assert_eq!(p.head_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(p.maximum.load(Ordering::SeqCst), 1);
+    assert!(p.visited.lock().await.is_empty());
+    assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 1);
     job.abort();
     assert!(job.await.unwrap_err().is_cancelled());
-    let before = provider.visited.lock().await.len();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(
-        provider.visited.lock().await.len(),
-        before,
-        "JoinSet dropped on shutdown"
-    );
 }
 
 #[tokio::test]
-async fn executor_failure_stops_burst_and_preserves_cursor_then_next_window_recovers() {
-    let (_dir, app, _, a, provider) = ready().await;
-    provider.base.fail.store(true, Ordering::SeqCst);
+async fn executor_failure_stops_burst_and_recovers_on_next_due_window() {
+    let (_dir, app, _, a, p) = ready().await;
+    p.base.fail.store(true, Ordering::SeqCst);
     let job = tokio::spawn(crate::executor::run(app.clone()));
-    wait_pages(&provider, 1, 3).await;
+    wait_heads(&p, 1, 3).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(p.head_calls.load(Ordering::SeqCst), 1);
     assert_eq!(
-        provider.visited.lock().await.len(),
-        1,
-        "failure cannot tight-loop"
+        app.store.inbox_coverage(&a).await.unwrap().state,
+        CoverageState::Error
     );
     assert!(app
         .store
-        .inbox_coverage(&a)
+        .provider_document(&a, "sync:head:INBOX")
         .await
         .unwrap()
-        .inbox
-        .unwrap()
-        .last_scanned_at
         .is_none());
-    provider.base.fail.store(false, Ordering::SeqCst);
-    wait_pages(&provider, 5, 7).await;
+    p.base.fail.store(false, Ordering::SeqCst);
+    wait_heads(&p, 3, 14).await;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert!(app.store.inbox_coverage(&a).await.unwrap().error.is_none());
+    assert_eq!(app.store.inbox_rows(&a, None, None).await.unwrap().len(), 1);
+    assert!(p.visited.lock().await.is_empty());
     job.abort();
-    let _ = job.await;
-    assert_eq!(provider.maximum.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
-async fn executor_idle_and_disabled_jobs_do_not_spin_or_reopen_limited_coverage() {
-    let (_dir, app, _, a, provider) = ready().await;
+async fn executor_idle_and_disabled_jobs_do_not_spin_or_reopen_history() {
+    let (_dir, app, _, _a, provider) = ready().await;
     let job = tokio::spawn(crate::executor::run(app.clone()));
-    wait_pages(&provider, 9, 14).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(app.store.scan_state(&a, "INBOX").await.unwrap().is_none());
-    let before = provider.visited.lock().await.len();
+    wait_heads(&provider, 2, 3).await;
     tokio::time::sleep(Duration::from_secs(6)).await;
-    assert_eq!(provider.visited.lock().await.len(), before);
-    assert_eq!(before, 9);
+    let before = provider.head_calls.load(Ordering::SeqCst);
+    assert_eq!(before, 2);
+    assert!(provider.visited.lock().await.is_empty());
     job.abort();
     let _ = job.await;
     // A restored/disabled store must not start any provider metadata work.
@@ -130,7 +103,7 @@ async fn executor_idle_and_disabled_jobs_do_not_spin_or_reopen_limited_coverage(
     disabled.store = store;
     let disabled_job = tokio::spawn(crate::executor::run(disabled));
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(provider.visited.lock().await.len(), before);
+    assert_eq!(provider.head_calls.load(Ordering::SeqCst), before);
     disabled_job.abort();
     let _ = disabled_job.await;
 }
@@ -138,7 +111,7 @@ async fn executor_idle_and_disabled_jobs_do_not_spin_or_reopen_limited_coverage(
 #[tokio::test]
 async fn executor_stalled_account_does_not_block_other_account_or_request_head() {
     let (_dir, app, user, a, slow) = ready().await;
-    slow.delay_ms.store(30_000, Ordering::SeqCst);
+    slow.head_delay_ms.store(30_000, Ordering::SeqCst);
     let mut input = app.store.credential(&a).await.unwrap();
     input.email = "second@example.invalid".into();
     let account = app.store.connect(&user, &input).await.unwrap();
@@ -160,6 +133,7 @@ async fn executor_stalled_account_does_not_block_other_account_or_request_head()
         arrival_uid: AtomicUsize::new(0),
         idle_hints: AtomicBool::new(false),
         delay_ms: AtomicUsize::new(10),
+        head_delay_ms: AtomicUsize::new(10),
         cold_rows: AtomicUsize::new(0),
         mutations: AtomicUsize::new(0),
     });
@@ -172,14 +146,14 @@ async fn executor_stalled_account_does_not_block_other_account_or_request_head()
     let mutation = app.mail.mutation_lane(&a).await;
     let stalled = mutation.lock().await;
     let job = tokio::spawn(crate::executor::run(app.clone()));
-    wait_pages(&fast, 3, 3).await; // Sent and INBOX each receive a head turn.
+    wait_heads(&fast, 2, 3).await; // Sent and INBOX each receive a head turn.
     assert!(
         (2..=3).contains(&fast.head_calls.load(Ordering::SeqCst)),
         "both arrival folders run; a superseded observation may retry"
     );
     drop(stalled);
-    wait_pages(&slow, 1, 3).await;
-    assert_eq!(slow.visited.lock().await.len(), 1);
+    wait_heads(&slow, 1, 3).await;
+    assert!(slow.visited.lock().await.is_empty());
     assert!(
         fast.maximum.load(Ordering::SeqCst) <= 2,
         "one arrival read and one historical worker per account"
@@ -191,9 +165,9 @@ async fn executor_stalled_account_does_not_block_other_account_or_request_head()
     drop(guard);
     job.abort();
     let _ = job.await;
-    let before = fast.visited.lock().await.len();
+    let before = fast.head_calls.load(Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(fast.visited.lock().await.len(), before);
+    assert_eq!(fast.head_calls.load(Ordering::SeqCst), before);
     assert!(app
         .store
         .inbox_coverage(&a)
@@ -206,14 +180,18 @@ async fn executor_stalled_account_does_not_block_other_account_or_request_head()
 }
 
 #[tokio::test]
-async fn executor_serial_read_intent_waits_for_current_page_not_entire_burst() {
+async fn executor_serial_read_intent_can_progress_during_slow_arrival() {
     let (_dir, app, _, a, provider) = ready().await;
-    provider.cold_rows.store(1, Ordering::SeqCst);
+
     crate::sync::tick(&app, &a).await.unwrap();
     let message = app.store.catalogue(&a).await.unwrap().remove(0);
-    provider.delay_ms.store(8_000, Ordering::SeqCst);
+    app.store
+        .put_provider_document(&a, "sync:head-at:INBOX", "0")
+        .await
+        .unwrap();
+    provider.head_delay_ms.store(8_000, Ordering::SeqCst);
     let job = tokio::spawn(crate::executor::run(app.clone()));
-    wait_pages(&provider, 2, 3).await;
+    wait_heads(&provider, 3, 3).await;
     let queued_at = Instant::now();
     app.store
         .operation(
@@ -232,9 +210,7 @@ async fn executor_serial_read_intent_waits_for_current_page_not_entire_burst() {
         .unwrap();
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert!(app.store.message(&a, &message.id).await.unwrap().unread);
-    assert_eq!(provider.mutations.load(Ordering::SeqCst), 0);
-    // Reconciliation owns the current provider page. The due mutation waits
-    // for that page, not for four pages or for a new metadata admission tick.
+    // Head fetches do not hold the write lane.
     tokio::time::timeout(Duration::from_secs(11), async {
         while app
             .store
@@ -251,7 +227,7 @@ async fn executor_serial_read_intent_waits_for_current_page_not_entire_burst() {
     .unwrap();
     assert!(queued_at.elapsed() < Duration::from_secs(11));
     assert_eq!(provider.mutations.load(Ordering::SeqCst), 1);
-    assert!(provider.visited.lock().await.len() <= 3);
+    assert!(provider.visited.lock().await.is_empty());
     job.abort();
     let _ = job.await;
 }
@@ -259,7 +235,7 @@ async fn executor_serial_read_intent_waits_for_current_page_not_entire_burst() {
 #[tokio::test]
 async fn executor_third_account_gets_freed_slot_before_tick_and_global_limit_is_two() {
     let (_dir, app, user, a, first) = ready().await;
-    first.delay_ms.store(200, Ordering::SeqCst);
+    first.head_delay_ms.store(200, Ordering::SeqCst);
     let mut providers = vec![first];
     for i in 0..2 {
         let mut input = app.store.credential(&a).await.unwrap();
@@ -278,11 +254,12 @@ async fn executor_third_account_gets_freed_slot_before_tick_and_global_limit_is_
             visited: Mutex::default(),
             active: AtomicUsize::new(0),
             maximum: AtomicUsize::new(0),
-            heads: AtomicBool::new(false),
+            heads: AtomicBool::new(true),
             head_calls: AtomicUsize::new(0),
             arrival_uid: AtomicUsize::new(0),
             idle_hints: AtomicBool::new(false),
-            delay_ms: AtomicUsize::new(200),
+            delay_ms: AtomicUsize::new(10),
+            head_delay_ms: AtomicUsize::new(200),
             cold_rows: AtomicUsize::new(0),
             mutations: AtomicUsize::new(0),
         });
@@ -306,7 +283,7 @@ async fn executor_third_account_gets_freed_slot_before_tick_and_global_limit_is_
             assert!(active <= 2);
             let mut started = 0;
             for provider in &providers {
-                started += usize::from(!provider.visited.lock().await.is_empty());
+                started += usize::from(provider.head_calls.load(Ordering::SeqCst) > 0);
             }
             if started == 3 {
                 break;
@@ -329,17 +306,19 @@ async fn executor_third_account_gets_freed_slot_before_tick_and_global_limit_is_
 async fn cold_scheduler_storage_benchmark() {
     for replicate in 0..3 {
         let (_dir, app, _, a, provider) = ready().await;
-        provider.cold_rows.store(200, Ordering::SeqCst);
-        provider.delay_ms.store(150, Ordering::SeqCst);
+
+        provider.head_delay_ms.store(150, Ordering::SeqCst);
         let started = Instant::now();
         let job = tokio::spawn(crate::executor::run(app.clone()));
         tokio::time::timeout(Duration::from_secs(100), async {
             loop {
-                let mut complete = true;
-                for folder in ["INBOX", "Archive", "Sent"] {
-                    complete &= app.store.scan_state(&a, folder).await.unwrap().is_none();
-                }
-                if complete {
+                if app
+                    .store
+                    .provider_document(&a, "sync:head:Sent")
+                    .await
+                    .unwrap()
+                    .is_some()
+                {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -369,18 +348,15 @@ async fn cold_scheduler_storage_benchmark() {
             .fetch_one(&db)
             .await
             .unwrap();
-        assert_eq!(rows, 1800);
-        assert_eq!(memberships, 1800);
+        assert_eq!(rows, 2);
+        assert_eq!(memberships, 2);
         db.close().await;
-        assert_eq!(provider.visited.lock().await.len(), 9);
+        assert!(provider.visited.lock().await.is_empty());
+        assert_eq!(provider.head_calls.load(Ordering::SeqCst), 2);
         assert_eq!(provider.maximum.load(Ordering::SeqCst), 1);
-        assert_eq!(
-            app.store.inbox_coverage(&a).await.unwrap().state,
-            CoverageState::Partial
-        );
         println!(
             "COLD_SCHEDULER {}",
-            serde_json::json!({"replicate":replicate,"elapsed_ms":elapsed_ms,"rows":1800,"pages":9,"rows_per_page":200,"header_padding_bytes":2048,"provider_delay_per_page_ms":150,"max_account_concurrency":1,"limited":true,"fixture":"in-process synthetic provider, real executor/SQLite/ingestion; not wire or live Gmail"})
+            serde_json::json!({"replicate":replicate,"elapsed_ms":elapsed_ms,"rows":rows,"pages":2,"rows_per_page":1,"provider_delay_per_page_ms":150,"max_account_concurrency":1,"limited":true,"fixture":"in-process synthetic provider, real executor/SQLite/ingestion; not wire or live Gmail"})
         );
     }
 }

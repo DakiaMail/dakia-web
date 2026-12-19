@@ -195,25 +195,17 @@ async fn runtime_contract(application: Option<&str>, search: Option<&str>) {
     assert!(indexed.pending);
     assert_eq!(indexed.rows.len(), 1);
     assert_eq!(indexed.rows[0].id, message.id);
-    let progress: serde_json::Value = request(
-        reqwest::Method::GET,
-        &format!("/accounts/{}/indexing", account.id),
-        "owner-fixture",
-    )
-    .send()
-    .await
-    .unwrap()
-    .error_for_status()
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
-    // The fixture deliberately has no model assets. Lexical delivery alone
-    // must not claim that semantic processing has finished.
-    assert_eq!(progress["processed"], 0);
-    assert_eq!(progress["backlog"], 1);
-    assert_eq!(progress["state"], "paused");
-    assert_eq!(progress["eligible"], 1);
+    // The retired archive job and settings endpoints are absent.
+    for path in [
+        format!("/accounts/{}/indexing", account.id),
+        "/search/settings".to_owned(),
+    ] {
+        let response = request(reqwest::Method::GET, &path, "owner-fixture")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+    }
     let translation = format!(
         "/accounts/{}/messages/{}/translation",
         account.id, message.id

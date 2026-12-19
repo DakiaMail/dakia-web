@@ -3,7 +3,6 @@ import { Button, IconButton } from "@dakia/ui";
 import { Menu, Plus, Settings, Trash2 } from "@dakia/ui/icons";
 import type { Account } from "@dakia/api-types";
 import { useEffect, useRef, useState } from "react";
-import { SearchSettings } from "./SearchSettings";
 import { AgentConnections } from "./AgentConnections";
 import { TranslationSettings } from "./TranslationSettings";
 import { Invitations } from "./Invitations";
@@ -63,7 +62,6 @@ export function Workspace({ updatesFocus = 0, userId, accounts, onOpenNavigation
           {keyboardError && <p role="alert">{keyboardError}</p>}
         </div>
       </section>
-      {userId && <SearchSettings userId={userId} />}
       {userId && <TranslationSettings userId={userId} />}
       <MailLinkSettings />
       <InstallApp />

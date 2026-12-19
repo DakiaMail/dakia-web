@@ -19,37 +19,11 @@ pub(super) async fn page(
     if r.exclude_trash {
         return Ok(None);
     }
-    if let Some(page) = hybrid::frozen(app, user, r, scopes, query, wanted, cursor).await? {
-        return Ok(Some(page));
-    }
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
     let plan = dakia_domain::mailbox_query::MailboxQuery::parse(&r.q).map_err(|_| invalid())?;
     let units = plan.text_units();
-    let fusion_requested = !r.suggest
-        && query.text.is_some()
-        && cursor.fused.is_none()
-        && app.mail.search_queries.state() == crate::search_query_model::QueryModelState::Ready;
-    let vector = if fusion_requested {
-        app.mail
-            .search_queries
-            .embed(&plan.semantic_text())
-            .await
-            .ok()
-    } else {
-        None
-    };
-    let fusion_initial = vector.is_some();
-    let head = if fusion_initial {
-        hybrid::LEXICAL_HEAD
-    } else {
-        50
-    };
-    let mut semantic = vec![];
-    let mut degradation = cursor
-        .fused
-        .as_ref()
-        .map(|f| f.degradation.clone())
-        .unwrap_or_default();
+    let head = 50;
+    let mut degradation = vec![];
     let mut rows = vec![];
     let mut coverage = vec![];
     let mut all_complete = !scopes.is_empty();
@@ -60,8 +34,6 @@ pub(super) async fn page(
         wanted,
         units: &units,
         plan: &plan,
-        vector: vector.as_ref(),
-        fusion_initial,
         head,
         cursor,
         deadline,
@@ -80,7 +52,6 @@ pub(super) async fn page(
             cursor.spelling.insert(id.clone(), spelling);
         }
         rows.extend(result.rows);
-        semantic.extend(result.semantic);
         coverage.extend(result.coverage);
         degradation.extend(result.degradation);
         all_complete &= result.complete;
@@ -88,7 +59,7 @@ pub(super) async fn page(
             cursor.index_done.insert(id);
         }
     }
-    if rows.is_empty() && semantic.is_empty() && !all_complete && query.text.is_none() {
+    if rows.is_empty() && !all_complete && query.text.is_none() {
         return Ok(None);
     }
     rows.sort_by(|(a, a_score), (b, b_score)| {
@@ -119,35 +90,10 @@ pub(super) async fn page(
             cursor.index_done.insert(a.id().into());
         }
     }
-    if fusion_initial {
-        cursor.fused_lexical_more = more;
-        cursor.fused = Some(hybrid::FrozenPage {
-            remaining: hybrid::fuse(&rows, semantic),
-            coverage: coverage.clone(),
-            complete: all_complete,
-            degradation: degradation.clone(),
-            lexical_rank: rows.len(),
-        });
-        if cursor
-            .fused
-            .as_ref()
-            .is_some_and(|f| !f.remaining.is_empty())
-        {
-            return hybrid::frozen(app, user, r, scopes, query, wanted, cursor).await;
-        }
-    }
     let mut matches = vec![];
     let mut visible = vec![];
-    if let Some(frozen) = &cursor.fused {
-        all_complete &= frozen.complete;
-    }
     for (mut row, score) in rows {
-        let rank = if let Some(frozen) = cursor.fused.as_mut() {
-            frozen.lexical_rank += 1;
-            1. / (60. + frozen.lexical_rank as f64)
-        } else {
-            -score
-        };
+        let rank = -score;
         if !cursor.seen.insert(format!("{}:{}", row.account_id, row.id)) {
             continue;
         }
@@ -165,7 +111,6 @@ pub(super) async fn page(
         }
         visible.push(row);
     }
-    cursor.fused_lexical_more = more;
     cursor.local_index = more;
     let continuation = if !r.suggest && (more || !all_complete) {
         Some(
@@ -216,8 +161,6 @@ struct Context<'a> {
     wanted: Option<&'a str>,
     units: &'a [String],
     plan: &'a dakia_domain::mailbox_query::MailboxQuery,
-    vector: Option<&'a dakia_inference::embedding::Embedding>,
-    fusion_initial: bool,
     head: usize,
     cursor: &'a Cursor,
     deadline: tokio::time::Instant,
@@ -225,7 +168,6 @@ struct Context<'a> {
 struct AccountPage {
     spelling: Option<Vec<Vec<String>>>,
     rows: Vec<(Message, f64)>,
-    semantic: Vec<dakia_storage::SemanticMatch>,
     coverage: Vec<AccountCoverage>,
     degradation: Vec<SearchDegradation>,
     complete: bool,
@@ -242,14 +184,11 @@ async fn collect_account(
         wanted,
         units,
         plan,
-        vector,
-        fusion_initial,
         head,
         cursor,
         deadline,
     } = *context;
     let mut rows = vec![];
-    let mut semantic = vec![];
     let mut coverage = vec![];
     let mut degradation = vec![];
     let mut all_complete = true;
@@ -257,7 +196,6 @@ async fn collect_account(
     let mut spelling = None;
     let mut stage = "folder_state";
     let mut lexical_finished = false;
-    let mut semantic_finished = !fusion_initial;
 
     let coverage_start = coverage.len();
     let mut coverage_started = false;
@@ -327,7 +265,6 @@ async fn collect_account(
         let retrieve = async {
             if cursor.index_done.contains(a.id()) {
                 lexical_finished = true;
-                semantic_finished = true;
                 return Ok(());
             }
             let before = cursor
@@ -386,7 +323,6 @@ async fn collect_account(
                 hide_snoozed: wanted.is_some_and(|f| f.eq_ignore_ascii_case("INBOX")),
             };
             let mut lexical_failed = false;
-            let mut semantic_failed = false;
             stage = "retrieval";
             // Each retriever commits its completed positives into the account result
             // before waiting for its sibling. The outer deadline can then cancel
@@ -419,42 +355,12 @@ async fn collect_account(
                 }
                 lexical_finished = true;
             };
-            let vectors = async {
-                if !fusion_initial {
-                    return;
-                }
-                let found = if let Some(vector) = vector {
-                    app.store
-                        .semantic_search_rows_with_phrases(
-                            a,
-                            filter,
-                            &dakia_inference::embedding::search_model_revision(),
-                            vector,
-                            &plan.phrases(),
-                        )
-                        .await
-                } else {
-                    Err(StorageError::Invalid)
-                };
-                match found {
-                    Ok(found) => semantic.extend(found),
-                    Err(_) => semantic_failed = true,
-                }
-                semantic_finished = true;
-            };
-            tokio::join!(lexical, vectors);
+            lexical.await;
             if lexical_failed {
                 all_complete = false;
                 degradation.push(SearchDegradation {
                     account_id: a.id().into(),
                     code: "search_index_unavailable".into(),
-                });
-            }
-            if semantic_failed {
-                all_complete = false;
-                degradation.push(SearchDegradation {
-                    account_id: a.id().into(),
-                    code: "semantic_search_unavailable".into(),
                 });
             }
             Ok::<_, ApiFailure>(())
@@ -486,11 +392,7 @@ async fn collect_account(
         });
     }
     if let Some(status) = coverage.last_mut() {
-        for code in [
-            "search_index_unavailable",
-            "semantic_search_unavailable",
-            "typo_search_unavailable",
-        ] {
+        for code in ["search_index_unavailable", "typo_search_unavailable"] {
             if degradation.iter().any(|d| d.code == code) {
                 if code == "search_index_unavailable" || status.state != CoverageState::Error {
                     status.state = if code == "search_index_unavailable" {
@@ -505,7 +407,7 @@ async fn collect_account(
         }
     }
     if let Err(error) = outcome {
-        tracing::warn!(target: "dakia_server::diagnostics", operation = "search_index", stage, lexical_finished, semantic_finished, reason = error.1, "account search did not finish");
+        tracing::warn!(target: "dakia_server::diagnostics", operation = "search_index", stage, lexical_finished, reason = error.1, "account search did not finish");
         all_complete = false;
         if coverage.len() > coverage_start {
             if let Some(status) = coverage.last_mut() {
@@ -530,7 +432,6 @@ async fn collect_account(
     AccountPage {
         spelling,
         rows,
-        semantic,
         coverage,
         degradation,
         complete: all_complete,

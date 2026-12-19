@@ -1,4 +1,4 @@
-//! Independent starred discovery and body warming. No provider mutations.
+//! Independent starred discovery. No provider mutations.
 use super::*;
 use std::collections::BTreeMap;
 #[path = "starred_gmail.rs"]
@@ -13,8 +13,10 @@ struct Scan {
 struct StarredState {
     scans: BTreeMap<String, Scan>,
     index: usize,
-    body_after: String,
-    body_due: i64,
+    #[serde(default)]
+    verify_after: String,
+    #[serde(default)]
+    verify_due: i64,
     error: Option<String>,
     #[serde(default)]
     gmail: gmail::State,
@@ -80,11 +82,19 @@ pub(crate) async fn tick(app: &App, a: &AuthorizedAccount) -> crate::Result<()> 
         .scans
         .retain(|name, _| folders.iter().any(|f| &f.name == name));
     match gmail::tick(app, a, &folders, &mut state.gmail, now).await? {
-        gmail::Outcome::Fallback => portable_scan(app, a, &folders, &mut state, now).await?,
+        gmail::Outcome::Fallback => {
+            portable_scan(app, a, &folders, &mut state, now).await?;
+            if state.error.is_none() && state.verify_due <= now {
+                if let Err(e) = verify_star(app, a, &mut state, now).await {
+                    state.error = Some(e.1.into());
+                    state.verify_due = now + 60;
+                }
+            }
+        }
         gmail::Outcome::Idle => {}
         gmail::Outcome::Checked(result) => state.error = result.err().map(|error| error.1.into()),
     }
-    warm_bodies(app, a, &mut state, now).await?;
+
     app.store
         .put_provider_document(
             a,
@@ -111,13 +121,6 @@ async fn portable_scan(
             continue;
         }
         state.index = (index + 1) % folders.len();
-        if scan.continuation.is_none() && app.store.verified_snapshot_current(a, folder).await? {
-            scan.due = now + 300;
-            state.error = None;
-            tracing::info!(target: "dakia_server::diagnostics", folder_key = crate::diagnostics::correlation(folder), operation = "starred_scan", outcome = "skipped", reason = "verified_snapshot", "mail_work");
-            continue;
-        }
-
         let query = p::Search {
             starred: Some(true),
             ..Default::default()
@@ -149,32 +152,58 @@ async fn portable_scan(
     Ok(())
 }
 
-async fn warm_bodies(
+// Only positive, epoch-stable observations can clear a cached star.
+async fn verify_star(
     app: &App,
     a: &AuthorizedAccount,
     state: &mut StarredState,
     now: i64,
 ) -> crate::Result<()> {
-    // A keyset walk includes cached entries: background reads repair missing and old
-    // cache formats, overlays current flags, and avoids redundant provider I/O.
-    // Advance after failures too so one oversized/offline message cannot starve
-    // other stars. Retry on the next pass; cache eviction is never a flag change.
-    if state.body_due <= now {
-        let rows = app.store.starred_cache_rows(a, &state.body_after).await?;
-        if rows.is_empty() {
-            state.body_after.clear();
-            state.body_due = now + 300;
+    let observed = app.store.event_cursor(a).await?;
+    let rows = app.store.starred_cache_rows(a, &state.verify_after).await?;
+    let Some(message) = rows.first() else {
+        state.verify_after.clear();
+        state.verify_due = now + 300;
+        return Ok(());
+    };
+    state.verify_after = message.id.clone();
+    if message.provider_id.starts_with("gmail:") {
+        return Ok(());
+    }
+    for raw in app
+        .store
+        .message_reference_documents(a, &message.id)
+        .await?
+    {
+        let Ok(r) = serde_json::from_str::<p::MessageRef>(&raw) else {
+            continue;
+        };
+        if r.account_id != a.id() || r.graph_id.is_some() {
+            continue;
         }
-        for message in rows {
-            state.body_after = message.id.clone();
-            if let Err(error) = app
-                .mail
-                .content_background(&app.store, a, &message.id)
-                .await
-            {
-                state.error = Some(error.1.into());
+        let timestamp = chrono::Utc::now().timestamp_micros();
+        let provider = app.mail.provider(&app.store, a).await?;
+        if let Some(row) = provider
+            .current_flags(&r)
+            .await
+            .map_err(crate::mail::provider_error)?
+        {
+            let lane = app.mail.reconciliation_lane(a).await;
+            let _commit = lane.lock().await;
+            if row.reference == r && !row.starred && app.store.event_cursor(a).await? == observed {
+                app.mail
+                    .ingest_metadata_at(
+                        &app.store,
+                        a,
+                        &r.folder,
+                        r.uidvalidity,
+                        vec![row],
+                        timestamp,
+                    )
+                    .await?;
             }
         }
+        break;
     }
     Ok(())
 }

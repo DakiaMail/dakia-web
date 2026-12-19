@@ -32,15 +32,17 @@ Reading doesn't dismiss attention. Dismiss it explicitly, snooze it, or archive 
 
 Choose **Translate to English** in a message and switch between the translation and original. On-device translation runs in your browser. Its first use downloads a language pack; saved packs can be reused after reloads and browser restarts, including offline when the message and session are already available.
 
-![Real on-device translation of an Estonian message](images/translation.webp)
+![Prepared English translation of the French demo message](images/translation.webp)
 
 The installation owner chooses **On devices**, **On devices with host fallback**, or **On the host** in **Workspace → Translation**. Server translation is the default. Everyone can remove saved language packs from their own browser. See [translation settings](on-device-translation.md) for supported behavior and storage limits.
 
 ## Search and conversations
 
-Search by meaning is enabled automatically when Dakia has at least 8 GB RAM and 4 CPUs allocated to it, including container limits. An administrator can choose Automatic, On, or Off in Workspace → Search; changes take effect without a restart. On overrides the resource check. Off releases the search models and keeps the existing semantic index for later use. Keyword search and its indexing continue independently, including when the semantic model is unavailable. Unknown resource capacity keeps Automatic off.
+Keyword search checks saved mail and can request more matches from connected providers. More matches load as you scroll. Delayed matches join the list by date below any separate top matches. Partial results can omit mail. If an account is unavailable, check its connection before relying on the results.
 
-Search across your connected accounts or narrow the scope to one mailbox. Choose **Has attachment** to find mail with files, or add `has:attachment` to your search. Follow replies in conversations, download attachments, star messages, and switch between folders. Recent folders and message bodies are saved in a bounded browser cache for faster reopening after session checks. See [saved mail and offline limits](persistent-local-cache.md).
+For Gmail and IMAP, the first inbox check requests up to 50 of the newest headers. Operators can lower this page size with `DAKIA_RECENT_HEAD_LIMIT` (1–50). New arrivals use the saved mailbox position. Starred mail is checked separately, including older messages. Opening an uncached message requires provider access. The page size does not delete older saved mail or set a retention period.
+
+Search across your connected accounts or narrow the scope to one mailbox. Use **Has attachment** or `has:attachment` to filter known attachments. Matches with uncached attachment details can be missing. Follow replies in conversations, download attachments, star messages, and switch between folders. Recent folders and message bodies are saved in a bounded browser cache for faster reopening after session checks. See [saved mail and offline limits](persistent-local-cache.md).
 
 ## Agent connections (MCP)
 

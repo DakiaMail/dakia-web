@@ -41,6 +41,32 @@ impl p::MailProvider for InboxProvider {
             full_search_coverage: true,
         })
     }
+    fn supports_head(&self) -> bool {
+        true
+    }
+    async fn head(
+        &self,
+        folder: &str,
+        after: Option<&p::HeadCheckpoint>,
+    ) -> p::Result<p::HeadPage> {
+        let page = self.scan(folder, &p::Search::default(), None, 50).await?;
+        let rows = page
+            .rows
+            .into_iter()
+            .rev()
+            .take(50)
+            .filter(|m| after.is_none_or(|a| m.reference.uid > a.uid))
+            .collect();
+        Ok(p::HeadPage {
+            rows,
+            checkpoint: p::HeadCheckpoint {
+                account_id: self.account.clone(),
+                folder: folder.into(),
+                uidvalidity: 1,
+                uid: self.count as u32,
+            },
+        })
+    }
     async fn scan(
         &self,
         folder: &str,
@@ -170,7 +196,10 @@ async fn failed_refresh_retains_cached_rows_and_removal_during_io_cannot_recreat
     let req = serde_json::json!({"q":"folder:INBOX", "accounts":a.id()});
     search(&app, &user, req.clone()).await.unwrap();
     wait_refresh(&app, &a).await;
-    app.store.reset_scan(&a, "INBOX").await.unwrap();
+    app.store
+        .put_provider_document(&a, "sync:head-at:INBOX", "0")
+        .await
+        .unwrap();
     app.mail.inbox_refreshes.lock().await.clear();
     provider.fail.store(true, Ordering::SeqCst);
     assert_eq!(
@@ -183,6 +212,7 @@ async fn failed_refresh_retains_cached_rows_and_removal_during_io_cannot_recreat
     assert_eq!(failed.coverage[0].state, CoverageState::Error);
     app.mail.inbox_refreshes.lock().await.clear();
     provider.fail.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(5100)).await;
     search(&app, &user, req.clone()).await.unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
     app.store

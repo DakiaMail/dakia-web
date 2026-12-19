@@ -40,7 +40,10 @@ export async function request<T>(
   if (init.method && init.method !== "GET") headers.set("X-CSRF-Token", csrf);
   if (typeof init.body === "string")
     headers.set("Content-Type", "application/json");
-  const read = !init.method || init.method === "GET";
+  // A provider continuation may already have performed a remote search.
+  // Keep retry under the search UI's explicit control.
+  const continuation = path.startsWith("/search?") && new URLSearchParams(path.slice(8)).has("continuation");
+  const read = (!init.method || init.method === "GET") && !continuation;
   let response!: Response;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) {

@@ -106,6 +106,24 @@ pub trait MailProvider: Send + Sync {
     ) -> Result<Option<MutationResult>> {
         Ok(None)
     }
+    /// Explicit bounded head. Providers must opt in, never substitute a snapshot.
+    async fn current_flags(&self, _reference: &MessageRef) -> Result<Option<Metadata>> {
+        Ok(None)
+    }
+    async fn recent_head(
+        &self,
+        folder: &str,
+        after: Option<&HeadCheckpoint>,
+        limit: u8,
+    ) -> Result<HeadPage> {
+        if limit == 50 {
+            return self.head(folder, after).await;
+        }
+        Err(error(
+            ErrorKind::Unsupported,
+            "bounded arrival checks unsupported",
+        ))
+    }
     /// Incremental arrivals only, not interchangeable with a snapshot Page.
     async fn head(&self, _folder: &str, _after: Option<&HeadCheckpoint>) -> Result<HeadPage> {
         Err(error(
@@ -399,6 +417,31 @@ impl MailProvider for AccountProvider {
         change: &Mutation,
     ) -> Result<Option<MutationResult>> {
         self.imap.verify_mutation(reference, identity, change).await
+    }
+    async fn current_flags(&self, reference: &MessageRef) -> Result<Option<Metadata>> {
+        self.lock_scan_cache("starred")
+            .await?
+            .uncached(|| retry_read(|| self.imap.current_flags(reference)))
+            .await
+    }
+    async fn recent_head(
+        &self,
+        folder: &str,
+        after: Option<&HeadCheckpoint>,
+        limit: u8,
+    ) -> Result<HeadPage> {
+        if folder.eq_ignore_ascii_case("INBOX") {
+            return self
+                .head_budget
+                .lock()
+                .await
+                .uncached(|| retry_read(|| self.imap.head_page(folder, after, Some(limit))))
+                .await;
+        }
+        self.lock_scan_cache("head")
+            .await?
+            .uncached(|| retry_read(|| self.imap.head_page(folder, after, Some(limit))))
+            .await
     }
     #[tracing::instrument(target = "dakia_server::provider_io", skip_all, fields(account_key = %crate::telemetry::key(&self.imap.config.account_id), request_key = %crate::telemetry::request_key(), folder_key = %crate::telemetry::key(folder), purpose = "arrival_check", request_kind = "head"))]
     async fn head(&self, folder: &str, after: Option<&HeadCheckpoint>) -> Result<HeadPage> {

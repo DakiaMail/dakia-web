@@ -1,3 +1,5 @@
+import { useEndPull } from "./useEndPull";
+import { ArrowLeft } from "@dakia/ui/icons";
 import { threadTargets, unchangedTargets, type ThreadAction } from "./threadActions";
 import { groupThreads, useThreadCounts } from "./useThreadCounts";
 import { AutomatedFilterRail } from "./AutomatedFilterRail";
@@ -7,10 +9,8 @@ import { Button, DropdownMenu, DropdownMenuItem, IconButton, Toast, Tooltip, use
 import { DateTimeDialog } from "./DateTimeDialog";
 import { deviceTranslator } from "./deviceTranslation";
 import { useSearchSupplements } from "./useSearchSupplements";
-import { AccountIndexingProgress } from "./AccountIndexingProgress";
 import { useRuleUpdates } from "./mailRules";
 import { localMailCache } from "./localMailCache";
-import { useMessagePrefetch } from "./useMessagePrefetch";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -454,7 +454,8 @@ export function App() {
   const rowId = (message: Message) => representative.get(identity(message)) ?? identity(message);
   const selectedRow = selected && rowId(selected);
   const searchMatches=useMemo(()=>new Map([...mail.data?.pages||[],...supplements.pages].flatMap(page=>page.search?.matches||[]).map(match=>[`${match.account_id}/${match.message_id}`,match])),[mail.data,supplements.pages]);
-  const lastContinuation = primaryHasNext ? mail.data?.pages.at(-1)?.continuation : undefined;
+  const cursor = mail.data?.pages.at(-1)?.continuation;
+  const lastContinuation = primaryHasNext ? cursor : undefined;
   // Start provider reconciliation after a preview without waiting for scroll.
   useEffect(() => {
     if (!providerRoots.length && mail.data?.pages.at(-1)?.cache_preview && !mail.data?.pages.at(-1)?.index_page && mail.hasNextPage && !mail.isFetching && !mail.isError)
@@ -462,17 +463,17 @@ export function App() {
   }, [mail.data, providerRoots.length, mail.hasNextPage, mail.isFetching, mail.isError, mail.fetchNextPage]);
   // Warm exactly one following page without appending it or changing scroll.
   // Query keys bind both account scope and query. Foreground load reuses the
-  // same promise, so prefetched provider continuations are never fetched twice.
+  // same promise, so prefetched local continuations are never fetched twice.
   useEffect(() => {
-    if (q && lastContinuation && !mail.isFetching && !mail.isError)
+    if (q && lastContinuation && mail.data?.pages.at(-1)?.index_page && !mail.isFetching && !mail.isError)
       void client.prefetchQuery({
         queryKey: ["search-page", q, ids, categoryFilter, lastContinuation],
         queryFn: ({ signal }) => api.search(q, ids, lastContinuation, undefined, signal, false, false, true),
         staleTime: 30000,
         retry: false,
       });
-  }, [q, ids.join(","), categoryFilter, lastContinuation, mail.isFetching, mail.isError, client]);
-  const paginationStalled = supplements.stalled || !!lastContinuation && !!mail.data?.pageParams.includes(lastContinuation);
+  }, [q, ids.join(","), categoryFilter, lastContinuation, mail.data, mail.isFetching, mail.isError, client]);
+  const paginationStalled = supplements.stalled || !!cursor && !!mail.data?.pageParams.includes(cursor);
   const refreshInFlight = useRef<Promise<void> | null>(null);
   const refreshMail = useCallback(() => {
     if (refreshInFlight.current) return refreshInFlight.current;
@@ -507,11 +508,13 @@ export function App() {
     return rows.map(message => ({ kind: "mail" as const, message }));
   }, [rows, searchGroups]);
   function loadMore() {
-    if (supplements.hasError && !mail.isFetchNextPageError) supplements.retry();
-    else if (primaryHasNext && !mail.isFetching) void mail.fetchNextPage({ cancelRefetch: false });
+    if (primaryHasNext && !mail.isFetching) void mail.fetchNextPage({ cancelRefetch: false });
     else if (!primaryHasNext && supplements.hasNextPage && !supplements.isFetching) supplements.loadMore();
   }
-  const infiniteScroll = useMailInfiniteLoading(listRef, `${sectionScope}/${view}`, !workspace && !mail.isFetching && !mail.isError && !["Drafts", "Scheduled"].includes(nav), loadMore);
+  const footer = useMailInfiniteLoading(listRef,
+    JSON.stringify([sectionScope, view, typeFilter, lastContinuation, loadedPages.length]),
+    online && !workspace && !!hasNext && !mail.isFetching && !mail.isError &&
+    (primaryHasNext || (!supplements.isFetching && !supplements.hasError)) && !paginationStalled && !["Drafts", "Scheduled"].includes(nav), loadMore);
   const selectionOrder = useMemo(() => items.flatMap(item =>
     item.kind === "mail" ? [identity(item.message)] : []), [items]);
   const selectionRows = allMatching || filtered;
@@ -564,16 +567,6 @@ export function App() {
       selected
     : null;
 
-  const nextMessage = useMemo(() => {
-    if (!active) return;
-    let found = false;
-    for (const item of items) {
-      if (item.kind !== "mail") continue;
-      if (found) return item.message;
-      found = identity(item.message) === selectedRow;
-    }
-  }, [items, selectedRow]);
-  const prefetch = useMessagePrefetch(JSON.stringify([session.data?.user_id, account, nav, q, categoryFilter, ids, workspace]), nextMessage, listRef, rows);
   const submission = trackedSubmission?.submission;
   const scheduledForLater = trackedSubmission?.scheduledForLater ?? false;
   const submitState = useQuery({
@@ -604,14 +597,32 @@ export function App() {
       window.removeEventListener("offline", update);
     };
   }, []);
-  const listHeight = virtual.getTotalSize();
+  const listReady = virtual.getTotalSize() > 0;
+  useEndPull(listRef, listReady, matchingScope);
+  // Keep the reading position by identity, without pinning late, newer
+  // matches below the oldest result. Virtual item sizes are keyed by mail.
+  const previous = useRef<{ scope: string; items: typeof virtual.measurementsCache } | null>(null);
+  useLayoutEffect(() => {
+    const before = previous.current;
+    const items = virtual.measurementsCache;
+    previous.current = q ? { scope: matchingScope, items } : null;
+    const list = listRef.current;
+    if (!list?.clientHeight || !list.scrollTop || before?.scope !== matchingScope) return;
+    const anchor = before.items.find(item => item.end > list.scrollTop);
+    if (!anchor || items[anchor.index]?.key === anchor.key) return;
+    const next = items.find(item => item.key === anchor.key);
+    if (!next) return;
+    list.scrollTop += next.start - anchor.start;
+    positions.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] = list.scrollTop;
+  });
   useLayoutEffect(() => {
     // The virtualizer temporarily measures zero while the mobile list is
     // hidden. Restore again when its rows regain height, before paint.
-    if (listRef.current && listHeight)
-      listRef.current.scrollTop =
-        positions.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] || 0;
-  }, [account, nav, q, view, typeFilter, mail.isPending, selected, listHeight]);
+    const list = listRef.current;
+    if (!list?.clientHeight || !listReady) return;
+    const offset = positions.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] || 0;
+    if (Math.abs(list.scrollTop - offset) > 1) list.scrollTop = offset;
+  }, [account, nav, q, view, typeFilter, mail.isPending, selected, listReady]);
   useEffect(() => {
     const restore = () => void reconcileMail();
     window.addEventListener("online", restore);
@@ -668,8 +679,22 @@ export function App() {
       if (key === "m" && !e.shiftKey) return consume(() => setMove([...targets]));
       if (key === "b" && !e.shiftKey) return consume(() => setSnooze([...targets]));
     };
+    // Returning focus from a reader menu opens its Mantine tooltip. Floating UI
+    // stops Escape before the window bubble handler, even after the menu closes.
+    const readerEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !selected || compose || setup || workspace || !session.data ||
+          !(e.target instanceof Element) || !e.target.closest('.reader button[aria-label="More actions"]') ||
+          document.querySelector('[role="menu"],[role="listbox"],[aria-expanded="true"][aria-haspopup="menu"]') ||
+          !canDismissMail(e)) return;
+      keyboard(e);
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", readerEscape, true);
     window.addEventListener("keydown", keyboard);
-    return () => window.removeEventListener("keydown", keyboard);
+    return () => {
+      window.removeEventListener("keydown", readerEscape, true);
+      window.removeEventListener("keydown", keyboard);
+    };
   });
   function releasePending(id: string) {
     setPendingTargets(old => {
@@ -947,7 +972,6 @@ export function App() {
   }
 
   async function open(m: Message, linkedAccount?: string) {
-    prefetch.foreground();
     if (!selected && listRef.current)
       positions.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] = listRef.current.scrollTop;
     const url = new URL(location.href);
@@ -1070,6 +1094,8 @@ export function App() {
   const coverage = mail.data?.pages.at(-1);
   const inboxCoverage = !q && nav === "INBOX" ? coverage : undefined;
   const inboxStale = !!inboxCoverage?.coverage.some(c => c.inbox?.stale);
+  const providerCoverage = new Map([...mail.data?.pages || [], ...supplements.pages].flatMap(page => page.coverage.map(status => [status.account_id, status.state] as const)));
+  const searchPartial = !!q && [...providerCoverage.values()].includes("partial");
   const searchIncomplete = !!q && [...mail.data?.pages || [], ...supplements.pages].some(page => page.coverage.some(c => c.state === "error"));
   const listReadFailed = mail.isError && !mail.isFetchNextPageError && !["Drafts", "Scheduled"].includes(nav);
   const mailError = accounts.error || error || deepLinkError;
@@ -1180,7 +1206,6 @@ export function App() {
           </button></Tooltip>
           {(accounts.data || []).map((a) => (
             <div className="account-entry" key={a.id}>
-            <AccountIndexingProgress account={a} online={online}>
             <button
               aria-pressed={account === a.id}
               className={account === a.id ? "selected" : ""}
@@ -1197,7 +1222,6 @@ export function App() {
                 <span className="account-state">{a.state}</span>
               )}
             </button>
-            </AccountIndexingProgress>
             </div>
           ))}
         </nav>
@@ -1220,13 +1244,13 @@ export function App() {
       {workspace && <Workspace updatesFocus={updatesFocus} userId={session.data?.user_id} accounts={accounts.data || []} blockHiddenImages={blockHiddenImages} onHiddenImagesChange={setBlockHiddenImages} keyboardHints={keyboardPreferences.hints} onKeyboardHintsChange={keyboardPreferences.setHints} keyboardShortcuts={keyboardPreferences.shortcuts} onKeyboardShortcutsChange={keyboardPreferences.setShortcuts} onShortcutHelp={() => setShortcutHelp(true)} alwaysLoadImages={alwaysLoadImages} onImagePrivacyChange={setAlwaysLoadImages} onOpenNavigation={() => setSidebar(true)} onConnect={() => setSetup(true)} onSettings={setSettingsAccount} onRemove={setRemovingAccount} onReconnect={(account) => { setReconnect(account); setSetup(true); }} />}
       <main tabIndex={-1} className={`mailbox ${(nav === "INBOX" || nav === "Needs attention") && !q ? "compact-inbox" : ""} ${checked.size ? "has-selection" : ""}`}>
         <header className="pane-header mail-search-toolbar">
-          <Tooltip label="Open navigation"><button
+          {q ? <button className="search-return" aria-label={nav === "INBOX" ? "Back to inbox" : `Back to ${nav.toLowerCase()}`} onClick={() => { navigation.backTo(previous => !previous.q && !previous.selected); requestAnimationFrame(() => document.querySelector<HTMLElement>(".mailbox")?.focus()); }}><ArrowLeft size={20}/></button> : <Tooltip label="Open navigation"><button
             className="mobile"
             aria-label="Open navigation"
             onClick={() => setSidebar(true)}
           >
             <Menu size={20} />
-          </button></Tooltip>
+          </button></Tooltip>}
           <h1 className="dakia-sr-only">{q ? "Search" : nav === "INBOX" ? "Inbox" : nav}</h1>
           <MailSearch value={search} committed={q} ids={ids} accounts={accounts.data || []}
             onChange={setSearch} onSearch={next => { if (next === q) void refreshMail(); applySearch(next); setSidebar(false); }}
@@ -1237,6 +1261,11 @@ export function App() {
         </header>
         {!q && nav === "INBOX" && <InboxSyncStatus accounts={ready} coverage={inboxCoverage?.coverage ?? []} reconnect={a => { setReconnect(a); setSetup(true); }} />}
         {nav === "INBOX" && !q && <AttentionStrip account={account} ids={ids} overrides={overrides} removed={{...removed,...cleanupRows}} snoozed={snoozedThreads} showAll={() => navigate("Needs attention")} open={message => void open(message)} act={(messages, change) => void act(messages, change)} />}
+        <div className="mail-filters">
+        {nav === "INBOX" && !q && <select aria-label="Inbox view" className="mobile-view" value={view}
+          onChange={e => changeTab(e.target.value as InboxTab)}>
+          <option value="all">All</option><option value="conversations">Conversations</option>
+        </select>}
         <div className="view-toolbar">
           {nav === "INBOX" && !q && <div role="tablist" aria-label="Inbox view" onKeyDown={(event) => {
             if (!plainKey(event.nativeEvent) || event.repeat) return;
@@ -1257,6 +1286,7 @@ export function App() {
           <button aria-pressed={!typeFilter} onClick={() => setTypeFilter("")}><Layers size={14} aria-hidden="true" />All types</button>
           {automatedFilters.map(({ value, label, icon: Icon }) => <button key={value} aria-pressed={typeFilter === value} onClick={() => setTypeFilter(value)}><Icon size={14} aria-hidden="true" />{label}</button>)}
         </AutomatedFilterRail>}
+        </div>
         <div className="mail-list-area">
         {!workspace && selectionControls}
         <div className="pull-status" role="status" style={{ height: pull.refreshing ? 44 : pull.distance }}>
@@ -1279,8 +1309,8 @@ export function App() {
         ) : mail.isPending ? (
           <Empty title="Loading mail…" />
         ) : !rows.length && !mail.error && !supplements.hasError && !hasNext && !supplements.isFetching && !paginationStalled ? (
-          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No matches" : nav === "INBOX" && coverage?.coverage.some(c => c.state !== "complete") ? "Checking for mail…" : nav === "INBOX" ? view === "conversations" ? "No conversations" : typeFilter ? "No matching mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
-            {q && <p>{coverage?.coverage.some(c => c.state !== "complete") ? "Try searching again in a moment." : "Try a different search."}</p>}
+          <div className="message-list" ref={listRef}><Empty title={q ? coverage?.coverage.some(c => c.state !== "complete") ? "No matches yet" : "No results" : nav === "INBOX" && coverage?.coverage.some(c => c.state === "pending" || c.state === "error" || c.inbox?.stale) ? "Checking for mail…" : nav === "INBOX" ? view === "conversations" ? "No conversations" : typeFilter ? "No matching mail" : "All caught up" : nav === "Snoozed" ? "No snoozed messages" : nav === "Needs attention" ? "Nothing needs attention" : `No messages in ${nav}`}>
+
           </Empty></div>
         ) : (
           <div
@@ -1291,7 +1321,7 @@ export function App() {
             tabIndex={0}
             aria-busy={fetchingMore}
             onScroll={() => {
-              infiniteScroll();
+
               // Mobile hides this pane while reading, which can emit a zero
               // scroll event. Keep the position captured before opening mail.
               if (listRef.current?.clientHeight) positions.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] =
@@ -1369,10 +1399,6 @@ export function App() {
                         <div className="message-main">
                         <button
                           className="message-open"
-                          onFocus={() => prefetch.request(item.message)}
-                          onMouseEnter={() => prefetch.request(item.message)}
-                          onMouseLeave={() => prefetch.clearIntent()}
-                          onBlur={() => prefetch.clearIntent()}
                           onClick={(e) => {
                             if (e.shiftKey) selectMessage(item.message, true, true);
                             else void open(item.message);
@@ -1445,21 +1471,16 @@ export function App() {
                 );
               })}
             </div>
-            {(hasNext && !mail.isFetchNextPageError && !supplements.hasError) && (
-              <Tooltip label={"Load more"}><button
-                className="load-more"
-                data-mail-more={""}
-                aria-label={"Load more"}
-                disabled={primaryHasNext ? mail.isFetching : supplements.isFetching}
-                onClick={() => loadMore()}
-              >
-                {fetchingMore ? <span role="status">Loading more mail…</span> : "Load more"}
-              </button></Tooltip>
-            )}
+            <div ref={footer} className="mail-tail" role="status">
+              {!online ? "Offline" : fetchingMore ? <span className="tail-progress" aria-label="Loading more mail">•••</span>
+                : !hasNext && !paginationStalled && !mail.isError && !supplements.hasError &&
+                  (searchPartial || searchIncomplete ? "Partial results" :
+                   !coverage?.pending && providerCoverage.size > 0 && [...providerCoverage.values()].every(state => state === "complete") && <span className="tail-end"><span className="sr-only">End of list</span></span>)}
+            </div>
             {(mail.isFetchNextPageError || supplements.hasError || paginationStalled) && <p className="mail-load-status" role="status">
-              {mail.isFetchNextPageError || supplements.hasError ? "Couldn’t load more mail." : paginationStalled ? "Couldn’t load the next page. Refresh mail to try again." : ""}
+              {mail.isFetchNextPageError || supplements.hasError ? "Couldn’t load more mail." : paginationStalled ? "Paging stopped. Refresh mail to try again." : ""}
             </p>}
-            {(mail.isFetchNextPageError || supplements.hasError) && <Tooltip label="Retry loading mail"><button className="load-more" disabled={mail.isFetching} onClick={() => loadMore()}>Retry loading mail</button></Tooltip>}
+            {(mail.isFetchNextPageError || supplements.hasError) && <Tooltip label="Retry loading mail"><button className="load-more" disabled={mail.isFetching} onClick={() => supplements.hasError && !mail.isFetchNextPageError ? supplements.retry() : loadMore()}>Retry loading mail</button></Tooltip>}
           </div>
         )}
         </div>

@@ -1240,7 +1240,7 @@ async fn select_info(
     s: &mut Connection,
     folder: &str,
     readonly: bool,
-) -> Result<(u32, Option<u32>)> {
+) -> Result<(u32, Option<u32>, Option<u32>)> {
     let output = checked(
         s,
         &format!(
@@ -1253,7 +1253,11 @@ async fn select_info(
     let validity = output
         .uidvalidity
         .ok_or_else(|| error(ErrorKind::Unsupported, "missing UIDVALIDITY"))?;
-    Ok((validity, output.uidnext.filter(|uid| *uid != 0)))
+    Ok((
+        validity,
+        output.uidnext.filter(|uid| *uid != 0),
+        output.exists,
+    ))
 }
 async fn search_uids(s: &mut Connection, query: &str) -> Result<Vec<u32>> {
     Ok(checked(s, &format!("UID SEARCH {query}")).await?.uids)

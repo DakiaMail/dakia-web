@@ -1887,3 +1887,20 @@ body:has([role="dialog"], dialog[open]) .mobile-install-invitation { display: no
 .compose-field .dakia-menu-root { min-width: 0; }
 .sender-picker > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sender-picker > svg { flex-shrink: 0; color: var(--color-secondary); }
+
+.mail-filters { display: contents; }
+.mobile-view, .search-return { display: none; }
+.mail-tail { height: 32px; display: grid; place-items: center; color: var(--color-secondary); font-size: var(--ui-font-small); }
+.tail-end { width: 28px; height: 3px; border-radius: 4px; background: currentColor; opacity: .32; }
+.tail-progress { animation: tail-in .16s ease-out .3s backwards; }
+@keyframes tail-in { from { opacity: 0 } to { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .tail-progress { animation-duration: 0s; } }
+@media (max-width: 600px) {
+  .mail-filters:has(.mobile-view) { display: flex; align-items: center; flex: none; padding-left: 10px; border-bottom: 1px solid var(--color-border); }
+  .mailbox .mail-filters .view-toolbar, .mail-search-toolbar > .mail-search-refinements:has(> .mail-search-back:only-child) { display: none; }
+  .mobile-view { display: inline-flex; align-items: center; gap: 6px; padding-inline: 6px; height: 44px; min-width: 58px; field-sizing: content; max-width: 42%; font: inherit; color: inherit; background-color: transparent; border: 0; }
+  .mail-filters .automated-filter-bar { flex: 1; min-width: 0; border: 0; }
+  .mail-filters .filter-scroll { display: none; }
+  .mail-search-toolbar > .search-return { display: grid; place-items: center; grid-area: 1 / 1; width: 44px; height: 44px; }
+}
+.mail-list-area:not(:has(.matching-selection:not([hidden]))) .message-list { padding-block-end: env(safe-area-inset-bottom, 0px); scroll-padding-block-end: 0; }

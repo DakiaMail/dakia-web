@@ -21,7 +21,7 @@ sudo apt-get install -y ca-certificates curl libssl3t64 libstdc++6 libatomic1
 
 ### Message body storage
 
-Dakia backfills full message bodies across synced folders, including Sent, for a rolling 90-day reader window. On a new installation or after an upgrade, this fills in batches as the server discovers mail. Older mail remains available on demand. Set aside disk space for the 90-day window per account in addition to the configurable older-message cache; actual usage depends on mailbox volume and message attachments. Provider errors and messages above Dakia’s per-message size limit can prevent a body from being cached.
+Gmail and IMAP fetch recent inbox headers and check for arrivals and starred mail. Bodies load on demand. The initial page size is not a disk quota. Allow space for saved mail, drafts, queued changes, search indexes, attachments and backups. Existing caches are retained across upgrades. Provider errors and messages above Dakia’s per-message size limit can prevent a body from being cached.
 
 ## Download and check the release
 

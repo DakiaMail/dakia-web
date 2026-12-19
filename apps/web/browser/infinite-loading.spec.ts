@@ -76,12 +76,14 @@ for (const width of [390, 1480]) {
     await expect(page.getByRole("status").filter({ hasText: "End of loaded mail" })).toHaveCount(0);
     const dir = resolve("../../verification/infinite-loading"); mkdirSync(dir, { recursive: true });
     await page.screenshot({ path: `${dir}/${width}-personal-end.png`, fullPage: true });
-    await page.getByRole("tab", { name: "All", exact: true }).click();
+    if(width<=600) await page.locator(".mobile-view").selectOption("all");
+    else await page.getByRole("tab", { name: "All", exact: true }).click();
       for (let i = 0; i < 3; i++) { await bottom(page); await page.waitForTimeout(240); }
     await bottom(page);
     await expect(check(page, "Fictional mail 71")).toBeVisible();
     await page.screenshot({ path: `${dir}/${width}-all-end.png`, fullPage: true });
     const beforeRefresh = state.calls.length;
+    if (width <= 600) await page.getByRole("button", {name:"Open navigation"}).click();
     await page.locator(".header-refresh").click();
     await expect.poll(() => state.calls.length).toBe(beforeRefresh + 3);
     await selectAccount(page, "personal");
@@ -109,13 +111,8 @@ test("network failure keeps rows and requires accessible explicit retry", async 
   expect(state.writes).toEqual([]);
 });
 
-test("short empty pages never cascade; native fallback reaches the end", async ({ page }) => {
+test("short pages fill the viewport until exhausted", async ({ page }) => {
   const state = await fixture(page, { empty: true });
-  await expect.poll(() => state.calls).toEqual(["initial", "1"]);
-  await page.waitForTimeout(500);
-  expect(state.calls).toEqual(["initial", "1"]);
-  const fallback = page.getByRole("button", { name: "Load more", exact: true });
-  await fallback.focus(); await page.keyboard.press("Space");
   await expect.poll(() => state.calls).toEqual(["initial", "1", "2"]);
   await expect(page.getByText("All caught up", { exact: true })).toBeVisible();
 });
@@ -148,7 +145,7 @@ test("keyboard scroll uses the list container and coalesces pending provider req
   await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
   await expect.poll(() => state.calls).toEqual(["initial", "1"]);
   await expect(list).toHaveAttribute("aria-busy", "true");
-  await expect(page.getByRole("button", { name: "Load more", exact: true })).toBeDisabled();
+  await expect(page.locator(".tail-progress")).toBeAttached();
   const dir = resolve("../../verification/infinite-loading"); mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: `${dir}/loading.png`, fullPage: true });
   for (let i = 0; i < 8; i++) await page.keyboard.press("PageDown");

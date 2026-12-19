@@ -1066,7 +1066,7 @@ test("search retains pagination without provider diagnostics", async ({
   await expect(page.getByLabel("Loaded messages")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Load more", exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
 });
 test("received malicious HTML only loads approved raster images through the authenticated proxy", async ({
   page,

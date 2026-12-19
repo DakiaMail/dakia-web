@@ -3,7 +3,7 @@ import { accounts, page as mail } from "./fixtures";
 
 test("indexed search prefetches one page without appending or refetching it", async ({ page }) => {
   const calls: string[] = [];
-  const row = (id: string) => ({ ...mail.rows[0], id, subject: `Indexed ${id}`, unread: false });
+  const row = (id: string) => ({ ...mail.rows[0], id, thread_id: id, subject: `Indexed ${id}`, unread: false });
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/session") return route.fulfill({ json: { user_id: "prefetch-fixture", csrf_token: "synthetic" } });

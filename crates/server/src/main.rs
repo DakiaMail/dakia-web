@@ -70,7 +70,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .as_deref(),
     )
     .await?;
-    store.require_search_embeddings(&dakia_inference::embedding::search_model_revision())?;
+    let limit = match std::env::var("DAKIA_RECENT_HEAD_LIMIT") {
+        Ok(raw) => Some(
+            raw.parse::<u8>()
+                .ok()
+                .filter(|n| (1..=50).contains(n))
+                .ok_or("DAKIA_RECENT_HEAD_LIMIT must be 1..=50")?,
+        ),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(e) => return Err(e.into()),
+    };
+    store.set_search_embeddings_enabled(false);
     store
         .configure_search_database(
             std::env::var("DAKIA_SEARCH_DATABASE_URL")
@@ -82,24 +92,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if config.issuer.is_empty() {
         dakia_server::initialize_local_login(&store).await?;
     }
-    let semantic_enabled = dakia_server::search_policy::initialize(&store).await?;
     let state = App {
         store,
         config: Arc::new(config),
         mail: dakia_server::mail::MailRuntime::default()
+            .with_recent_limit(limit)
             .with_gmail(gmail)
-            .with_microsoft(microsoft)
-            .with_search_model_enabled(
-                std::env::var("DAKIA_SEARCH_MODEL_DIR")
-                    .unwrap_or_else(|_| "crates/inference/assets/multilingual-e5-small".into())
-                    .into(),
-                semantic_enabled,
-            ),
+            .with_microsoft(microsoft),
     };
     let executor = tokio::spawn(dakia_server::executor::run(state.clone()));
     let models = tokio::spawn(dakia_server::models::run(state.clone()));
-    let search_lexical = tokio::spawn(dakia_server::search_lexical::run(state.clone()));
-    let search_models = tokio::spawn(dakia_server::search_models::run(state.clone()));
     let push = tokio::spawn(dakia_server::push::run(state.clone()));
     let idle = tokio::spawn(dakia_server::idle::run(state.clone()));
     let (shutdown, _) = tokio::sync::watch::channel(false);
@@ -119,8 +121,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     diagnostic_heartbeat.abort();
     executor.abort();
     models.abort();
-    search_models.abort();
-    search_lexical.abort();
     push.abort();
     idle.abort();
     Ok(())

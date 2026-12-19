@@ -92,12 +92,17 @@ test("natural touch landing, inertia, repeated edge and native chip pan", async 
   for (let i = 0; i < 4 && !calls; i++) await flick(182, 740, 0, -65);
   await expect.poll(() => calls).toBe(1);
   await expect(page.locator(".tail-end")).toBeAttached();
-  for (let i = 0; i < 6; i++) {
+  // Inertia varies with frame cadence. A visible footer can still be a few
+  // pixels short of the boundary, where the next gesture must scroll normally.
+  const remaining = () =>
+    list.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop);
+  for (let i = 0; i < 10 && (await remaining()) > 0; i++) {
     await flick(182, 740, 0, -65);
     await page.waitForTimeout(200);
   }
   await expect(page.locator(".tail-end")).toBeInViewport();
   await page.waitForTimeout(400);
+  expect(await remaining()).toBe(0);
   const origin = await offset();
   const atEnd = await pos();
   await flick(180, 740, 0, -65);

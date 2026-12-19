@@ -9,9 +9,10 @@ for (const width of [390, 360, 1280])
       thread_id: "t" + i,
       provider_id: "p" + i,
       subject: "Sample " + i,
-      received_at: new Date(1700000000000 - i * 60000).toISOString(),
+      received_at: new Date(1461000000000 - i * 60000).toISOString(),
     }));
     let count = 0;
+    const cursors: string[] = [];
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url()),
         path = url.pathname;
@@ -25,6 +26,9 @@ for (const width of [390, 360, 1280])
         json = { user_id: "fixture", csrf_token: "fixture" };
       if (path === "/api/accounts") json = accounts;
       if (path === "/api/search") {
+        const query = url.searchParams.get("q");
+        if (query === "Sample")
+          cursors.push(url.searchParams.get("continuation") ?? "head");
         const more = url.search.includes("cursorXYZ");
         if (more) {
           if (url.search.includes("Sample")) count++;
@@ -32,15 +36,26 @@ for (const width of [390, 360, 1280])
         }
         json = {
           ...data,
-          rows: more
-            ? [
-                rows[29],
-                ...rows
-                  .slice(30)
-                  .reverse()
-                  .map((m) => ({ ...m, received_at: "2025-01-01T00:00:00Z" })),
-              ]
-            : rows.slice(0, 30),
+          rows:
+            query !== "Sample"
+              ? [{ ...rows[0], id: "browse", subject: "Browse only" }]
+              : more
+                ? [
+                    {
+                      ...rows[29],
+                      provider_id: "alias",
+                      received_at: "2026-02-01T00:00:00Z",
+                    },
+                    { ...rows[29], account_id: "work" },
+                    ...rows
+                      .slice(30)
+                      .reverse()
+                      .map((m) => ({
+                        ...m,
+                        received_at: "2025-01-01T00:00:00Z",
+                      })),
+                  ]
+                : rows.slice(0, 30),
           continuation: more ? null : "cursorXYZ",
         };
       }
@@ -132,6 +147,13 @@ for (const width of [390, 360, 1280])
           el.querySelector(".mail-tail")!.getBoundingClientRect().bottom,
       ),
     ).toBeLessThanOrEqual(2);
+    const beforeEdge = cursors.length;
+    const edgeQueries: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/search" && !url.searchParams.has("attention"))
+        edgeQueries.push(url.searchParams.get("q") ?? "");
+    });
     const bottom = await list.evaluate((el) => el.scrollTop);
     if (
       width < 600 &&
@@ -167,6 +189,15 @@ for (const width of [390, 360, 1280])
     await page.mouse.move(1, 1);
     await page.waitForTimeout(180);
     await shot("end");
+    expect(cursors.length).toBe(beforeEdge);
+    expect(edgeQueries).toEqual([]);
+    expect(cursors.slice(0, 2)).toEqual(["head", "cursorXYZ"]);
+    await expect(row.last()).toHaveAttribute("data-message-id", "work/r29");
+    await expect(
+      list.locator('[data-message-id="personal/r29"]'),
+    ).toBeInViewport();
+    await expect(list.locator('[data-message-id$="/r29"]')).toHaveCount(2);
+    await expect(page.getByText("Browse only")).toHaveCount(0);
     if (width < 600) await page.locator(".search-return").click();
     else await page.goBack();
     await expect(input).toHaveValue("");

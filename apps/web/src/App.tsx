@@ -1,3 +1,4 @@
+import { useEndPull } from "./useEndPull";
 import { ArrowLeft } from "@dakia/ui/icons";
 import { threadTargets, unchangedTargets, type ThreadAction } from "./threadActions";
 import { groupThreads, useThreadCounts } from "./useThreadCounts";
@@ -448,18 +449,7 @@ export function App() {
   const allMatching = matching?.scope === matchingScope ? matching.rows : undefined;
   const { messages, counts: threadCounts, representative, unread, members, summaries } =
     useThreadCounts(filtered, allMatching ? matching?.summaries : undefined);
-  const prior = useRef<{ scope: string; order: Map<string, number> } | undefined>(undefined);
   const searchGroups = q ? mailSearchSections(messages, loadedPages) : { topMatches: [], recent: messages };
-  const order = prior.current?.scope === selectionScope ? prior.current.order : undefined;
-  if (q && order) {
-    // Preserve server ranking within each new batch. Only append unseen hits.
-    for (const group of [searchGroups.topMatches, searchGroups.recent])
-      group.sort((a,b) => (order.get(identity(a)) ?? order.size) - (order.get(identity(b)) ?? order.size));
-  }
-  useLayoutEffect(() => {
-    prior.current = q ? { scope: selectionScope, order: new Map(
-      [...searchGroups.topMatches, ...searchGroups.recent].map((m,i) => [identity(m), i])) } : undefined;
-  });
   const rows = [...searchGroups.topMatches, ...searchGroups.recent];
   const rowId = (message: Message) => representative.get(identity(message)) ?? identity(message);
   const selectedRow = selected && rowId(selected);
@@ -608,6 +598,23 @@ export function App() {
     };
   }, []);
   const listReady = virtual.getTotalSize() > 0;
+  useEndPull(listRef, listReady, matchingScope);
+  // Keep the reading position by identity, without pinning late, newer
+  // matches below the oldest result. Virtual item sizes are keyed by mail.
+  const previous = useRef<{ scope: string; items: typeof virtual.measurementsCache } | null>(null);
+  useLayoutEffect(() => {
+    const before = previous.current;
+    const items = virtual.measurementsCache;
+    previous.current = q ? { scope: matchingScope, items } : null;
+    const list = listRef.current;
+    if (!list?.clientHeight || !list.scrollTop || before?.scope !== matchingScope) return;
+    const anchor = before.items.find(item => item.end > list.scrollTop);
+    if (!anchor || items[anchor.index]?.key === anchor.key) return;
+    const next = items.find(item => item.key === anchor.key);
+    if (!next) return;
+    list.scrollTop += next.start - anchor.start;
+    positions.current[`${account}/${nav}/${q}/${view}/${typeFilter}`] = list.scrollTop;
+  });
   useLayoutEffect(() => {
     // The virtualizer temporarily measures zero while the mobile list is
     // hidden. Restore again when its rows regain height, before paint.

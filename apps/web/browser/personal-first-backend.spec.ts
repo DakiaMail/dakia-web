@@ -2,8 +2,9 @@
 import { test, expect, type Page } from "@playwright/test";
 const row = (page: Page, n: number) => page.locator(".message-row").filter({ has: page.locator(".subject", { hasText: new RegExp(`^Synthetic ${n}$`) }) });
 async function open(page: Page, n: number) { const target = row(page,n).locator(".message-open"); await target.focus(); await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))); await expect(target).toBeFocused(); await page.keyboard.press("Enter"); await expect(page.locator(".conversation-title h2")).toHaveText(`Synthetic ${n}`); }
+// Opening unread mail briefly disables actions while the read is persisted.
 async function menu(page: Page, submenu: string, item: string, checked = false) {
-  const trigger = page.getByRole("button",{name:"More actions",exact:true}); await trigger.focus(); await page.keyboard.press("Enter");
+  const trigger = page.getByRole("button",{name:"More actions",exact:true}); await expect(trigger).toBeEnabled(); await trigger.focus(); await expect(trigger).toBeFocused(); await page.keyboard.press("Enter");
   await page.getByRole("menuitem",{name:submenu,exact:true}).focus(); await page.keyboard.press("ArrowRight");
   await page.getByRole(checked ? "menuitemcheckbox" : item === "Show in Conversations" || item === "Remove from Conversations" ? "menuitemradio" : "menuitem",{name:item,exact:true}).focus(); await page.keyboard.press("Enter");
   await expect(trigger).toBeFocused();
@@ -22,7 +23,8 @@ test("conversation inbox, independent attention, and durable keyboard correction
   await expect(attentionToggle).toHaveAttribute("aria-expanded","true");
   await expect(attention.getByText("Synthetic 3",{exact:true})).toBeVisible(); await expect(attention.getByText("Synthetic 4",{exact:true})).toBeVisible();
   await open(page,0);
-  await page.getByRole("button",{name:"More actions",exact:true}).focus();await page.keyboard.press("Enter");
+  const more = page.getByRole("button",{name:"More actions",exact:true});
+  await expect(more).toBeEnabled(); await more.focus(); await expect(more).toBeFocused();await page.keyboard.press("Enter");
   await page.getByRole("menuitem",{name:"Needs attention",exact:true}).focus();await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");await expect(row(page,0)).toBeVisible();await expect(attention.getByText("Synthetic 0",{exact:true})).toBeVisible();
   await attention.getByRole("button",{name:"Dismiss attention for Synthetic 0",exact:true}).focus();await page.keyboard.press("Enter");
@@ -61,7 +63,7 @@ test("conversation inbox, independent attention, and durable keyboard correction
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await open(page,2);
     for (const name of ["Inbox tab","Detected types"]) {
-      const trigger=page.getByRole("button",{name:"More actions",exact:true});await trigger.focus();await page.keyboard.press("Enter");
+      const trigger=page.getByRole("button",{name:"More actions",exact:true});await expect(trigger).toBeEnabled(); await trigger.focus(); await expect(trigger).toBeFocused();await page.keyboard.press("Enter");
       await page.getByRole("menuitem",{name,exact:true}).focus();await page.keyboard.press("ArrowRight");
       const panel=page.getByRole("menu",{name,exact:true});await expect(panel).toBeVisible();
       const bounds=await panel.boundingBox();expect(bounds!.x).toBeGreaterThanOrEqual(0);expect(bounds!.y).toBeGreaterThanOrEqual(0);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(height);
